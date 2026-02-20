@@ -48,11 +48,11 @@ This improved version fixes critical issues and adds SPA (Single Page Applicatio
 
 3. **Install Scripts**
    - Tap the script links below in Safari:
-   - [🐦 Twitter/X](https://github.com/beckyeeky/Open-In-Live-Container/raw/main/open-in-twitter-live-container.user.js)
-   - [🚀 Apollo](https://github.com/beckyeeky/Open-In-Live-Container/raw/main/open-in-apollo-live-container.user.js)
-   - [📺 YouTube](https://github.com/beckyeeky/Open-In-Live-Container/raw/main/open-in-youtube-live-container.user.js)
-   - [📷 Instagram](https://github.com/beckyeeky/Open-In-Live-Container/raw/main/open-in-instagram-live-container.user.js)
-   - [🎵 Spotify](https://github.com/beckyeeky/Open-In-Live-Container/raw/main/open-in-spotify-live-container.user.js)
+   - [🐦 Twitter/X](https://raw.githubusercontent.com/beckyeeky/Open-In-Live-Container/main/open-in-twitter-live-container.user.js)
+   - [🚀 Apollo](https://raw.githubusercontent.com/beckyeeky/Open-In-Live-Container/main/open-in-apollo-live-container.user.js)
+   - [📺 YouTube](https://raw.githubusercontent.com/beckyeeky/Open-In-Live-Container/main/open-in-youtube-live-container.user.js)
+   - [📷 Instagram](https://raw.githubusercontent.com/beckyeeky/Open-In-Live-Container/main/open-in-instagram-live-container.user.js)
+   - [🎵 Spotify](https://raw.githubusercontent.com/beckyeeky/Open-In-Live-Container/main/open-in-spotify-live-container.user.js)
    - Tap **AA** → **Userscripts** → **Install**
 
 4. **Test**
