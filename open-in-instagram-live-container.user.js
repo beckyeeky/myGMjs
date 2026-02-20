@@ -1,26 +1,68 @@
 // ==UserScript==
-// @name         Open in Instagram Live Container
-// @version      1.0.0
-// @author       nathandaven
+// @name         Open in Instagram Live Container (Improved)
+// @version      1.1.0
+// @author       nathandaven (improved by beckyeeky)
 // @match        *://*.instagram.com/*
-// @downloadURL  https://github.com/nathandaven/Open-In-Live-Container/raw/refs/heads/main/open-in-instagram-live-container.user.js
-// @updateURL    https://github.com/nathandaven/Open-In-Live-Container/raw/refs/heads/main/open-in-instagram-live-container.user.js
-// @homepage     https://github.com/nathandaven/Open-In-Apollo-Live-Container/tree/main
+// @run-at       document-start
+// @downloadURL  https://github.com/beckyeeky/Open-In-Live-Container/raw/main/open-in-instagram-live-container.user.js
+// @updateURL    https://github.com/beckyeeky/Open-In-Live-Container/raw/main/open-in-instagram-live-container.user.js
+// @homepage     https://github.com/beckyeeky/Open-In-Live-Container
 // ==/UserScript==
 
-// need to encode the string to base64 for live container link to work
+/**
+ * 改进内容 (v1.1.0):
+ * 1. 使用 decodeURIComponent 替代已弃用的 unescape()
+ * 2. 添加错误处理和 try-catch
+ * 3. 添加元标签缺失的降级处理
+ * 4. 添加 SPA 路由监听
+ */
+
+// 编码字符串为 base64 (修复: 使用标准 API)
 function utf8_to_b64(str) {
-  return window.btoa(unescape(encodeURIComponent(str)));
+  try {
+    if (!str) return null;
+    return window.btoa(decodeURIComponent(encodeURIComponent(str)));
+  } catch (e) {
+    console.error('[OpenInInstagram] Base64 encoding failed:', e);
+    return null;
+  }
 }
 
 function openInInstagram() {
-  let redirect =
-    `livecontainer://open-web-page?url=` +
-    utf8_to_b64(
-      document.querySelector('[property="al:ios:url"]')?.getAttribute("content")
-    );
+  try {
+    // 获取 meta 标签中的 iOS URL
+    const metaTag = document.querySelector('[property="al:ios:url"]');
+    let iosUrl = metaTag?.getAttribute("content");
+    
+    // 降级: 如果没有 meta 标签，从当前路径构建
+    if (!iosUrl) {
+      const path = window.location.pathname.slice(1);
+      if (path) {
+        iosUrl = `instagram://${path}`;
+      } else {
+        iosUrl = "instagram://";
+      }
+    }
 
-  window.location.href = redirect;
+    const encoded = utf8_to_b64(iosUrl);
+    if (encoded) {
+      window.location.href = `livecontainer://open-web-page?url=${encoded}`;
+      console.log('[OpenInInstagram] Redirecting to:', iosUrl);
+    }
+  } catch (e) {
+    console.error('[OpenInInstagram] Error:', e);
+  }
 }
 
-openInInstagram();
+// 初始执行 (延迟确保 meta 标签加载)
+setTimeout(openInInstagram, 500);
+
+// 监听 SPA 路由变化
+let lastUrl = location.href;
+new MutationObserver(() => {
+  if (location.href !== lastUrl) {
+    lastUrl = location.href;
+    console.log('[OpenInInstagram] URL changed:', lastUrl);
+    setTimeout(openInInstagram, 500);
+  }
+}).observe(document, { subtree: true, childList: true });

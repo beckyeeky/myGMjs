@@ -1,29 +1,69 @@
 // ==UserScript==
-// @name         Open in Youtube Live Container
-// @version      1.0.0
-// @author       nathandaven
+// @name         Open in Youtube Live Container (Improved)
+// @version      1.1.0
+// @author       nathandaven (improved by beckyeeky)
 // @match        *://*.youtube.com/*
-// @downloadURL  https://github.com/nathandaven/Open-In-Live-Container/raw/refs/heads/main/open-in-youtube-live-container.user.js
-// @updateURL    https://github.com/nathandaven/Open-In-Live-Container/raw/refs/heads/main/open-in-youtube-live-container.user.js
-// @homepage     https://github.com/nathandaven/Open-In-Apollo-Live-Container/tree/main
+// @run-at       document-start
+// @downloadURL  https://github.com/beckyeeky/Open-In-Live-Container/raw/main/open-in-youtube-live-container.user.js
+// @updateURL    https://github.com/beckyeeky/Open-In-Live-Container/raw/main/open-in-youtube-live-container.user.js
+// @homepage     https://github.com/beckyeeky/Open-In-Live-Container
 // ==/UserScript==
 
-// need to encode the string to base64 for live container link to work
+/**
+ * 改进内容 (v1.1.0):
+ * 1. 使用 decodeURIComponent 替代已弃用的 unescape()
+ * 2. 添加错误处理和 try-catch
+ * 3. 添加 SPA 路由监听
+ * 4. 优化路径构建
+ */
+
+// 编码字符串为 base64 (修复: 使用标准 API)
 function utf8_to_b64(str) {
-  return window.btoa(unescape(encodeURIComponent(str)));
+  try {
+    return window.btoa(decodeURIComponent(encodeURIComponent(str)));
+  } catch (e) {
+    console.error('[OpenInYoutube] Base64 encoding failed:', e);
+    return null;
+  }
 }
 
 function openInYoutube() {
-  if (window.self !== window.top) return; // iframe
-  if (window.location.pathname === "/redirect") return; // Opening link in browser from app
+  try {
+    // 排除 iframe
+    if (window.self !== window.top) return;
+    
+    // 排除重定向页面
+    if (window.location.pathname === "/redirect") return;
+    
+    // 排除 YouTube 应用内打开 (防止循环)
+    if (window.location.pathname === "/app") return;
 
-  window.location.href =
-    `livecontainer://open-web-page?url=` +
-    utf8_to_b64(
-      `youtube://${window.location.pathname.slice(1)}${window.location.search}${
-        window.location.hash
-      }`
-    );
+    // 构建 youtube URI
+    const path = window.location.pathname.slice(1);
+    const search = window.location.search;
+    const hash = window.location.hash;
+    
+    const youtubeUri = `youtube://${path}${search}${hash}`;
+    const encoded = utf8_to_b64(youtubeUri);
+    
+    if (encoded) {
+      window.location.href = `livecontainer://open-web-page?url=${encoded}`;
+      console.log('[OpenInYoutube] Redirecting to:', youtubeUri);
+    }
+  } catch (e) {
+    console.error('[OpenInYoutube] Error:', e);
+  }
 }
 
+// 初始执行
 openInYoutube();
+
+// 监听 SPA 路由变化 (YouTube 是重度 SPA)
+let lastUrl = location.href;
+new MutationObserver(() => {
+  if (location.href !== lastUrl) {
+    lastUrl = location.href;
+    console.log('[OpenInYoutube] URL changed:', lastUrl);
+    setTimeout(openInYoutube, 100);
+  }
+}).observe(document, { subtree: true, childList: true });

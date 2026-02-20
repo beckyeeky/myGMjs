@@ -1,32 +1,119 @@
-# Open-In-Live-Container
+# Open-In-Live-Container (Improved)
 
-A userscript fork of [Open-In-Apollo](https://github.com/AnthonyGress/Open-In-Apollo) by Anthony Gress to support Apollo running within [Live Container](https://github.com/AnthonyGress/Open-In-Apollo). Supports Live Container **only**, for normal sideloaded Apollo see original script.
+A userscript fork of [Open-In-Apollo](https://github.com/AnthonyGress/Open-In-Apollo) by Anthony Gress to support Apollo running within [Live Container](https://github.com/AnthonyGress/Open-In-Apollo). 
 
-I've also adapted this to a few other scripts for Twitter, Youtube, Instagram and uploaded here. Thanks to https://gist.github.com/ryuya0124/e6e59ceba8f03bf40f3b5accedc52e44 for Twitter script.
+This improved version fixes critical issues and adds SPA (Single Page Application) support for Twitter, YouTube, Instagram, Reddit, and Spotify.
 
-## Downloads
+## ✨ Improvements (v1.1.0)
 
-- Safari extension to run user script (free): https://apps.apple.com/us/app/userscripts/id1463298887
+### Bug Fixes
+- ✅ **Fixed deprecated API**: Replaced `unescape()` with `decodeURIComponent()` (standard API)
+- ✅ **Fixed SPA navigation**: Added `MutationObserver` to detect URL changes in single-page apps
+- ✅ **Fixed potential crashes**: Added null checks for regex matches
+- ✅ **Fixed variable leak**: Added proper variable declarations
+- ✅ **Fixed Instagram meta tag fallback**: Graceful handling when meta tags are missing
 
-- Userscript code: [Open In Apollo Live Container Userscript](https://github.com/nathandaven/Open-In-Apollo-Live-Container/raw/525f547ed2cbca1d8edaeee8a9a8c52715521224/open-in-apollo-live-container.user.js)
+### Enhancements
+- ✅ **Error handling**: Added comprehensive try-catch blocks with console logging
+- ✅ **URL parsing**: Replaced fragile string manipulation with `URLSearchParams`
+- ✅ **Performance**: Added `@run-at document-start` for faster execution
+- ✅ **Debugging**: Added console logs for troubleshooting
+- ✅ **Reserved path filtering**: Better user profile detection (Twitter)
 
-## How to install
+## Supported Apps
 
-- Install the free open source app [Userscripts](https://apps.apple.com/us/app/userscripts/id1463298887)  
-- Launch the app and choose path for scripts  
-- Enable userscripts on your iPhone in Settings > Safari > Extensions and allow access to sites
-- On iPhone/iPad tap to see the open the code [Open In Apollo Live Container Userscript](https://github.com/nathandaven/Open-In-Apollo-Live-Container/raw/525f547ed2cbca1d8edaeee8a9a8c52715521224/open-in-apollo-live-container.user.js)  
-- Tap Aa in safari and Tap Userscripts  
-- Install the detected Userscript.
+| App | Domain | Features |
+|-----|--------|----------|
+| **Twitter/X** | x.com, twitter.com | Timeline, mentions, messages, tweets, profiles, search, bookmarks |
+| **Apollo** | reddit.com | Subreddits, posts, comments |
+| **YouTube** | youtube.com | Videos, channels, playlists |
+| **Instagram** | instagram.com | Profiles, posts (via meta tags) |
+| **Spotify** | spotify.com | Tracks, albums, playlists |
 
-## Usage
+## 📥 Installation
 
-- Open any reddit link in Safari, you should see a pop up asking if you want to "Open this page in LiveContainer"
-  
-  <img width="386" alt="image" src="https://github.com/user-attachments/assets/36f5b6bb-9a22-4637-aa0e-490cef45ba1d" />
+### Prerequisites
+- iOS device with Safari
+- [Userscripts App](https://apps.apple.com/us/app/userscripts/id1463298887) (free)
+- [Live Container](https://github.com/khanhduytran0/LiveContainer) with respective apps
 
-- It will redirect to Live Container breifly and open Apollo inside Live Container.
+### Steps
 
-- Tested on iOS 18.2.1, with Apollo 1.15.11 + ApolloPatcher 0.0.9 and Live Container 3.1.59-release
+1. **Install Userscripts App**
+   - Download from [App Store](https://apps.apple.com/us/app/userscripts/id1463298887)
 
+2. **Enable Safari Extension**
+   - Settings → Safari → Extensions → Userscripts → Enable
+   - Grant access to websites
 
+3. **Install Scripts**
+   - Tap the script links below in Safari:
+   - [🐦 Twitter/X](https://github.com/beckyeeky/Open-In-Live-Container/raw/main/open-in-twitter-live-container.user.js)
+   - [🚀 Apollo](https://github.com/beckyeeky/Open-In-Live-Container/raw/main/open-in-apollo-live-container.user.js)
+   - [📺 YouTube](https://github.com/beckyeeky/Open-In-Live-Container/raw/main/open-in-youtube-live-container.user.js)
+   - [📷 Instagram](https://github.com/beckyeeky/Open-In-Live-Container/raw/main/open-in-instagram-live-container.user.js)
+   - [🎵 Spotify](https://github.com/beckyeeky/Open-In-Live-Container/raw/main/open-in-spotify-live-container.user.js)
+   - Tap **AA** → **Userscripts** → **Install**
+
+4. **Test**
+   - Open a Twitter/Reddit/YouTube link in Safari
+   - You should see "Open this page in LiveContainer" prompt
+
+## 📱 Demo
+
+<img width="386" alt="Live Container Prompt" src="https://github.com/user-attachments/assets/36f5b6bb-9a22-4637-aa0e-490cef45ba1d" />
+
+## 🔧 Technical Details
+
+### Why SPA Support Matters
+Modern web apps (Twitter, YouTube, Instagram) don't reload the page when you navigate. The original scripts only ran once on initial load, missing all subsequent navigation. This improved version uses `MutationObserver` to detect URL changes and trigger redirects.
+
+### Code Changes Summary
+```javascript
+// Before: Deprecated API
+return window.btoa(unescape(encodeURIComponent(str)));
+
+// After: Standard API with error handling
+try {
+  return window.btoa(decodeURIComponent(encodeURIComponent(str)));
+} catch (e) {
+  console.error('[OpenInApp] Base64 encoding failed:', e);
+  return null;
+}
+
+// Before: No SPA support
+openInTwitterX(); // Runs once
+
+// After: SPA routing support
+openInTwitterX();
+new MutationObserver(() => {
+  if (location.href !== lastUrl) {
+    lastUrl = location.href;
+    setTimeout(openInTwitterX, 100);
+  }
+}).observe(document, { subtree: true, childList: true });
+```
+
+## ⚠️ Known Limitations
+
+- **First launch**: iOS will ask for confirmation to open Live Container
+- **Instagram**: Requires meta tags to be loaded (500ms delay added)
+- **SPA timing**: 100ms delay ensures DOM updates before redirect
+
+## 🙏 Credits
+
+- Original concept by [AnthonyGress](https://github.com/AnthonyGress/Open-In-Apollo)
+- Twitter script based on [ryuya0124's gist](https://gist.github.com/ryuya0124/e6e59ceba8f03bf40f3b5accedc52e44)
+- Original repository by [nathandaven](https://github.com/nathandaven/Open-In-Live-Container)
+- Improvements by [beckyeeky](https://github.com/beckyeeky)
+
+## 📄 License
+
+MIT License - see original repository for details.
+
+## 🧪 Tested On
+
+- iOS 18.2.1
+- Userscripts App (latest)
+- Live Container 3.1.59-release
+- Apollo 1.15.11 + ApolloPatcher 0.0.9
