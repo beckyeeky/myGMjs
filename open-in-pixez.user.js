@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Open in PixEz
 // @description  在 Safari 浏览 Pixiv 时自动跳转到 PixEz App
-// @version      1.0.1
+// @version      1.0.2
 // @author       Beck
 // @match        https://www.pixiv.net/*
 // @run-at       document-start
@@ -52,11 +52,12 @@
       buildScheme: (id) => `${CONFIG.APP_SCHEME}://user/${id}`,
     },
     {
-      // 标签搜索页: /tags/{tag}
+      // 标签搜索页: /tags/{tag} 或 /tags/{tag}/artworks
       // 注意: PixEz 不支持 pixez://tags/{tag}，需要用 pixez://pixiv.net/tags/{tag}
       name: "tag",
       patterns: [
-        /^\/tags\/(.+)$/
+        // 匹配 /tags/xxx 或 /tags/xxx/artworks，只捕获 tag 部分
+        /^\/tags\/([^/]+)(?:\/artworks)?$/
       ],
       buildScheme: (tag) => {
         const decodedTag = decodeURIComponent(tag);
@@ -157,58 +158,78 @@
     }
   }
 
-  // ===== SPA 路由监听 =====
+  // ===== SPA 路由监听（多层保障） =====
   function setupSpaListener() {
-    log.info("Setting up SPA route listener...");
+    log.info("Setting up SPA route listener (multi-layer protection)...");
 
     let lastUrl = window.location.href;
 
-    // 创建 MutationObserver 监听 DOM 变化
-    const observer = new MutationObserver((mutations) => {
+    // 层1: MutationObserver 监听 DOM 变化（最可靠）
+    const observer = new MutationObserver(() => {
       const currentUrl = window.location.href;
-
       if (currentUrl !== lastUrl) {
-        log.info("URL changed from", lastUrl, "to", currentUrl);
+        log.info("[Layer 1] MutationObserver: URL changed", lastUrl, "→", currentUrl);
         lastUrl = currentUrl;
         handleUrlChange(currentUrl);
       }
     });
 
-    // 监听整个 document 的子树变化
     observer.observe(document.documentElement, {
       childList: true,
       subtree: true,
     });
 
-    // 同时监听 popstate 事件（浏览器前进/后退）
+    // 层2: popstate 事件监听（浏览器前进/后退）
     window.addEventListener("popstate", () => {
       const currentUrl = window.location.href;
-      log.info("Popstate detected, URL:", currentUrl);
+      log.info("[Layer 2] Popstate: URL changed", currentUrl);
       lastUrl = currentUrl;
       handleUrlChange(currentUrl);
     });
 
-    // 监听 pushState/replaceState 劫持（Pixiv 使用 history API）
+    // 层3: hashchange 监听（URL hash 变化）
+    window.addEventListener("hashchange", () => {
+      const currentUrl = window.location.href;
+      log.info("[Layer 3] Hashchange: URL changed", currentUrl);
+      lastUrl = currentUrl;
+      handleUrlChange(currentUrl);
+    });
+
+    // 层4: History API 劫持（Pixiv 使用 history.pushState）
     const originalPushState = history.pushState;
     const originalReplaceState = history.replaceState;
 
     history.pushState = function (...args) {
       originalPushState.apply(this, args);
       const currentUrl = window.location.href;
-      log.info("pushState detected, URL:", currentUrl);
-      lastUrl = currentUrl;
-      handleUrlChange(currentUrl);
+      if (currentUrl !== lastUrl) {
+        log.info("[Layer 4] History.pushState: URL changed", currentUrl);
+        lastUrl = currentUrl;
+        handleUrlChange(currentUrl);
+      }
     };
 
     history.replaceState = function (...args) {
       originalReplaceState.apply(this, args);
       const currentUrl = window.location.href;
-      log.info("replaceState detected, URL:", currentUrl);
-      lastUrl = currentUrl;
-      handleUrlChange(currentUrl);
+      if (currentUrl !== lastUrl) {
+        log.info("[Layer 4] History.replaceState: URL changed", currentUrl);
+        lastUrl = currentUrl;
+        handleUrlChange(currentUrl);
+      }
     };
 
-    log.info("SPA listener setup complete");
+    // 层5: 定时轮询兜底（最后防线）
+    setInterval(() => {
+      const currentUrl = window.location.href;
+      if (currentUrl !== lastUrl) {
+        log.info("[Layer 5] Polling: URL changed", currentUrl);
+        lastUrl = currentUrl;
+        handleUrlChange(currentUrl);
+      }
+    }, 500);
+
+    log.info("SPA listener setup complete (5-layer protection)");
   }
 
   // ===== URL 变化处理 =====
