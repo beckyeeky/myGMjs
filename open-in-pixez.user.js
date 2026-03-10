@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Open in PixEz
 // @description  在 Safari 浏览 Pixiv 时自动跳转到 PixEz App
-// @version      1.0.0
+// @version      1.0.1
 // @author       Beck
 // @match        https://www.pixiv.net/*
 // @run-at       document-start
@@ -53,17 +53,20 @@
     },
     {
       // 标签搜索页: /tags/{tag}
+      // 注意: PixEz 不支持 pixez://tags/{tag}，需要用 pixez://pixiv.net/tags/{tag}
       name: "tag",
       patterns: [
         /^\/tags\/(.+)$/
       ],
       buildScheme: (tag) => {
         const decodedTag = decodeURIComponent(tag);
-        return `${CONFIG.APP_SCHEME}://search/${decodedTag}`;
+        // 使用 pixez://pixiv.net/tags/{tag} 格式，让 PixEz 通过 host.contains('pixiv') 处理
+        return `${CONFIG.APP_SCHEME}://pixiv.net/tags/${encodeURIComponent(decodedTag)}`;
       },
     },
     {
       // 旧版搜索页: /search.php?s_mode=s_tag&word={tag}
+      // 同样使用 pixez://pixiv.net/search.php?... 格式
       name: "search",
       patterns: [
         /^\/search\.php$/
@@ -74,7 +77,8 @@
           const word = urlObj.searchParams.get("word");
           if (word) {
             const decodedWord = decodeURIComponent(word);
-            return `${CONFIG.APP_SCHEME}://search/${decodedWord}`;
+            // 转换为 tags 页面格式
+            return `${CONFIG.APP_SCHEME}://pixiv.net/tags/${encodeURIComponent(decodedWord)}`;
           }
         } catch (e) {
           log.error("Failed to parse search URL:", e);
