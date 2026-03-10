@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Open in PixEz
 // @description  在 Safari 浏览 Pixiv 时自动跳转到 PixEz App
-// @version      1.0.2
+// @version      1.0.3
 // @author       Beck
 // @match        https://www.pixiv.net/*
 // @run-at       document-start
