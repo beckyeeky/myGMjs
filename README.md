@@ -29,6 +29,7 @@ This improved version fixes critical issues and adds SPA (Single Page Applicatio
 | **YouTube** | youtube.com | Videos, channels, playlists |
 | **Instagram** | instagram.com | Profiles, posts (via meta tags) |
 | **Spotify** | spotify.com | Tracks, albums, playlists |
+| **PixEz** | pixiv.net | Artworks, user profiles, tag search (App Store version, uses `pixez://` scheme) |
 
 ## 📥 Installation
 
@@ -53,11 +54,13 @@ This improved version fixes critical issues and adds SPA (Single Page Applicatio
    - [📺 YouTube](https://raw.githubusercontent.com/beckyeeky/Open-In-Live-Container/main/open-in-youtube-live-container.user.js)
    - [📷 Instagram](https://raw.githubusercontent.com/beckyeeky/Open-In-Live-Container/main/open-in-instagram-live-container.user.js)
    - [🎵 Spotify](https://raw.githubusercontent.com/beckyeeky/Open-In-Live-Container/main/open-in-spotify-live-container.user.js)
+   - [🎨 PixEz](https://raw.githubusercontent.com/beckyeeky/Open-In-Live-Container/main/open-in-pixez.user.js)
    - Tap **AA** → **Userscripts** → **Install**
 
 4. **Test**
-   - Open a Twitter/Reddit/YouTube link in Safari
+   - Open a Twitter/Reddit/YouTube/Pixiv link in Safari
    - You should see "Open this page in LiveContainer" prompt
+   - **Note for PixEz**: Uses `pixez://` scheme (not `pixiv://`) to avoid conflicts with official Pixiv app
 
 ## 📱 Demo
 
