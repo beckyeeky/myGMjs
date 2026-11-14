@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Open X(Twitter) App Live Container (Improved)
-// @version      1.1.0
+// @version      1.1.1
 // @author       nathandaven (improved by beckyeeky)
 // @match        *://x.com/*
 // @match        *://twitter.com/*
@@ -80,7 +80,7 @@ function openInTwitterX() {
         const conversationId = match[1];
         targetUrl = `twitter://messages?id=${conversationId}`;
       }
-    } else if (currentPath.match(/\/status\/\d+$/)) {
+    } else if (/^\/(?:[^/]+\/status|i\/web\/status)\/\d+(?:\/(?:photo|video)\/\d+)?\/?$/.test(currentPath)) {
       const match = currentPath.match(/\/status\/(\d+)/);
       if (match) {
         const statusId = match[1];
