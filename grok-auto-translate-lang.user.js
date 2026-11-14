@@ -7,7 +7,7 @@
 // @license      MIT
 // @updateURL    https://raw.githubusercontent.com/beckyeeky/myGMjs/main/grok-auto-translate-lang.user.js
 // @downloadURL  https://raw.githubusercontent.com/beckyeeky/myGMjs/main/grok-auto-translate-lang.user.js
-// @version      1.0.0
+// @version      1.0.1
 // @description  自定义 X/Twitter 上 Grok AI 自动翻译的目标语言。通过拦截翻译 API 请求修改 dst_lang 参数，让你选择翻译到任意语言。
 // @description:zh-CN 自定义 X/Twitter 上 Grok AI 自动翻译的目标语言。通过拦截翻译 API 请求修改 dst_lang 参数，让你选择翻译到任意语言。
 // @description:en  Customize the target language for Grok AI auto-translations on X/Twitter. Intercepts translation API requests and modifies the dst_lang parameter, allowing you to translate into any language.
@@ -87,17 +87,33 @@
             const targetLang = getTargetLang();
 
             try {
+                // 仅在 init 未提供替代 body 时读取 Request 的副本，不消费原请求。
+                if (input instanceof Request && (!init || init.body == null)) {
+                    const args = arguments;
+                    return input.clone().text().then(body => {
+                        let newInit;
+                        try {
+                            const parsed = JSON.parse(body);
+                            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) &&
+                                Object.prototype.hasOwnProperty.call(parsed, 'dst_lang')) {
+                                parsed.dst_lang = targetLang;
+                                // Request 带 init 重建时会重置这两个来源字段，显式继承并允许 init 覆盖。
+                                newInit = Object.assign({
+                                    referrer: input.referrer,
+                                    referrerPolicy: input.referrerPolicy
+                                }, init, { body: JSON.stringify(parsed) });
+                            }
+                        } catch (e) {
+                            console.warn('[Grok TL] ⚠️ 修改请求失败:', e);
+                        }
+                        // 网络失败不重试；读取/解析失败则原样转交 input 和 init。
+                        return newInit ? originalFetch.call(this, input, newInit)
+                            : originalFetch.apply(this, args);
+                    }, () => originalFetch.apply(this, args));
+                }
+
                 if (init && init.body) {
                     let body = typeof init.body === 'string' ? init.body : '';
-
-                    // 如果是 Request 对象，需要特殊处理
-                    if (input instanceof Request && !init.body) {
-                        // body 在 Request 内部，先放行
-                        return originalFetch.apply(this, arguments).then(response => {
-                            console.log(`[Grok TL] 📝 翻译目标语言: ${targetLang}`);
-                            return response;
-                        });
-                    }
 
                     // 尝试修改 dst_lang
                     if (body.includes('dst_lang')) {

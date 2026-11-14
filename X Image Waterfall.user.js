@@ -3,7 +3,7 @@
 // @namespace    https://github.com/beckyeeky/myGMjs
 // @author       beckyeeky
 // @license      MIT
-// @version      0.7.10
+// @version      0.7.11
 // @description  面向 Tampermonkey 的 X 图片瀑布流；恢复按需 GraphQL Like，不拦截 X 启动请求。
 // @downloadURL  https://raw.githubusercontent.com/beckyeeky/myGMjs/main/X%20Image%20Waterfall.user.js
 // @updateURL    https://raw.githubusercontent.com/beckyeeky/myGMjs/main/X%20Image%20Waterfall.user.js
@@ -75,16 +75,58 @@ html.${ID}-locked,body.${ID}-locked{overscroll-behavior:none!important}
     // 以统一列宽 1000 归一化高度；未知尺寸先按接近方图估算。
     return ratio > 0 ? Math.max(350, Math.min(2400, 1000 / ratio)) : 1000;
   }
+  function statusInfo(href) {
+    try {
+      const url = new URL(href, location.href);
+      if (url.protocol !== 'https:' || !/^(?:www\.)?(?:x\.com|twitter\.com)$/.test(url.hostname)) return null;
+      const match = url.pathname.match(/^\/(?:[^/]+|i\/web)\/status\/(\d{5,25})(\/photo\/\d+)?\/?$/);
+      return match ? {id: match[1], href: url.href, photo: !!match[2]} : null;
+    } catch (_) { return null; }
+  }
+  function inQuote(node, article) {
+    for (let parent = node.parentElement; parent && parent !== article; parent = parent.parentElement) {
+      if (parent.matches('[role="link"], article')) return true;
+    }
+    return false;
+  }
+  function mainStatus(article) {
+    let main = null;
+    for (const time of article.querySelectorAll('a[href] time')) {
+      const link = time.closest('a[href]');
+      if (link.closest('article') !== article || inQuote(link, article)) continue;
+      const status = statusInfo(link.href);
+      if (!status || status.photo) continue;
+      if (main && main.id !== status.id) return null;
+      main = status;
+    }
+    return main;
+  }
+  function imageStatus(image, article) {
+    if (image.closest('article') !== article) return null;
+    // Photo permalinks identify quoted media independently of the outer tweet.
+    for (let node = image.parentElement; node && node !== article; node = node.parentElement) {
+      if (node.matches('a[href]')) {
+        const status = statusInfo(node.href);
+        if (status && status.photo) return status;
+      }
+    }
+    return inQuote(image, article) ? null : mainStatus(article);
+  }
   function currentArticle(id) {
     for (const article of document.querySelectorAll('article')) {
-      if (article.querySelector(`a[href*="/status/${id}"]`)) return article;
+      if (mainStatus(article)?.id === id) return article;
     }
     return null;
+  }
+  function currentLikeButton(id) {
+    const article = currentArticle(id);
+    return article && [...article.querySelectorAll('[data-testid="like"]')].find(button =>
+      button.closest('article') === article && !inQuote(button, article));
   }
   async function like(entry, likeButton, event) {
     event.preventDefault(); event.stopPropagation();
     if (likeButton.disabled || likeButton.classList.contains('active')) return;
-    const id = (entry.href.match(/status(?:es)?\/(\d{5,25})/) || [])[1];
+    const id = statusInfo(entry.href)?.id;
     if (!id) return;
     likeButton.disabled = true; likeButton.classList.remove('error'); likeButton.classList.add('pending');
     likeButton.textContent = '…'; likeButton.title = '正在喜欢';
@@ -96,8 +138,7 @@ html.${ID}-locked,body.${ID}-locked{overscroll-behavior:none!important}
       synced = !!(result && result.ok);
     } catch (_) {}
     if (!synced) {
-      const article = currentArticle(id) || (entry.article && entry.article.isConnected ? entry.article : null);
-      const button = article && article.querySelector('[data-testid="like"]');
+      const button = currentLikeButton(id);
       if (button) { button.click(); synced = true; }
     }
     likeButton.classList.remove('pending'); likeButton.disabled = false;
@@ -133,11 +174,12 @@ html.${ID}-locked,body.${ID}-locked{overscroll-behavior:none!important}
     let added = 0;
     document.querySelectorAll('article').forEach(article => {
       if (items.size >= maxItems) return;
-      const status = article.querySelector('a[href*="/status/"]');
-      const href = status ? status.href : location.href;
       article.querySelectorAll('img').forEach(image => {
         const src = image.currentSrc || image.src || '';
         if (!/^https:\/\/pbs\.twimg\.com\/media\//.test(src)) return;
+        const source = imageStatus(image, article);
+        if (!source) return;
+        const href = source.href;
         const key = src.replace(/([?&])name=[^&]*/i, '');
         if (items.size < maxItems && !items.has(key)) {
           const ratio = image.naturalWidth && image.naturalHeight ? image.naturalWidth / image.naturalHeight : 0;

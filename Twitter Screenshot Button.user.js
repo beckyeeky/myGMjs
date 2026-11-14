@@ -5,7 +5,7 @@
 // @license      MIT
 // @updateURL    https://raw.githubusercontent.com/beckyeeky/myGMjs/main/Twitter%20Screenshot%20Button.user.js
 // @downloadURL  https://raw.githubusercontent.com/beckyeeky/myGMjs/main/Twitter%20Screenshot%20Button.user.js
-// @version      0.6.1
+// @version      0.6.2
 // @description  Add a screenshot button next to the share button on Twitter/X
 // @match        https://twitter.com/*
 // @match        https://x.com/*
@@ -105,6 +105,16 @@
             return;
         }
 
+        // Keep the page theme: changing only the background to white makes
+        // explicitly light-colored text unreadable in dark mode.
+        let backgroundColor = '#ffffff';
+        for (let node = tweetContainer; node; node = node.parentElement) {
+            const color = getComputedStyle(node).backgroundColor;
+            if (color && color !== 'transparent' && color !== 'rgba(0, 0, 0, 0)') {
+                backgroundColor = color;
+                break;
+            }
+        }
         let captureContainer = null;
         button.dataset.busy = '1';
 
@@ -116,14 +126,13 @@
                 left: -99999px;
                 top: 0;
                 padding: 20px;
-                background: white;
+                background: ${backgroundColor};
                 width: ${tweetContainer.offsetWidth}px;
                 z-index: -1;
             `;
 
             const clone = tweetContainer.cloneNode(true);
-            clone.style.backgroundColor = 'white';
-            clone.style.colorScheme = 'light';
+            clone.style.backgroundColor = backgroundColor;
 
             captureContainer.appendChild(clone);
             document.body.appendChild(captureContainer);
@@ -135,7 +144,7 @@
             await waitForImages(clone);
 
             const canvas = await html2canvas(clone, {
-                backgroundColor: '#ffffff',
+                backgroundColor,
                 scale: Math.min(window.devicePixelRatio || 2, 3),
                 logging: false,
                 allowTaint: false,
@@ -149,7 +158,7 @@
                     const clonedArticle = clonedDoc.querySelector('article');
                     if (clonedArticle) {
                         clonedArticle.style.transform = 'scale(1)';
-                        clonedArticle.style.colorScheme = 'light';
+                        // Preserve the source theme's foreground colors.
                     }
                 }
             });

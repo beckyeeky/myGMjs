@@ -5,7 +5,7 @@
 // @license      MIT
 // @updateURL    https://raw.githubusercontent.com/beckyeeky/myGMjs/main/FF14%20Equipment%20Term%20Translator.user.js
 // @downloadURL  https://raw.githubusercontent.com/beckyeeky/myGMjs/main/FF14%20Equipment%20Term%20Translator.user.js
-// @version      1.3
+// @version      1.4
 // @description  Translate FF14 equipment terms from Japanese to Chinese using localStorage and MutationObserver
 // @match        https://ff14-fc.com/*
 // @grant        none
@@ -154,6 +154,20 @@
         localStorage.setItem('ff14Terms', JSON.stringify(terms));
     }
 
+    // Remember our last output per text node; external text changes are translated anew.
+    const translatedText = new WeakMap();
+    const termPatterns = new WeakMap();
+    function translateText(text, terms) {
+        let pattern = termPatterns.get(terms);
+        if (!pattern) {
+            const keys = Object.keys(terms).filter(Boolean).sort((a, b) => b.length - a.length);
+            if (!keys.length) return text;
+            pattern = new RegExp(keys.map(key => key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'g');
+            termPatterns.set(terms, pattern);
+        }
+        // One pass: neither shorter terms nor other keys rewrite generated output.
+        return text.replace(pattern, key => terms[key]);
+    }
     // 替换术语函数
     function replaceTerms(terms) {
         const container = document.querySelector('.c-modal-content.right');
@@ -161,22 +175,43 @@
 
         const labels = container.querySelectorAll('label.sf-label-checkbox');
         labels.forEach(label => {
-            for (const [key, value] of Object.entries(terms)) {
-                if (label.innerText.includes(key)) {
-                    label.innerHTML = label.innerHTML.replace(new RegExp(key, 'g'), value);
+            const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT, {
+                acceptNode(node) {
+                    for (let element = node.parentElement; element; element = element.parentElement) {
+                        if (element.matches('script, style, noscript, textarea, select, input, [hidden]')) {
+                            return NodeFilter.FILTER_REJECT;
+                        }
+                        const style = getComputedStyle(element);
+                        if (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse') {
+                            return NodeFilter.FILTER_REJECT;
+                        }
+                    }
+                    return NodeFilter.FILTER_ACCEPT;
                 }
+            });
+            let node;
+            while ((node = walker.nextNode())) {
+                const original = node.nodeValue;
+                if (translatedText.get(node) === original) continue;
+                const text = translateText(original, terms);
+                translatedText.set(node, text);
+                if (text !== original) node.nodeValue = text;
             }
         });
     }
 
     // 监控页面内容变化并执行替换
     function observeMutations(targetNode, terms) {
-        const config = { childList: true, subtree: true };
+        const config = { childList: true, characterData: true, subtree: true };
         const callback = function(mutationsList) {
-            for (const mutation of mutationsList) {
-                if (mutation.type === 'childList') {
-                    replaceTerms(terms);
-                }
+            const selector = '.c-modal-content.right';
+            if (mutationsList.some(mutation => {
+                const element = mutation.target.nodeType === Node.ELEMENT_NODE
+                    ? mutation.target : mutation.target.parentElement;
+                return element?.closest(selector) || Array.from(mutation.addedNodes).some(node =>
+                    node.nodeType === Node.ELEMENT_NODE && (node.matches(selector) || node.querySelector(selector)));
+            })) {
+                replaceTerms(terms);
             }
         };
         const observer = new MutationObserver(callback);
@@ -184,15 +219,16 @@
     }
 
     // 在页面加载时执行替换并启动观察者
-    window.addEventListener('load', () => {
+    function init() {
         const terms = loadTerms();
         replaceTerms(terms);
-
-        const targetNode = document.querySelector('.c-modal-content.right');
-        if (targetNode) {
-            observeMutations(targetNode, terms);
-        }
-    });
+        observeMutations(document.body, terms);
+    }
+    if (document.readyState === 'complete') {
+        init();
+    } else {
+        window.addEventListener('load', init, { once: true });
+    }
 
     // 让用户在控制台中手动编辑术语
     window.editFF14Terms = function() {
