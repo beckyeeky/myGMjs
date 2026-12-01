@@ -9,7 +9,7 @@ const ROOT_DIR = path.resolve(__dirname, '..');
 
 const HOST = process.env.HOST || '127.0.0.1';
 const PORT = Number.parseInt(process.env.PORT || '8787', 10);
-const IGNORED_DIRS = new Set(['.git', 'node_modules', 'tests', 'scripts']);
+const IGNORED_DIRS = new Set(['.git', 'node_modules', 'tests', 'scripts', 'archive']);
 const COPIED_META_KEYS = new Set([
   'match',
   'include',

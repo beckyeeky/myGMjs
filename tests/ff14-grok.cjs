@@ -14,7 +14,7 @@ function source(name) {
         : fs.readFileSync(path.join(root, name), 'utf8');
 }
 const ff = source('FF14 Equipment Term Translator.user.js');
-const grok = source('grok-auto-translate-lang.user.js');
+const grok = source(baseline ? 'grok-auto-translate-lang.user.js' : 'X Grok Visible Translator Patch.user.js');
 const tick = () => new Promise(resolve => setTimeout(resolve, 15));
 async function fixture(html, late = false, terms) {
     const dom = new JSDOM(html, { url: 'https://ff14-fc.com/', runScripts: 'outside-only' });
@@ -127,7 +127,7 @@ test('FF14 default outputs are not retranslated on later mutations', async () =>
 });
 
 const url = 'https://x.com/i/api/2/grok/translation.json';
-function harness(fetchImpl) {
+function harness(fetchImpl, lang = 'ja') {
     function XHR() {}
     XHR.prototype.open = XHR.prototype.send = XHR.prototype.setRequestHeader = function () {};
     const calls = [];
@@ -137,7 +137,7 @@ function harness(fetchImpl) {
     } };
     vm.runInNewContext(grok, {
         window: win, Request, XMLHttpRequest: XHR,
-        GM_getValue: () => 'ja', GM_registerMenuCommand() {},
+        GM_getValue: () => lang, GM_registerMenuCommand() {},
         console: { log() {}, warn() {} }
     });
     return { win, calls };
@@ -228,4 +228,13 @@ test('Grok original fetch rejection is returned once, never retried', async () =
     const h = harness(() => Promise.reject(failure));
     await assert.rejects(h.win.fetch(request()), error => error === failure);
     assert.equal(h.calls.length, 1);
+});
+
+test('Grok auto mode passes through translation requests untouched', async () => {
+    const h = harness(undefined, 'auto');
+    const req = request('{"dst_lang":"en","text":"hello"}');
+    await h.win.fetch(req);
+    assert.equal(h.calls.length, 1);
+    assert.equal(h.calls[0].input, req);
+    assert.equal(JSON.parse(await req.text()).dst_lang, 'en');
 });

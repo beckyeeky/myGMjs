@@ -9,7 +9,7 @@ const {execFileSync} = require('node:child_process');
 const {JSDOM} = require('jsdom');
 const root = path.resolve(__dirname, '..');
 const baseline = process.argv.find(arg => arg.startsWith('--baseline='))?.split('=')[1];
-const files = ['X Image Waterfall.user.js', 'X Image Waterfall Classic.user.js'];
+const files = ['X Image Waterfall.user.js', 'archive/X Image Waterfall Classic.user.js'];
 const tick = () => new Promise(resolve => setTimeout(resolve, 10));
 const media = name => `<img src="https://pbs.twimg.com/media/${name}?format=jpg&name=small">`;
 const permalink = (user, id) => `<a href="/${user}/status/${id}"><time datetime="2026-01-01T00:00:00Z">Jan 1</time></a>`;

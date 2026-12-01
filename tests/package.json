@@ -2,9 +2,9 @@
   "name": "mygmjs-regression-tests",
   "private": true,
   "scripts": {
-    "test": "node ff14-grok.cjs && node waterfall.cjs && node screenshot.cjs"
+    "test": "node ff14-grok.cjs && node waterfall.cjs && node screenshot.cjs && node x-suite.cjs"
   },
   "devDependencies": {
-    "jsdom": "31.0.1"
+    "jsdom": "26.1.0"
   }
 }

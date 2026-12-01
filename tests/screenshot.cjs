@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const {JSDOM}=require('jsdom');
-const source=fs.readFileSync(process.env.TEST_SOURCE||require('node:path').join(__dirname,'../Twitter Screenshot Button.user.js'),'utf8');
+const source=fs.readFileSync(process.env.TEST_SOURCE||require('node:path').join(__dirname,'../X Enhancement Suite.user.js'),'utf8');
 (async()=>{
 for(const [background,foreground] of [['rgb(0, 0, 0)','rgb(231, 233, 234)'],['rgb(255, 255, 255)','rgb(15, 20, 25)'],['rgb(21, 32, 43)','rgb(247, 249, 249)']]) {
  const dom=new JSDOM(`<body style="background-color:${background}"><article style="background-color:transparent"><div data-testid="tweetText" style="color:${foreground}">text</div><div role="group"></div></article></body>`,{url:'https://x.com/home',runScripts:'outside-only'});
