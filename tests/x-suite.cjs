@@ -130,7 +130,12 @@ test('X Enhancement Suite falls back to iframe-free SVG foreignObject when html2
       <article style="background-color: transparent">
         <div data-testid="tweetText">Hello Firefox</div>
         <img src="https://pbs.twimg.com/media/SAMPLE?format=jpg&name=small" />
-        <div role="group"></div>
+        <div role="group">
+          <button data-testid="reply"><span>42</span></button>
+          <button data-testid="retweet"><span>128</span></button>
+          <button data-testid="like"><span>1.5K</span></button>
+          <a href="/alice/status/1/analytics"><span>89K</span></a>
+        </div>
       </article>
     </body></html>`,
     { url: 'https://x.com/home', runScripts: 'outside-only' },
@@ -236,7 +241,12 @@ test('X Enhancement Suite falls back to iframe-free SVG foreignObject when html2
     assert.match(decodedSvg, /<foreignObject/);
     assert.match(decodedSvg, /background:\s*rgb\(21,\s*32,\s*43\)/);
     assert.match(decodedSvg, /data:image\/png;base64,UE5HREFUQQ==/);
-    assert.doesNotMatch(decodedSvg, /role="group"/);
+    assert.match(decodedSvg, /role="group"/);
+    assert.match(decodedSvg, />42</);
+    assert.match(decodedSvg, />128</);
+    assert.match(decodedSvg, />1\.5K</);
+    assert.match(decodedSvg, />89K</);
+    assert.doesNotMatch(decodedSvg, /tm-screenshot-btn|jy-tg-btn/);
   } finally {
     dom.window.close();
   }
@@ -247,7 +257,12 @@ async function runHoverTintScreenshotCase(bodyBg, articleHoverBg, expectedCardBg
     `<!doctype html><html><head></head><body style="background-color: ${bodyBg}">
       <article style="background-color: ${articleHoverBg}">
         <div data-testid="tweetText">Hover tint check</div>
-        <div role="group"></div>
+        <div role="group">
+          <button data-testid="reply"><span>42</span></button>
+          <button data-testid="retweet"><span>128</span></button>
+          <button data-testid="like"><span>1.5K</span></button>
+          <a href="/alice/status/1/analytics"><span>89K</span></a>
+        </div>
       </article>
     </body></html>`,
     { url: 'https://x.com/home', runScripts: 'outside-only' },

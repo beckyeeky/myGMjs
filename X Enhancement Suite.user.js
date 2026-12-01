@@ -2,7 +2,7 @@
 // @name         X Enhancement Suite
 // @name:zh-CN   X (Twitter) 综合增强套件
 // @namespace    https://github.com/beckyeeky/myGMjs
-// @version      1.0.5
+// @version      1.0.6
 // @description  Unified, conflict-free X/Twitter enhancements: layout controls, media filter patch, right-side hover preview, tweet screenshot button, and Jingyu Telegram Bot button (individually toggleable).
 // @author       beckyeeky (incorporating X Preview by @pueka_3 and Telegram Bot button by jingyu)
 // @license      MIT
@@ -697,16 +697,15 @@
     );
     const rect = tweetContainer.getBoundingClientRect();
     const articleWidth = Math.max(1, Math.round(rect.width || tweetContainer.offsetWidth || 600));
-    const actionGroup = findPrimaryActionGroup(tweetContainer);
-    const groupHeight = actionGroup ? Math.round(actionGroup.getBoundingClientRect().height || 0) : 0;
-    const rawHeight = Math.round(rect.height || tweetContainer.offsetHeight || 400);
-    const articleHeight = Math.max(80, rawHeight - groupHeight);
+    const articleHeight = Math.max(80, Math.round(rect.height || tweetContainer.offsetHeight || 400));
 
     const clone = tweetContainer.cloneNode(true);
     inlineComputedStyles(tweetContainer, clone);
 
     clone
-      .querySelectorAll(`[role="group"], .${SCREENSHOT_BTN_CLASS}, .${TG_WRAP_CLASS}, [data-screenshot-ignore="1"]`)
+      .querySelectorAll(
+        `.${SCREENSHOT_WRAP_CLASS}, .${SCREENSHOT_BTN_CLASS}, .${TG_WRAP_CLASS}, .${TG_BTN_CLASS}, [data-screenshot-ignore="1"]`,
+      )
       .forEach((el) => el.remove());
 
     clone.style.margin = '0';
@@ -869,7 +868,9 @@
       document.body.appendChild(captureContainer);
 
       clone
-        .querySelectorAll(`[role="group"], .${SCREENSHOT_BTN_CLASS}, .${TG_WRAP_CLASS}`)
+        .querySelectorAll(
+          `.${SCREENSHOT_WRAP_CLASS}, .${SCREENSHOT_BTN_CLASS}, .${TG_WRAP_CLASS}, .${TG_BTN_CLASS}, [data-screenshot-ignore="1"]`,
+        )
         .forEach((el) => el.remove());
 
       await waitForImages(clone);

@@ -3,8 +3,8 @@
 > 一键导出 **Google Gemini** / **Grok** 对话为 Markdown / HTML / JSON / Text / PNG 的油猴脚本
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Gemini](https://img.shields.io/badge/Gemini-v3.0.0-blue.svg)](https://github.com/beckyeeky/AI-Chat-Export)
-[![Grok](https://img.shields.io/badge/Grok-v1.0.0-orange.svg)](https://github.com/beckyeeky/AI-Chat-Export)
+[![Gemini](https://img.shields.io/badge/Gemini-v3.1.0-blue.svg)](https://github.com/beckyeeky/AI-Chat-Export)
+[![Grok](https://img.shields.io/badge/Grok-v1.1.0-orange.svg)](https://github.com/beckyeeky/AI-Chat-Export)
 
 本地处理、无后端、不上传对话数据。UI 与功能对齐：顶部工具栏、格式切换、复制/下载、截图、预览、设置面板、快捷键。
 
@@ -72,12 +72,14 @@
 - **YAML Front Matter** — Markdown 头部元数据
 - **预览** — 导出前确认内容
 - **设置持久化** — `GM_setValue` / `localStorage`
+- **黑白主题适配** — 自动检测页面主题/背景亮度并实时跟随切换，支持手动指定浅色/深色
 - **快捷键** — `Ctrl/Cmd + Shift + C` 复制，`Ctrl/Cmd + Shift + S` 下载
 
 ### 设置面板
 
 | 设置项 | 说明 | 默认值 |
 |--------|------|--------|
+| 主题模式 | 自动（跟随页面）/ 浅色 / 深色 | 自动 |
 | 导出格式 | Markdown / HTML / JSON / Text | Markdown |
 | 文件名格式 | `{title}` `{date}` `{timestamp}` | `{date}_{title}` |
 | Q / A 标签 | Markdown 分节标题 | `## 🧑 Q:` / `## 🤖 A:` |

@@ -99,6 +99,103 @@ test('missing main time permalink is not guessed from arbitrary status', `<artic
   assert.equal(card(e), null);
 });
 
+async function setupCrossCompartmentAdapter({withCloneInto}) {
+  const pageDom = new JSDOM('<!doctype html><html><head></head><body></body></html>', {
+    url: 'https://x.com/home', runScripts: 'outside-only'
+  });
+  const sandboxDom = new JSDOM('<!doctype html><html><head></head><body></body></html>', {
+    url: 'https://x.com/home', runScripts: 'outside-only'
+  });
+  const pageWindow = pageDom.window;
+  const sandboxWindow = sandboxDom.window;
+  sandboxWindow.document.cookie = 'ct0=test-csrf-token';
+  sandboxWindow.unsafeWindow = pageWindow;
+
+  // Give each realm a distinct AbortController/AbortSignal so cross-compartment leaks are caught.
+  class PageAbortSignal {}
+  pageWindow.AbortController = class PageAbortController {
+    constructor() { this.signal = new PageAbortSignal(); this.aborted = false; }
+    abort() { this.aborted = true; }
+  };
+  class SandboxAbortSignal {}
+  sandboxWindow.AbortController = class SandboxAbortController {
+    constructor() { this.signal = new SandboxAbortSignal(); this.aborted = false; }
+    abort() { this.aborted = true; }
+  };
+
+  const clonedRefs = new WeakSet();
+  if (withCloneInto) {
+    sandboxWindow.cloneInto = function cloneInto(value, targetWin) {
+      assert.equal(targetWin, pageWindow);
+      const clone = v => {
+        if (v === null || typeof v !== 'object') return v;
+        const out = Array.isArray(v) ? new pageWindow.Array() : new pageWindow.Object();
+        for (const [k, entry] of Object.entries(v)) out[k] = clone(entry);
+        clonedRefs.add(out);
+        return out;
+      };
+      return clone(value);
+    };
+  }
+
+  let capturedInit = null;
+  const baseFetch = async (url, init) => ({
+    ok: true,
+    status: 200,
+    text: async () => JSON.stringify({url, body: init.body, data: {favorite_tweet: 'Done'}})
+  });
+  pageWindow.fetch = new pageWindow.Proxy(baseFetch, {
+    apply(target, thisArg, args) {
+      const init = args[1];
+      if (!init || !(init instanceof pageWindow.Object) || (withCloneInto && !clonedRefs.has(init))) {
+        throw new pageWindow.Error('Permission denied to access property "body"');
+      }
+      if (!init.headers || !(init.headers instanceof pageWindow.Object) || (withCloneInto && !clonedRefs.has(init.headers))) {
+        throw new pageWindow.Error('Permission denied to access property "headers"');
+      }
+      if (!(init.signal instanceof PageAbortSignal)) {
+        throw new pageWindow.Error('Permission denied to access property "signal"');
+      }
+      capturedInit = init;
+      return Reflect.apply(target, thisArg, args);
+    }
+  });
+
+  const adapterSource = fs.readFileSync(path.join(root, 'dist/x-like-adapter.js'), 'utf8');
+  sandboxWindow.eval(adapterSource);
+
+  return {
+    action: pageWindow.__X_IMAGE_WATERFALL_ACTION__,
+    getCapturedInit: () => capturedInit,
+    close: () => { pageWindow.close(); sandboxWindow.close(); }
+  };
+}
+
+const adapterTests = [
+  {
+    name: 'adapter clones fetch init/headers via cloneInto and uses pageWindow AbortController',
+    withCloneInto: true,
+    async check(ctx) {
+      const res = await ctx.action.like('22222');
+      assert.equal(res.ok, true);
+      const init = ctx.getCapturedInit();
+      assert.equal(JSON.parse(init.body).variables.tweet_id, '22222');
+      assert.equal(init.headers['x-csrf-token'], 'test-csrf-token');
+    }
+  },
+  {
+    name: 'adapter constructs pageWindow Object/Array/AbortController when cloneInto is unavailable',
+    withCloneInto: false,
+    async check(ctx) {
+      const res = await ctx.action.like('https://x.com/bob/status/22222');
+      assert.equal(res.ok, true);
+      const init = ctx.getCapturedInit();
+      assert.equal(JSON.parse(init.body).variables.tweet_id, '22222');
+      assert.equal(init.headers['x-csrf-token'], 'test-csrf-token');
+    }
+  }
+];
+
 (async () => {
   let passed = 0, failed = 0;
   for (const file of files) for (const t of tests) {
@@ -106,6 +203,14 @@ test('missing main time permalink is not guessed from arbitrary status', `<artic
     try { e = await setup(file, t.html, t.adapter); await t.check(e); passed++; console.log(`PASS ${file}: ${t.name}`); }
     catch (error) { failed++; console.log(`FAIL ${file}: ${t.name}\n${error.stack}`); }
     finally { e?.close(); }
+  }
+  if (!baseline) {
+    for (const t of adapterTests) {
+      let ctx;
+      try { ctx = await setupCrossCompartmentAdapter(t); await t.check(ctx); passed++; console.log(`PASS dist/x-like-adapter.js: ${t.name}`); }
+      catch (error) { failed++; console.log(`FAIL dist/x-like-adapter.js: ${t.name}\n${error.stack}`); }
+      finally { ctx?.close(); }
+    }
   }
   console.log(`RESULT ${baseline || 'working-tree'}: ${passed} passed, ${failed} failed`);
   process.exitCode = failed ? 1 : 0;
