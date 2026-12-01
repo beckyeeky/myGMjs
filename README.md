@@ -65,6 +65,19 @@ Both standalone repositories below were merged into subdirectories with full git
 - [`AI-Chat-Export/`](./AI-Chat-Export/README.md) — Gemini / Grok conversation exporters (`gemini-chat-copier.user.js`, `grok-chat-copier.user.js`)
 - [`Open-In-Live-Container/`](./Open-In-Live-Container/README.md) — iOS Safari Live Container / PixEz redirect scripts (`open-in-*-live-container.user.js`, `open-in-pixez.user.js`)
 
+## Local debugging (Firefox + Tampermonkey)
+
+Run the zero-dependency dev server from the repo root:
+
+```sh
+node scripts/dev-server.mjs
+```
+
+1. Open `http://127.0.0.1:8787/` in Firefox.
+2. In Tampermonkey **Settings** (Config mode: Advanced) → **Externals**, set **Update Interval** to **Always**.
+3. Click **Install [DEV]** on the script you want to debug (this installs an isolated `[DEV]` wrapper with `@require http://127.0.0.1:8787/raw/...` and `Cache-Control: no-store`).
+4. Disable the production copy of that script in Tampermonkey while debugging, then edit local files and refresh the target page to pick up changes immediately.
+
 ## Notes on provenance
 
 Scripts here are personal archives or patches without a clear public upstream.
@@ -74,8 +87,9 @@ Scripts that already have GreasyFork / GitHub maintainers are intentionally **no
 based on marp's [GreasyFork script 376120](https://greasyfork.org/scripts/376120),
 kept here because X's newer ScrollSnap image layout is not handled by version 4.3.
 
-`X Grok Visible Translator Patch.user.js` is a local patch based on
-[llpgf/x-grok-visible-translate](https://github.com/llpgf/x-grok-visible-translate).
+`X Grok Visible Translator Patch.user.js` is maintained here as an active fork of
+[llpgf/x-grok-visible-translate](https://github.com/llpgf/x-grok-visible-translate),
+preserving the original author's credit and MIT license while continuing development in this repo.
 
 ## License
 

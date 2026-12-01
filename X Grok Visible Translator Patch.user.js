@@ -16,6 +16,8 @@
 // @grant        none
 // @run-at       document-start
 // @license      MIT
+// @author       llpgf (original); beckyeeky (fork)
+// @source       https://github.com/llpgf/x-grok-visible-translate
 // @homepageURL  https://github.com/llpgf/x-grok-visible-translate
 // @updateURL    https://raw.githubusercontent.com/beckyeeky/myGMjs/main/X%20Grok%20Visible%20Translator%20Patch.user.js
 // @downloadURL  https://raw.githubusercontent.com/beckyeeky/myGMjs/main/X%20Grok%20Visible%20Translator%20Patch.user.js
