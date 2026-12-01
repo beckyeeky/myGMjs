@@ -20,11 +20,12 @@ function bootSuite(html, configOverride = null) {
   });
   const w = dom.window;
   const store = new Map();
+  const menus = new Map();
   if (configOverride) store.set('x_suite_config_v1', configOverride);
 
   w.GM_getValue = (k, fallback) => (store.has(k) ? store.get(k) : fallback);
   w.GM_setValue = (k, v) => store.set(k, v);
-  w.GM_registerMenuCommand = () => {};
+  w.GM_registerMenuCommand = (title, fn) => menus.set(title, fn);
   w.GM_xmlhttpRequest = () => {};
   w.Image = class MockImage {
     set src(value) {
@@ -37,7 +38,7 @@ function bootSuite(html, configOverride = null) {
   };
 
   w.eval(suiteSource);
-  return { dom, w, store };
+  return { dom, w, store, menus };
 }
 
 test('X Enhancement Suite injects a single #x-suite-style covering enabled layout modules', () => {
@@ -137,6 +138,9 @@ test('X Enhancement Suite falls back to iframe-free SVG foreignObject when html2
   const w = dom.window;
   let alerted = null;
   let downloadedHref = null;
+  let downloadedName = null;
+  let blobMime = null;
+  let blobQuality = null;
   const fetchedUrls = [];
 
   w.alert = (msg) => {
@@ -176,8 +180,14 @@ test('X Enhancement Suite falls back to iframe-free SVG foreignObject when html2
     },
     fillStyle: '',
   });
-  w.HTMLCanvasElement.prototype.toBlob = (cb) => cb(new w.Blob(['ok'], { type: 'image/png' }));
-  w.HTMLAnchorElement.prototype.click = () => {};
+  w.HTMLCanvasElement.prototype.toBlob = (cb, mime, quality) => {
+    blobMime = mime;
+    blobQuality = quality;
+    cb(new w.Blob(['ok'], { type: mime }));
+  };
+  w.HTMLAnchorElement.prototype.click = function () {
+    downloadedName = this.download;
+  };
   Object.defineProperty(w.HTMLImageElement.prototype, 'complete', { value: true });
   w.html2canvas = async () => {
     throw new w.DOMException('The operation is insecure.', 'SecurityError');
@@ -190,9 +200,14 @@ test('X Enhancement Suite falls back to iframe-free SVG foreignObject when html2
 
     assert.equal(alerted, null);
     assert.deepEqual(fetchedUrls, ['https://pbs.twimg.com/media/SAMPLE?format=jpg&name=small']);
+    assert.equal(blobMime, 'image/jpeg');
+    assert.equal(blobQuality, 0.9);
+    assert.match(downloadedName || '', /^tweet-\d+\.jpg$/);
     assert.ok(downloadedHref && downloadedHref.startsWith('data:image/svg+xml;charset=utf-8,'));
     const decodedSvg = decodeURIComponent(downloadedHref.split(',')[1]);
     assert.match(decodedSvg, /<foreignObject/);
+    assert.match(decodedSvg, /linear-gradient\(135deg, #0b192c/);
+    assert.match(decodedSvg, /border-radius:\s*16px/);
     assert.match(decodedSvg, /data:image\/png;base64,UE5HREFUQQ==/);
     assert.doesNotMatch(decodedSvg, /role="group"/);
   } finally {
@@ -204,12 +219,30 @@ test('X Enhancement Suite hides bottom-right floating drawer buttons by default 
   const defaultBoot = bootSuite('<div id="layers"><div data-testid="GrokDrawer"></div><div data-testid="chat-drawer-root"></div><div data-testid="BottomBar"></div></div>');
   try {
     const css = defaultBoot.w.document.querySelector('#x-suite-style').textContent;
-    assert.match(
-      css,
-      /\[data-testid="GrokDrawer"\],\s*\[data-testid="chat-drawer-root"\],\s*\[data-testid="DMDrawer"\]\s*\{\s*display:\s*none !important;\s*\}/,
+    const ruleMatches = css.match(
+      /\[data-testid="GrokDrawer"\],\s*\[data-testid="chat-drawer-root"\],\s*\[data-testid="DMDrawer"\]\s*\{\s*display:\s*none !important;\s*\}/g,
     );
+    assert.equal(ruleMatches?.length, 1);
     assert.doesNotMatch(css, /#layers\b/);
     assert.doesNotMatch(css, /BottomBar/);
+
+    const openSettings = defaultBoot.menus.get('⚙️ X 综合增强套件设置');
+    assert.equal(typeof openSettings, 'function');
+    openSettings();
+
+    const checkboxes = defaultBoot.w.document.querySelectorAll(
+      '#x-suite-settings-dialog input[data-key="hideFloatingDrawers"]',
+    );
+    assert.equal(checkboxes.length, 1);
+    assert.equal(checkboxes[0].checked, true);
+
+    checkboxes[0].checked = false;
+    defaultBoot.w.document.querySelector('#x-suite-settings-dialog button[data-action="save"]').click();
+
+    assert.equal(defaultBoot.store.get('x_suite_config_v1').hideFloatingDrawers, false);
+    const updatedCss = defaultBoot.w.document.querySelector('#x-suite-style').textContent;
+    assert.doesNotMatch(updatedCss, /GrokDrawer/);
+    assert.doesNotMatch(updatedCss, /chat-drawer-root/);
   } finally {
     defaultBoot.dom.window.close();
   }

@@ -2,7 +2,7 @@
 // @name         X Enhancement Suite
 // @name:zh-CN   X (Twitter) 综合增强套件
 // @namespace    https://github.com/beckyeeky/myGMjs
-// @version      1.0.2
+// @version      1.0.4
 // @description  Unified, conflict-free X/Twitter enhancements: layout controls, media filter patch, right-side hover preview, tweet screenshot button, and Jingyu Telegram Bot button (individually toggleable).
 // @author       beckyeeky (incorporating X Preview by @pueka_3 and Telegram Bot button by jingyu)
 // @license      MIT
@@ -44,6 +44,9 @@
     mediaFilterButtonStyle: true,
     hoverPreview: false,
     screenshotButton: true,
+    screenshotBackground: 'x-gradient',
+    screenshotFormat: 'jpeg',
+    screenshotQuality: 90,
     telegramBotButton: true,
     telegramOnlyWithPhoto: false,
   };
@@ -99,11 +102,6 @@
     }
     if (cfg.hideTweetText) {
       rules.push('[data-testid="tweetText"] { display: none !important; }');
-    }
-    if (cfg.hideFloatingDrawers) {
-      rules.push(
-        '[data-testid="GrokDrawer"], [data-testid="chat-drawer-root"], [data-testid="DMDrawer"] { display: none !important; }',
-      );
     }
     if (cfg.hideFloatingDrawers) {
       rules.push(
@@ -324,8 +322,9 @@
         font-size: 14px;
         cursor: pointer;
       }
-      #x-suite-settings-dialog input[type="text"] {
-        width: 88px;
+      #x-suite-settings-dialog input[type="text"],
+      #x-suite-settings-dialog select {
+        width: 120px;
         padding: 4px 8px;
         border-radius: 6px;
         border: 1px solid #38444d;
@@ -410,16 +409,147 @@
     return Promise.allSettled(promises);
   }
 
-  function downloadBlob(blob) {
+  function downloadBlob(blob, extension = 'jpg') {
     if (!blob) throw new Error('Canvas blob generation failed');
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `tweet-${Date.now()}.png`;
+    link.download = `tweet-${Date.now()}.${extension}`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function isDarkColor(cssColor) {
+    const str = String(cssColor || '').trim();
+    let r = 255;
+    let g = 255;
+    let b = 255;
+    const rgbMatch = str.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+    if (rgbMatch) {
+      r = Number(rgbMatch[1]);
+      g = Number(rgbMatch[2]);
+      b = Number(rgbMatch[3]);
+    } else if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(str)) {
+      const hex = str.slice(1);
+      if (hex.length === 3) {
+        r = Number.parseInt(hex[0] + hex[0], 16);
+        g = Number.parseInt(hex[1] + hex[1], 16);
+        b = Number.parseInt(hex[2] + hex[2], 16);
+      } else {
+        r = Number.parseInt(hex.slice(0, 2), 16);
+        g = Number.parseInt(hex.slice(2, 4), 16);
+        b = Number.parseInt(hex.slice(4, 6), 16);
+      }
+    }
+    return 0.299 * r + 0.587 * g + 0.114 * b < 128;
+  }
+
+  function getBackdropStyle(preset, dark, cardBg) {
+    switch (preset) {
+      case 'none':
+        return {
+          outerBg: cardBg,
+          outerFallback: cardBg,
+          gradientStops: null,
+          cardBorder: 'none',
+          cardShadow: 'none',
+          outerPad: 20,
+          cardPadX: 0,
+          cardPadY: 0,
+          cardRadius: 0,
+        };
+      case 'minimal':
+        return dark
+          ? {
+              outerBg: '#16181c',
+              outerFallback: '#16181c',
+              gradientStops: null,
+              cardBorder: '1px solid rgba(255, 255, 255, 0.1)',
+              cardShadow: '0 14px 32px rgba(0, 0, 0, 0.4)',
+              outerPad: 32,
+              cardPadX: 20,
+              cardPadY: 16,
+              cardRadius: 16,
+            }
+          : {
+              outerBg: '#eff3f4',
+              outerFallback: '#eff3f4',
+              gradientStops: null,
+              cardBorder: '1px solid rgba(15, 20, 25, 0.08)',
+              cardShadow: '0 12px 28px rgba(15, 20, 25, 0.1)',
+              outerPad: 32,
+              cardPadX: 20,
+              cardPadY: 16,
+              cardRadius: 16,
+            };
+      case 'sunset':
+        return dark
+          ? {
+              outerBg: 'linear-gradient(135deg, #2d1b4e 0%, #6b2152 55%, #9a3d37 100%)',
+              outerFallback: '#2d1b4e',
+              gradientStops: [
+                [0, '#2d1b4e'],
+                [0.55, '#6b2152'],
+                [1, '#9a3d37'],
+              ],
+              cardBorder: '1px solid rgba(255, 255, 255, 0.14)',
+              cardShadow: '0 18px 42px rgba(0, 0, 0, 0.45)',
+              outerPad: 36,
+              cardPadX: 20,
+              cardPadY: 16,
+              cardRadius: 16,
+            }
+          : {
+              outerBg: 'linear-gradient(135deg, #fde8e8 0%, #fce7f3 50%, #e0e7ff 100%)',
+              outerFallback: '#fde8e8',
+              gradientStops: [
+                [0, '#fde8e8'],
+                [0.5, '#fce7f3'],
+                [1, '#e0e7ff'],
+              ],
+              cardBorder: '1px solid rgba(15, 20, 25, 0.08)',
+              cardShadow: '0 14px 36px rgba(15, 20, 25, 0.12)',
+              outerPad: 36,
+              cardPadX: 20,
+              cardPadY: 16,
+              cardRadius: 16,
+            };
+      case 'x-gradient':
+      default:
+        return dark
+          ? {
+              outerBg: 'linear-gradient(135deg, #0b192c 0%, #16243a 52%, #1d3557 100%)',
+              outerFallback: '#0b192c',
+              gradientStops: [
+                [0, '#0b192c'],
+                [0.52, '#16243a'],
+                [1, '#1d3557'],
+              ],
+              cardBorder: '1px solid rgba(255, 255, 255, 0.12)',
+              cardShadow: '0 18px 42px rgba(0, 0, 0, 0.45)',
+              outerPad: 36,
+              cardPadX: 20,
+              cardPadY: 16,
+              cardRadius: 16,
+            }
+          : {
+              outerBg: 'linear-gradient(135deg, #e8f4fd 0%, #eef2ff 55%, #f3e8ff 100%)',
+              outerFallback: '#e8f4fd',
+              gradientStops: [
+                [0, '#e8f4fd'],
+                [0.55, '#eef2ff'],
+                [1, '#f3e8ff'],
+              ],
+              cardBorder: '1px solid rgba(15, 20, 25, 0.08)',
+              cardShadow: '0 14px 36px rgba(15, 20, 25, 0.12)',
+              outerPad: 36,
+              cardPadX: 20,
+              cardPadY: 16,
+              cardRadius: 16,
+            };
+    }
   }
 
   function resolveHtml2Canvas() {
@@ -525,7 +655,11 @@
   }
 
   async function renderTweetViaForeignObject(tweetContainer, backgroundColor) {
-    const padding = 20;
+    const backdrop = getBackdropStyle(
+      config.screenshotBackground,
+      isDarkColor(backgroundColor),
+      backgroundColor,
+    );
     const rect = tweetContainer.getBoundingClientRect();
     const articleWidth = Math.max(1, Math.round(rect.width || tweetContainer.offsetWidth || 600));
     const actionGroup = findPrimaryActionGroup(tweetContainer);
@@ -549,8 +683,25 @@
 
     await inlineExternalAssets(clone);
 
-    const totalW = articleWidth + padding * 2;
-    const totalH = articleHeight + padding * 2;
+    const cardW = articleWidth + backdrop.cardPadX * 2;
+    const cardH = articleHeight + backdrop.cardPadY * 2;
+    const totalW = cardW + backdrop.outerPad * 2;
+    const totalH = cardH + backdrop.outerPad * 2;
+
+    const card = document.createElementNS('http://www.w3.org/1999/xhtml', 'div');
+    card.style.cssText = `
+      box-sizing: border-box;
+      width: ${cardW}px;
+      min-height: ${cardH}px;
+      padding: ${backdrop.cardPadY}px ${backdrop.cardPadX}px;
+      margin: 0;
+      background: ${backgroundColor};
+      border-radius: ${backdrop.cardRadius}px;
+      border: ${backdrop.cardBorder};
+      box-shadow: ${backdrop.cardShadow};
+      overflow: hidden;
+    `;
+    card.appendChild(clone);
 
     const wrapper = document.createElementNS('http://www.w3.org/1999/xhtml', 'div');
     wrapper.setAttribute('xmlns', 'http://www.w3.org/1999/xhtml');
@@ -558,14 +709,14 @@
       box-sizing: border-box;
       width: ${totalW}px;
       min-height: ${totalH}px;
-      padding: ${padding}px;
+      padding: ${backdrop.outerPad}px;
       margin: 0;
-      background: ${backgroundColor};
+      background: ${backdrop.outerBg};
       -webkit-font-smoothing: antialiased;
       -moz-osx-font-smoothing: grayscale;
       text-rendering: optimizeLegibility;
     `;
-    wrapper.appendChild(clone);
+    wrapper.appendChild(card);
 
     const serialized = new XMLSerializer().serializeToString(wrapper);
     const svgXml =
@@ -588,10 +739,84 @@
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('Canvas 2D context unavailable');
     ctx.scale(scale, scale);
-    ctx.fillStyle = backgroundColor;
+    ctx.fillStyle = backdrop.outerFallback;
     ctx.fillRect(0, 0, totalW, totalH);
     ctx.drawImage(svgImage, 0, 0, totalW, totalH);
     return canvas;
+  }
+
+  function compositeBackdropCanvas(rawCanvas, backdrop, cardBg, scale) {
+    if (
+      backdrop.cardPadX === 0 &&
+      backdrop.cardPadY === 0 &&
+      backdrop.cardRadius === 0
+    ) {
+      return rawCanvas;
+    }
+    if (
+      typeof HTMLCanvasElement === 'undefined' ||
+      !(rawCanvas instanceof HTMLCanvasElement) ||
+      !rawCanvas.width ||
+      !rawCanvas.height
+    ) {
+      return rawCanvas;
+    }
+
+    const innerW = rawCanvas.width / scale;
+    const innerH = rawCanvas.height / scale;
+    const cardW = innerW + backdrop.cardPadX * 2;
+    const cardH = innerH + backdrop.cardPadY * 2;
+    const totalW = cardW + backdrop.outerPad * 2;
+    const totalH = cardH + backdrop.outerPad * 2;
+
+    const out = document.createElement('canvas');
+    out.width = Math.round(totalW * scale);
+    out.height = Math.round(totalH * scale);
+    const ctx = out.getContext('2d');
+    if (!ctx) return rawCanvas;
+
+    ctx.scale(scale, scale);
+    if (backdrop.gradientStops) {
+      const grad = ctx.createLinearGradient(0, 0, totalW, totalH);
+      for (const [stop, color] of backdrop.gradientStops) grad.addColorStop(stop, color);
+      ctx.fillStyle = grad;
+    } else {
+      ctx.fillStyle = backdrop.outerFallback;
+    }
+    ctx.fillRect(0, 0, totalW, totalH);
+
+    const x = backdrop.outerPad;
+    const y = backdrop.outerPad;
+    const r = backdrop.cardRadius;
+
+    ctx.save();
+    ctx.shadowColor = isDarkColor(cardBg) ? 'rgba(0, 0, 0, 0.45)' : 'rgba(15, 20, 25, 0.12)';
+    ctx.shadowBlur = 32;
+    ctx.shadowOffsetY = 12;
+    ctx.fillStyle = cardBg;
+    ctx.beginPath();
+    if (typeof ctx.roundRect === 'function') {
+      ctx.roundRect(x, y, cardW, cardH, r);
+    } else {
+      ctx.rect(x, y, cardW, cardH);
+    }
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.beginPath();
+    if (typeof ctx.roundRect === 'function') {
+      ctx.roundRect(x, y, cardW, cardH, r);
+    } else {
+      ctx.rect(x, y, cardW, cardH);
+    }
+    ctx.clip();
+    ctx.fillStyle = cardBg;
+    ctx.fillRect(x, y, cardW, cardH);
+    ctx.drawImage(rawCanvas, x + backdrop.cardPadX, y + backdrop.cardPadY, innerW, innerH);
+    ctx.restore();
+
+    return out;
   }
 
   async function renderTweetViaHtml2Canvas(renderer, tweetContainer, backgroundColor) {
@@ -620,9 +845,10 @@
 
       await waitForImages(clone);
 
-      return await renderer(clone, {
+      const scale = Math.min(window.devicePixelRatio || 2, 3);
+      const rawCanvas = await renderer(clone, {
         backgroundColor,
-        scale: Math.min(window.devicePixelRatio || 2, 3),
+        scale,
         logging: false,
         allowTaint: false,
         useCORS: true,
@@ -641,6 +867,12 @@
           }
         },
       });
+      const backdrop = getBackdropStyle(
+        config.screenshotBackground,
+        isDarkColor(backgroundColor),
+        backgroundColor,
+      );
+      return compositeBackdropCanvas(rawCanvas, backdrop, backgroundColor, scale);
     } finally {
       captureContainer?.parentNode?.removeChild(captureContainer);
       document.querySelectorAll('.html2canvas-container').forEach((el) => el.remove());
@@ -687,8 +919,13 @@
         canvas = await renderTweetViaForeignObject(tweetContainer, backgroundColor);
       }
 
-      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png', 1.0));
-      downloadBlob(blob);
+      const isPng = config.screenshotFormat === 'png';
+      const mimeType = isPng ? 'image/png' : 'image/jpeg';
+      const ext = isPng ? 'png' : 'jpg';
+      const rawQ = Number.parseInt(config.screenshotQuality, 10);
+      const quality = isPng ? 1.0 : Math.min(100, Math.max(50, Number.isFinite(rawQ) ? rawQ : 90)) / 100;
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, mimeType, quality));
+      downloadBlob(blob, ext);
     } catch (error) {
       console.error('[X Enhancement Suite] Screenshot failed:', error);
       window.alert('截图失败，请刷新页面后重试');
@@ -1242,10 +1479,6 @@
           <input type="checkbox" data-key="hideFloatingDrawers">
         </label>
         <label class="x-suite-row">
-          <span>隐藏右下角浮窗按钮 (Grok / 聊天)</span>
-          <input type="checkbox" data-key="hideFloatingDrawers">
-        </label>
-        <label class="x-suite-row">
           <span>美化第三方媒体过滤按钮</span>
           <input type="checkbox" data-key="mediaFilterButtonStyle">
         </label>
@@ -1260,6 +1493,26 @@
         <label class="x-suite-row">
           <span>推文截图按钮</span>
           <input type="checkbox" data-key="screenshotButton">
+        </label>
+        <label class="x-suite-row">
+          <span>截图背景风格</span>
+          <select data-key="screenshotBackground">
+            <option value="x-gradient">X 主题渐变卡片</option>
+            <option value="minimal">极简纯色衬底</option>
+            <option value="sunset">晚霞渐变卡片</option>
+            <option value="none">无卡片边框</option>
+          </select>
+        </label>
+        <label class="x-suite-row">
+          <span>截图格式</span>
+          <select data-key="screenshotFormat">
+            <option value="jpeg">JPG（推荐）</option>
+            <option value="png">PNG（无损）</option>
+          </select>
+        </label>
+        <label class="x-suite-row">
+          <span>JPG 质量 (50-100)</span>
+          <input type="text" data-key="screenshotQuality">
         </label>
         <label class="x-suite-row">
           <span>镜屿 Telegram Bot 一键发送按钮</span>
@@ -1314,7 +1567,14 @@
         const next = { ...config };
         for (const input of dialog.querySelectorAll('[data-key]')) {
           const key = input.dataset.key;
-          next[key] = input.type === 'checkbox' ? input.checked : input.value.trim();
+          if (input.type === 'checkbox') {
+            next[key] = input.checked;
+          } else if (key === 'screenshotQuality') {
+            const parsed = Number.parseInt(input.value.trim(), 10);
+            next[key] = Math.min(100, Math.max(50, Number.isFinite(parsed) ? parsed : 90));
+          } else {
+            next[key] = input.value.trim();
+          }
         }
         saveConfig(next);
         applyAllModules();
