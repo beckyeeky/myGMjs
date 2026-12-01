@@ -124,10 +124,93 @@ test('X Enhancement Suite hover preview reuses data-x-orig-image-url and falls b
   }
 });
 
+function createMockCanvasContext(tracker = {}) {
+  const gradStops = tracker.gradStops || [];
+  const radialGrads = tracker.radialGrads || [];
+  const texts = tracker.texts || [];
+  const stats = tracker.stats || { patterns: 0, arcs: 0, strokeRects: 0 };
+
+  return {
+    save() {},
+    restore() {},
+    beginPath() {},
+    closePath() {},
+    moveTo() {},
+    lineTo() {},
+    arc() {
+      stats.arcs += 1;
+    },
+    arcTo() {},
+    rect() {},
+    roundRect() {},
+    strokeRect() {
+      stats.strokeRects += 1;
+    },
+    clip() {},
+    fill() {},
+    stroke() {},
+    scale() {},
+    translate() {},
+    fillRect() {},
+    createImageData(w, h) {
+      return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) };
+    },
+    putImageData() {},
+    getImageData(x, y, w, h) {
+      if (typeof tracker.getImageData === 'function') {
+        return tracker.getImageData(x, y, w, h);
+      }
+      return { width: w, height: h, data: new Uint8ClampedArray(w * h * 4) };
+    },
+    createPattern() {
+      stats.patterns += 1;
+      return { mockPattern: true };
+    },
+    createLinearGradient() {
+      const stops = [];
+      gradStops.push(stops);
+      return {
+        addColorStop(stop, color) {
+          stops.push([stop, color]);
+        },
+      };
+    },
+    createRadialGradient() {
+      const stops = [];
+      radialGrads.push(stops);
+      return {
+        addColorStop(stop, color) {
+          stops.push([stop, color]);
+        },
+      };
+    },
+    fillText(text, x, y) {
+      texts.push({ text: String(text), x, y });
+    },
+    drawImage(src) {
+      if (src && typeof src.src === 'string' && src.src.startsWith('data:image/svg+xml')) {
+        tracker.svgDataUrl = src.src;
+      }
+    },
+    fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 1,
+    shadowColor: '',
+    shadowBlur: 0,
+    shadowOffsetY: 0,
+    globalAlpha: 1,
+    font: '',
+    textAlign: 'left',
+    textBaseline: 'alphabetic',
+  };
+}
+
 test('X Enhancement Suite falls back to iframe-free SVG foreignObject when html2canvas throws SecurityError', async () => {
   const dom = new JSDOM(
     `<!doctype html><html><head></head><body style="background-color: rgb(21, 32, 43)">
       <article style="background-color: transparent">
+        <div data-testid="User-Name"><span>Alice</span><span>@alice</span></div>
+        <a href="/alice/status/1"><time datetime="2026-12-01T10:00:00.000Z">Dec 1</time></a>
         <div data-testid="tweetText">Hello Firefox</div>
         <img src="https://pbs.twimg.com/media/SAMPLE?format=jpg&name=small" />
         <div role="group">
@@ -142,11 +225,11 @@ test('X Enhancement Suite falls back to iframe-free SVG foreignObject when html2
   );
   const w = dom.window;
   let alerted = null;
-  let downloadedHref = null;
   let downloadedName = null;
   let blobMime = null;
   let blobQuality = null;
   const fetchedUrls = [];
+  const tracker = { gradStops: [], radialGrads: [], texts: [], stats: { patterns: 0, arcs: 0, strokeRects: 0 }, svgDataUrl: null };
 
   w.alert = (msg) => {
     alerted = msg;
@@ -177,37 +260,7 @@ test('X Enhancement Suite falls back to iframe-free SVG foreignObject when html2
   };
   w.URL.createObjectURL = () => 'blob:mock-screenshot';
   w.URL.revokeObjectURL = () => {};
-  const gradStops = [];
-  w.HTMLCanvasElement.prototype.getContext = () => ({
-    save() {},
-    restore() {},
-    beginPath() {},
-    rect() {},
-    roundRect() {},
-    clip() {},
-    fill() {},
-    stroke() {},
-    scale() {},
-    fillRect() {},
-    createLinearGradient() {
-      return {
-        addColorStop(stop, color) {
-          gradStops.push([stop, color]);
-        },
-      };
-    },
-    drawImage(src) {
-      if (src && typeof src.src === 'string' && src.src.startsWith('data:image/svg+xml')) {
-        downloadedHref = src.src;
-      }
-    },
-    fillStyle: '',
-    strokeStyle: '',
-    lineWidth: 1,
-    shadowColor: '',
-    shadowBlur: 0,
-    shadowOffsetY: 0,
-  });
+  w.HTMLCanvasElement.prototype.getContext = () => createMockCanvasContext(tracker);
   w.HTMLCanvasElement.prototype.toBlob = (cb, mime, quality) => {
     blobMime = mime;
     blobQuality = quality;
@@ -231,13 +284,17 @@ test('X Enhancement Suite falls back to iframe-free SVG foreignObject when html2
     assert.equal(blobMime, 'image/jpeg');
     assert.equal(blobQuality, 0.9);
     assert.match(downloadedName || '', /^tweet-\d+\.jpg$/);
-    assert.deepEqual(gradStops, [
-      [0, '#0f233c'],
-      [0.52, '#1b365d'],
-      [1, '#234e70'],
+    assert.deepEqual(tracker.gradStops[0], [
+      [0, '#050a18'],
+      [0.52, '#091836'],
+      [1, '#041c2c'],
     ]);
-    assert.ok(downloadedHref && downloadedHref.startsWith('data:image/svg+xml;charset=utf-8,'));
-    const decodedSvg = decodeURIComponent(downloadedHref.split(',')[1]);
+    assert.equal(tracker.radialGrads.length, 4);
+    assert.ok(tracker.stats.patterns >= 1);
+    assert.ok(tracker.texts.some((t) => t.text === '@alice'));
+    assert.ok(tracker.texts.some((t) => /^\d{4}\.\d{2}\.\d{2}$/.test(t.text)));
+    assert.ok(tracker.svgDataUrl && tracker.svgDataUrl.startsWith('data:image/svg+xml;charset=utf-8,'));
+    const decodedSvg = decodeURIComponent(tracker.svgDataUrl.split(',')[1]);
     assert.match(decodedSvg, /<foreignObject/);
     assert.match(decodedSvg, /background:\s*rgb\(21,\s*32,\s*43\)/);
     assert.match(decodedSvg, /data:image\/png;base64,UE5HREFUQQ==/);
@@ -268,8 +325,7 @@ async function runHoverTintScreenshotCase(bodyBg, articleHoverBg, expectedCardBg
     { url: 'https://x.com/home', runScripts: 'outside-only' },
   );
   const w = dom.window;
-  let svgData = null;
-  const gradStops = [];
+  const tracker = { gradStops: [], radialGrads: [], texts: [], stats: { patterns: 0, arcs: 0, strokeRects: 0 }, svgDataUrl: null };
 
   w.alert = (msg) => {
     throw new Error(`Unexpected alert: ${msg}`);
@@ -291,36 +347,7 @@ async function runHoverTintScreenshotCase(bodyBg, articleHoverBg, expectedCardBg
   };
   w.URL.createObjectURL = () => 'blob:mock';
   w.URL.revokeObjectURL = () => {};
-  w.HTMLCanvasElement.prototype.getContext = () => ({
-    save() {},
-    restore() {},
-    beginPath() {},
-    rect() {},
-    roundRect() {},
-    clip() {},
-    fill() {},
-    stroke() {},
-    scale() {},
-    fillRect() {},
-    createLinearGradient() {
-      return {
-        addColorStop(stop, color) {
-          gradStops.push([stop, color]);
-        },
-      };
-    },
-    drawImage(src) {
-      if (src && typeof src.src === 'string' && src.src.startsWith('data:image/svg+xml')) {
-        svgData = decodeURIComponent(src.src.split(',')[1]);
-      }
-    },
-    fillStyle: '',
-    strokeStyle: '',
-    lineWidth: 1,
-    shadowColor: '',
-    shadowBlur: 0,
-    shadowOffsetY: 0,
-  });
+  w.HTMLCanvasElement.prototype.getContext = () => createMockCanvasContext(tracker);
   w.HTMLCanvasElement.prototype.toBlob = (cb, mime) => cb(new w.Blob(['ok'], { type: mime }));
   w.HTMLAnchorElement.prototype.click = () => {};
   w.html2canvas = async () => {
@@ -332,10 +359,11 @@ async function runHoverTintScreenshotCase(bodyBg, articleHoverBg, expectedCardBg
     w.document.querySelector('.tm-screenshot-btn').click();
     await new Promise((resolve) => setTimeout(resolve, 40));
 
-    assert.ok(svgData);
+    assert.ok(tracker.svgDataUrl);
+    const svgData = decodeURIComponent(tracker.svgDataUrl.split(',')[1]);
     assert.match(svgData, new RegExp(`background:\\s*${expectedCardBg.replace(/[()]/g, '\\$&')}`));
     assert.doesNotMatch(svgData, /0\.03/);
-    assert.equal(gradStops[0]?.[1], expectedFirstStop);
+    assert.equal(tracker.gradStops[0]?.[0]?.[1], expectedFirstStop);
   } finally {
     dom.window.close();
   }
@@ -346,7 +374,7 @@ test('X Enhancement Suite ignores light-mode hover tint rgba(0, 0, 0, 0.03) and 
     'rgb(255, 255, 255)',
     'rgba(0, 0, 0, 0.03)',
     'rgb(255, 255, 255)',
-    '#e8f4fd',
+    '#0c4a6e',
   );
 });
 
@@ -355,8 +383,155 @@ test('X Enhancement Suite ignores dark-mode hover tint rgba(255, 255, 255, 0.03)
     'rgb(0, 0, 0)',
     'rgba(255, 255, 255, 0.03)',
     'rgb(0, 0, 0)',
-    '#0f233c',
+    '#050a18',
   );
+});
+
+async function runPresetRenderCase(configOverride, getImageDataOverride = null) {
+  const dom = new JSDOM(
+    `<!doctype html><html><head></head><body style="background-color: rgb(21, 32, 43)">
+      <article style="background-color: transparent">
+        <div data-testid="User-Name"><span>Bob</span><span>@bob_dev</span></div>
+        <a href="/bob_dev/status/99"><time datetime="2026-12-01T08:00:00.000Z">Dec 1</time></a>
+        <div data-testid="tweetText">Preset check</div>
+        <div role="group"></div>
+      </article>
+    </body></html>`,
+    { url: 'https://x.com/home', runScripts: 'outside-only' },
+  );
+  const w = dom.window;
+  const tracker = {
+    gradStops: [],
+    radialGrads: [],
+    texts: [],
+    stats: { patterns: 0, arcs: 0, strokeRects: 0 },
+    svgDataUrl: null,
+    getImageData: getImageDataOverride,
+  };
+
+  w.alert = (msg) => {
+    throw new Error(`Unexpected alert: ${msg}`);
+  };
+  w.console.warn = () => {};
+  w.console.error = () => {};
+  w.GM_getValue = (_k, fallback) => ({ ...fallback, ...configOverride });
+  w.GM_setValue = () => {};
+  w.GM_registerMenuCommand = () => {};
+  w.GM_xmlhttpRequest = () => {};
+  w.Image = class MockImage {
+    set src(value) {
+      this._src = value;
+      if (typeof this.onload === 'function') this.onload();
+    }
+    get src() {
+      return this._src;
+    }
+  };
+  w.URL.createObjectURL = () => 'blob:mock';
+  w.URL.revokeObjectURL = () => {};
+  w.HTMLCanvasElement.prototype.getContext = () => createMockCanvasContext(tracker);
+  w.HTMLCanvasElement.prototype.toBlob = (cb, mime) => cb(new w.Blob(['ok'], { type: mime }));
+  w.HTMLAnchorElement.prototype.click = () => {};
+  w.html2canvas = async () => {
+    throw new w.DOMException('The operation is insecure.', 'SecurityError');
+  };
+
+  try {
+    w.eval(suiteSource);
+    w.document.querySelector('.tm-screenshot-btn').click();
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    return tracker;
+  } finally {
+    dom.window.close();
+  }
+}
+
+test('X Enhancement Suite renders all 8 screenshot presets and respects footer toggle', async () => {
+  for (const preset of ['x-gradient', 'adaptive', 'sunset', 'emerald', 'obsidian', 'editorial', 'minimal', 'none']) {
+    const tracker = await runPresetRenderCase({ screenshotBackground: preset, screenshotFooter: true });
+    if (preset === 'none') {
+      assert.equal(tracker.texts.length, 0, 'none preset should omit footer');
+    } else {
+      assert.ok(tracker.texts.some((t) => t.text === '@bob_dev'), `${preset} should draw @bob_dev footer`);
+    }
+    if (preset === 'editorial') {
+      assert.ok(tracker.stats.arcs > 0, 'editorial should draw dot-grid');
+      assert.ok(tracker.stats.strokeRects > 0, 'editorial should draw gallery perimeter rule');
+    }
+    if (preset === 'sunset' || preset === 'emerald') {
+      assert.equal(tracker.radialGrads.length, 4, `${preset} should draw 4 radial orbs`);
+    }
+  }
+
+  const noFooterTracker = await runPresetRenderCase({
+    screenshotBackground: 'obsidian',
+    screenshotFooter: false,
+  });
+  assert.equal(noFooterTracker.texts.length, 0);
+});
+
+test('X Enhancement Suite adaptive preset extracts vibrant hues and falls back on monochrome or errors', async () => {
+  const vibrantTracker = await runPresetRenderCase({ screenshotBackground: 'adaptive' }, (_x, _y, w, h) => {
+    const data = new Uint8ClampedArray(w * h * 4);
+    for (let i = 0; i < data.length; i += 4) {
+      data[i] = 245;
+      data[i + 1] = 88;
+      data[i + 2] = 42;
+      data[i + 3] = 255;
+    }
+    return { width: w, height: h, data };
+  });
+  assert.match(vibrantTracker.gradStops[0]?.[0]?.[1] || '', /^hsl\(/);
+  assert.equal(vibrantTracker.radialGrads.length, 4);
+
+  const monoTracker = await runPresetRenderCase({ screenshotBackground: 'adaptive' }, (_x, _y, w, h) => {
+    const data = new Uint8ClampedArray(w * h * 4);
+    for (let i = 0; i < data.length; i += 4) {
+      data[i] = 21;
+      data[i + 1] = 32;
+      data[i + 2] = 43;
+      data[i + 3] = 255;
+    }
+    return { width: w, height: h, data };
+  });
+  assert.equal(monoTracker.gradStops[0]?.[0]?.[1], '#090e1d');
+
+  const errorTracker = await runPresetRenderCase({ screenshotBackground: 'adaptive' }, () => {
+    throw new Error('tainted canvas');
+  });
+  assert.equal(errorTracker.gradStops[0]?.[0]?.[1], '#090e1d');
+});
+
+test('X Enhancement Suite settings modal renders 8 theme swatches and persists screenshotBackground + screenshotFooter', () => {
+  const boot = bootSuite('<main></main>', {
+    screenshotBackground: 'emerald',
+    screenshotFooter: false,
+  });
+  try {
+    const openSettings = boot.menus.get('⚙️ X 综合增强套件设置');
+    openSettings();
+
+    const radios = Array.from(
+      boot.w.document.querySelectorAll('#x-suite-settings-dialog input[type="radio"][data-key="screenshotBackground"]'),
+    );
+    assert.equal(radios.length, 8);
+    assert.equal(radios.find((r) => r.checked)?.value, 'emerald');
+
+    const footerCb = boot.w.document.querySelector('#x-suite-settings-dialog input[data-key="screenshotFooter"]');
+    assert.ok(footerCb);
+    assert.equal(footerCb.checked, false);
+
+    const obsidianRadio = radios.find((r) => r.value === 'obsidian');
+    assert.ok(obsidianRadio);
+    obsidianRadio.checked = true;
+    footerCb.checked = true;
+
+    boot.w.document.querySelector('#x-suite-settings-dialog button[data-action="save"]').click();
+    assert.equal(boot.store.get('x_suite_config_v1').screenshotBackground, 'obsidian');
+    assert.equal(boot.store.get('x_suite_config_v1').screenshotFooter, true);
+  } finally {
+    boot.dom.window.close();
+  }
 });
 
 test('X Enhancement Suite hides bottom-right floating drawer buttons by default and respects toggle', () => {

@@ -2,7 +2,7 @@
 // @name         X Enhancement Suite
 // @name:zh-CN   X (Twitter) 综合增强套件
 // @namespace    https://github.com/beckyeeky/myGMjs
-// @version      1.0.6
+// @version      1.1.0
 // @description  Unified, conflict-free X/Twitter enhancements: layout controls, media filter patch, right-side hover preview, tweet screenshot button, and Jingyu Telegram Bot button (individually toggleable).
 // @author       beckyeeky (incorporating X Preview by @pueka_3 and Telegram Bot button by jingyu)
 // @license      MIT
@@ -45,6 +45,7 @@
     hoverPreview: false,
     screenshotButton: true,
     screenshotBackground: 'x-gradient',
+    screenshotFooter: true,
     screenshotFormat: 'jpeg',
     screenshotQuality: 90,
     telegramBotButton: true,
@@ -281,7 +282,7 @@
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       }
       #x-suite-settings-dialog {
-        width: 440px;
+        width: 480px;
         max-width: calc(100vw - 32px);
         max-height: 85vh;
         overflow-y: auto;
@@ -307,11 +308,10 @@
         margin-top: 10px;
       }
       #x-suite-settings-dialog .x-suite-group-title {
-        font-size: 12px;
+        font-size: 13px;
         font-weight: 700;
         color: #1d9bf0;
         margin-bottom: 6px;
-        text-transform: uppercase;
       }
       #x-suite-settings-dialog label.x-suite-row {
         display: flex;
@@ -321,6 +321,127 @@
         padding: 6px 0;
         font-size: 14px;
         cursor: pointer;
+      }
+      #x-suite-settings-dialog .x-suite-field-label {
+        font-size: 13px;
+        color: #e7e9ea;
+        margin: 6px 0 4px;
+      }
+      #x-suite-settings-dialog .x-suite-swatch-grid {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 8px;
+        margin: 6px 0 10px;
+      }
+      #x-suite-settings-dialog .x-suite-swatch {
+        position: relative;
+        cursor: pointer;
+        display: block;
+      }
+      #x-suite-settings-dialog .x-suite-swatch input[type="radio"] {
+        position: absolute;
+        opacity: 0;
+        width: 1px;
+        height: 1px;
+        pointer-events: none;
+      }
+      #x-suite-settings-dialog .x-suite-swatch-box {
+        display: flex;
+        flex-direction: column;
+        padding: 4px;
+        border-radius: 10px;
+        border: 1.5px solid #2f3b45;
+        background: #0f1419;
+        transition: border-color 160ms cubic-bezier(0.22, 1, 0.36, 1), transform 160ms cubic-bezier(0.22, 1, 0.36, 1), background-color 160ms ease;
+      }
+      #x-suite-settings-dialog .x-suite-swatch:hover .x-suite-swatch-box {
+        border-color: #6b7b8a;
+        transform: translateY(-1px);
+      }
+      #x-suite-settings-dialog .x-suite-swatch input[type="radio"]:checked + .x-suite-swatch-box {
+        border-color: #1d9bf0;
+        background: rgba(29, 155, 240, 0.12);
+        box-shadow: 0 0 0 1px #1d9bf0;
+      }
+      #x-suite-settings-dialog .x-suite-swatch input[type="radio"]:focus-visible + .x-suite-swatch-box {
+        outline: 2px solid #38bdf8;
+        outline-offset: 2px;
+      }
+      #x-suite-settings-dialog .x-suite-swatch-preview {
+        height: 44px;
+        border-radius: 7px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 7px;
+        position: relative;
+        overflow: hidden;
+      }
+      #x-suite-settings-dialog .x-suite-swatch-card {
+        width: 100%;
+        height: 100%;
+        border-radius: 4px;
+        background: rgba(15, 20, 25, 0.88);
+        border: 1px solid rgba(255, 255, 255, 0.22);
+        box-shadow: 0 3px 8px rgba(0, 0, 0, 0.45);
+      }
+      #x-suite-settings-dialog .x-suite-swatch-preview[data-theme="x-gradient"] {
+        background: radial-gradient(circle at 20% 20%, rgba(0, 214, 255, 0.7), transparent 60%),
+          radial-gradient(circle at 85% 25%, rgba(59, 130, 246, 0.72), transparent 58%),
+          linear-gradient(135deg, #050a18, #091836, #041c2c);
+      }
+      #x-suite-settings-dialog .x-suite-swatch-preview[data-theme="adaptive"] {
+        background: radial-gradient(circle at 18% 20%, rgba(168, 85, 247, 0.65), transparent 58%),
+          radial-gradient(circle at 82% 78%, rgba(56, 189, 248, 0.65), transparent 60%),
+          linear-gradient(135deg, #0f172a, #1e1b4b, #0c1629);
+      }
+      #x-suite-settings-dialog .x-suite-swatch-preview[data-theme="sunset"] {
+        background: radial-gradient(circle at 20% 20%, rgba(251, 146, 60, 0.72), transparent 60%),
+          radial-gradient(circle at 82% 28%, rgba(244, 63, 94, 0.68), transparent 60%),
+          linear-gradient(135deg, #16081d, #2c0d2e, #1d0c18);
+      }
+      #x-suite-settings-dialog .x-suite-swatch-preview[data-theme="emerald"] {
+        background: radial-gradient(circle at 20% 20%, rgba(16, 185, 129, 0.7), transparent 60%),
+          radial-gradient(circle at 82% 25%, rgba(45, 212, 191, 0.6), transparent 60%),
+          linear-gradient(135deg, #031716, #062c2b, #071e26);
+      }
+      #x-suite-settings-dialog .x-suite-swatch-preview[data-theme="obsidian"] {
+        background: radial-gradient(circle at 22% 18%, rgba(245, 208, 128, 0.36), transparent 58%),
+          linear-gradient(135deg, #07080a, #111318, #090a0d);
+      }
+      #x-suite-settings-dialog .x-suite-swatch-preview[data-theme="obsidian"] .x-suite-swatch-card {
+        border-color: rgba(245, 208, 128, 0.72);
+      }
+      #x-suite-settings-dialog .x-suite-swatch-preview[data-theme="editorial"] {
+        background-color: #cbd5e1;
+        background-image: radial-gradient(rgba(15, 23, 42, 0.28) 1px, transparent 1px);
+        background-size: 6px 6px;
+      }
+      #x-suite-settings-dialog .x-suite-swatch-preview[data-theme="editorial"] .x-suite-swatch-card {
+        background: rgba(255, 255, 255, 0.94);
+        border-color: rgba(15, 23, 42, 0.2);
+        border-radius: 3px;
+        box-shadow: 0 2px 6px rgba(15, 23, 42, 0.22);
+      }
+      #x-suite-settings-dialog .x-suite-swatch-preview[data-theme="minimal"] {
+        background: linear-gradient(135deg, #12151b, #1d232c);
+      }
+      #x-suite-settings-dialog .x-suite-swatch-preview[data-theme="none"] {
+        background: #0b0f14;
+        border: 1px dashed #38444d;
+      }
+      #x-suite-settings-dialog .x-suite-swatch-preview[data-theme="none"] .x-suite-swatch-card {
+        border-radius: 0;
+        border-style: dashed;
+        box-shadow: none;
+      }
+      #x-suite-settings-dialog .x-suite-swatch-label {
+        font-size: 12px;
+        font-weight: 500;
+        color: #e7e9ea;
+        text-align: center;
+        margin-top: 5px;
+        line-height: 1.25;
       }
       #x-suite-settings-dialog input[type="text"],
       #x-suite-settings-dialog select {
@@ -347,11 +468,21 @@
         cursor: pointer;
         font-size: 13px;
         font-weight: 600;
+        transition: background-color 160ms ease, border-color 160ms ease;
       }
       #x-suite-settings-dialog button.primary {
         background: #1d9bf0;
         border-color: #1d9bf0;
         color: #fff;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #x-suite-settings-dialog .x-suite-swatch-box,
+        #x-suite-settings-dialog button {
+          transition: none;
+        }
+        #x-suite-settings-dialog .x-suite-swatch:hover .x-suite-swatch-box {
+          transform: none;
+        }
       }
       #x-suite-toast {
         position: fixed;
@@ -480,6 +611,247 @@
     return 0.299 * parsed.r + 0.587 * parsed.g + 0.114 * parsed.b < 128;
   }
 
+  function rgbToHsl(r, g, b) {
+    const rn = r / 255;
+    const gn = g / 255;
+    const bn = b / 255;
+    const max = Math.max(rn, gn, bn);
+    const min = Math.min(rn, gn, bn);
+    const l = (max + min) / 2;
+    if (max === min) return { h: 0, s: 0, l };
+    const d = max - min;
+    const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    let h = 0;
+    if (max === rn) h = (gn - bn) / d + (gn < bn ? 6 : 0);
+    else if (max === gn) h = (bn - rn) / d + 2;
+    else h = (rn - gn) / d + 4;
+    return { h: (h * 60 + 360) % 360, s, l };
+  }
+
+  function hslStr(h, s, l, a = 1) {
+    const hh = ((Math.round(h) % 360) + 360) % 360;
+    const ss = Math.round(Math.max(0, Math.min(100, s)));
+    const ll = Math.round(Math.max(0, Math.min(100, l)));
+    return a >= 1 ? `hsl(${hh}, ${ss}%, ${ll}%)` : `hsla(${hh}, ${ss}%, ${ll}%, ${Number(a.toFixed(3))})`;
+  }
+
+  function lerpHue(h1, h2) {
+    let diff = ((h2 - h1 + 540) % 360) - 180;
+    return (h1 + diff * 0.5 + 360) % 360;
+  }
+
+  function traceRoundedRect(ctx, x, y, w, h, r) {
+    const radius = Math.max(0, Math.min(r, w / 2, h / 2));
+    ctx.beginPath();
+    if (radius <= 0) {
+      ctx.rect(x, y, w, h);
+      return;
+    }
+    if (typeof ctx.roundRect === 'function') {
+      ctx.roundRect(x, y, w, h, radius);
+      return;
+    }
+    if (typeof ctx.moveTo === 'function' && typeof ctx.arcTo === 'function') {
+      ctx.moveTo(x + radius, y);
+      ctx.arcTo(x + w, y, x + w, y + h, radius);
+      ctx.arcTo(x + w, y + h, x, y + h, radius);
+      ctx.arcTo(x, y + h, x, y, radius);
+      ctx.arcTo(x, y, x + w, y, radius);
+      if (typeof ctx.closePath === 'function') ctx.closePath();
+      return;
+    }
+    ctx.rect(x, y, w, h);
+  }
+
+  let cachedGrainTile = null;
+  function getGrainTile() {
+    if (cachedGrainTile) return cachedGrainTile;
+    if (typeof document === 'undefined' || typeof document.createElement !== 'function') return null;
+    const size = 96;
+    const tile = document.createElement('canvas');
+    tile.width = size;
+    tile.height = size;
+    const ctx = tile.getContext?.('2d');
+    if (!ctx || typeof ctx.createImageData !== 'function' || typeof ctx.putImageData !== 'function') {
+      return null;
+    }
+    const imgData = ctx.createImageData(size, size);
+    const data = imgData.data;
+    let seed = 0x51a7e9;
+    for (let i = 0; i < data.length; i += 4) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      const noise = (seed >>> 24) & 255;
+      const shade = noise > 127 ? 245 : 18;
+      const alpha = Math.round((Math.abs(noise - 128) / 128) * 18);
+      data[i] = shade;
+      data[i + 1] = shade;
+      data[i + 2] = shade;
+      data[i + 3] = alpha;
+    }
+    ctx.putImageData(imgData, 0, 0);
+    cachedGrainTile = tile;
+    return tile;
+  }
+
+  function extractTweetFooterMeta(tweetContainer) {
+    let handle = '';
+    if (tweetContainer && typeof tweetContainer.querySelector === 'function') {
+      const userNameSection = tweetContainer.querySelector('[data-testid="User-Name"]');
+      if (userNameSection) {
+        const text = userNameSection.textContent || '';
+        const handleMatch = text.match(/@([A-Za-z0-9_]{1,30})/);
+        if (handleMatch) handle = `@${handleMatch[1]}`;
+      }
+      if (!handle) {
+        for (const anchor of tweetContainer.querySelectorAll('a[href*="/status/"]')) {
+          const match = /\/([^/]+)\/status\/\d+/.exec(anchor.getAttribute('href') || '');
+          if (match && match[1] && match[1] !== 'i') {
+            handle = `@${match[1]}`;
+            break;
+          }
+        }
+      }
+    }
+    if (!handle) handle = 'x.com';
+
+    let dateStr = '';
+    if (tweetContainer && typeof tweetContainer.querySelectorAll === 'function') {
+      const timeEls = tweetContainer.querySelectorAll('time[datetime]');
+      for (const timeEl of timeEls) {
+        if (timeEl.closest?.('div[role="link"]')) continue;
+        const dt = new Date(timeEl.getAttribute('datetime') || '');
+        if (!Number.isNaN(dt.getTime())) {
+          dateStr = `${dt.getFullYear()}.${String(dt.getMonth() + 1).padStart(2, '0')}.${String(dt.getDate()).padStart(2, '0')}`;
+          break;
+        }
+      }
+      if (!dateStr && timeEls.length > 0) {
+        const dt = new Date(timeEls[0].getAttribute('datetime') || '');
+        if (!Number.isNaN(dt.getTime())) {
+          dateStr = `${dt.getFullYear()}.${String(dt.getMonth() + 1).padStart(2, '0')}.${String(dt.getDate()).padStart(2, '0')}`;
+        }
+      }
+    }
+    if (!dateStr) {
+      const now = new Date();
+      dateStr = `${now.getFullYear()}.${String(now.getMonth() + 1).padStart(2, '0')}.${String(now.getDate()).padStart(2, '0')}`;
+    }
+    return { handle, date: dateStr };
+  }
+
+  function extractAdaptivePalette(rawCanvas, cardBg, dark) {
+    try {
+      if (typeof document === 'undefined' || !rawCanvas || !rawCanvas.width || !rawCanvas.height) {
+        return null;
+      }
+      const sampleSize = 32;
+      const sampleCanvas = document.createElement('canvas');
+      sampleCanvas.width = sampleSize;
+      sampleCanvas.height = sampleSize;
+      const sctx = sampleCanvas.getContext?.('2d');
+      if (!sctx || typeof sctx.drawImage !== 'function' || typeof sctx.getImageData !== 'function') {
+        return null;
+      }
+      sctx.drawImage(rawCanvas, 0, 0, sampleSize, sampleSize);
+      const imageData = sctx.getImageData(0, 0, sampleSize, sampleSize);
+      const data = imageData?.data;
+      if (!data || !data.length) return null;
+
+      const bg = parseCssColor(cardBg) || (dark ? { r: 0, g: 0, b: 0 } : { r: 255, g: 255, b: 255 });
+      const buckets = Array.from({ length: 12 }, () => ({ weight: 0, cosSum: 0, sinSum: 0 }));
+      let colorfulCount = 0;
+
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i + 3] < 128) continue;
+        const r = data[i];
+        const g = data[i + 1];
+        const b = data[i + 2];
+        if (Math.abs(r - bg.r) + Math.abs(g - bg.g) + Math.abs(b - bg.b) < 42) continue;
+
+        const { h, s, l } = rgbToHsl(r, g, b);
+        if (l > 0.92 || l < 0.08 || s < 0.18) continue;
+
+        const weight = s * (1 - Math.abs(l - 0.52));
+        if (weight <= 0) continue;
+
+        const idx = Math.floor(h / 30) % 12;
+        const rad = (h * Math.PI) / 180;
+        buckets[idx].weight += weight;
+        buckets[idx].cosSum += Math.cos(rad) * weight;
+        buckets[idx].sinSum += Math.sin(rad) * weight;
+        colorfulCount += 1;
+      }
+
+      if (colorfulCount < 12) return null;
+
+      const bucketHue = (idx, bucket) => {
+        if (!bucket.cosSum && !bucket.sinSum) return idx * 30 + 15;
+        return ((Math.atan2(bucket.sinSum, bucket.cosSum) * 180) / Math.PI + 360) % 360;
+      };
+
+      let bestIdx = 0;
+      for (let i = 1; i < 12; i += 1) {
+        if (buckets[i].weight > buckets[bestIdx].weight) bestIdx = i;
+      }
+      if (buckets[bestIdx].weight <= 0) return null;
+
+      const h1 = bucketHue(bestIdx, buckets[bestIdx]);
+      let secondIdx = -1;
+      let secondHue = (h1 + 32) % 360;
+      for (let i = 0; i < 12; i += 1) {
+        if (buckets[i].weight <= 0) continue;
+        const candidateHue = bucketHue(i, buckets[i]);
+        const diff = Math.abs((((candidateHue - h1 + 540) % 360) - 180));
+        if (diff >= 25 && (secondIdx === -1 || buckets[i].weight > buckets[secondIdx].weight)) {
+          secondIdx = i;
+          secondHue = candidateHue;
+        }
+      }
+      const h2 = secondHue;
+      const hMid = lerpHue(h1, h2);
+
+      if (dark) {
+        const gradientStops = [
+          [0, hslStr(h1, 68, 9)],
+          [0.52, hslStr(hMid, 62, 13)],
+          [1, hslStr(h2, 66, 8)],
+        ];
+        return {
+          outerFallback: gradientStops[0][1],
+          gradientStops,
+          orbs: [
+            { x: 0.14, y: 0.16, r: 0.74, color: hslStr(h1, 88, 56, 0.56) },
+            { x: 0.86, y: 0.2, r: 0.68, color: hslStr(h2, 86, 54, 0.52) },
+            { x: 0.78, y: 0.88, r: 0.7, color: hslStr((h1 + 18) % 360, 82, 48, 0.42) },
+            { x: 0.22, y: 0.86, r: 0.62, color: hslStr((h2 + 340) % 360, 78, 52, 0.34) },
+          ],
+          underglowColor: hslStr(h1, 85, 55, 0.30),
+          bezelTint: hslStr(h1, 70, 78, 0.16),
+        };
+      }
+
+      const gradientStops = [
+        [0, hslStr(h1, 74, 28)],
+        [0.52, hslStr(hMid, 72, 36)],
+        [1, hslStr(h2, 70, 26)],
+      ];
+      return {
+        outerFallback: gradientStops[0][1],
+        gradientStops,
+        orbs: [
+          { x: 0.14, y: 0.16, r: 0.74, color: hslStr(h1, 92, 62, 0.68) },
+          { x: 0.86, y: 0.2, r: 0.68, color: hslStr(h2, 88, 60, 0.62) },
+          { x: 0.8, y: 0.86, r: 0.7, color: hslStr((h1 + 20) % 360, 85, 64, 0.5) },
+          { x: 0.2, y: 0.84, r: 0.64, color: hslStr(h2, 90, 86, 0.36) },
+        ],
+        underglowColor: hslStr(h1, 80, 48, 0.24),
+        bezelTint: hslStr(h1, 75, 92, 0.22),
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
   function detectOpaqueBackground(tweetContainer) {
     for (let node = tweetContainer; node; node = node.parentElement) {
       const parsed = parseCssColor(getComputedStyle(node).backgroundColor);
@@ -495,94 +867,405 @@
     return 'rgb(255, 255, 255)';
   }
 
-  function getBackdropStyle(preset, dark, cardBg) {
+  function withZeroAlpha(color) {
+    if (!color) return 'rgba(0, 0, 0, 0)';
+    const hslaMatch = String(color).match(/^hsla\(\s*([^,]+),\s*([^,]+),\s*([^,]+),\s*[^)]+\)$/i);
+    if (hslaMatch) return `hsla(${hslaMatch[1]}, ${hslaMatch[2]}, ${hslaMatch[3]}, 0)`;
+    const rgbaMatch = String(color).match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+    if (rgbaMatch) return `rgba(${rgbaMatch[1]}, ${rgbaMatch[2]}, ${rgbaMatch[3]}, 0)`;
+    return 'rgba(0, 0, 0, 0)';
+  }
+
+  function getBackdropStyle(preset, dark, cardBg, adaptivePalette = null, innerW = 600) {
+    const showcasePad = Math.round(Math.min(72, Math.max(46, innerW * 0.088)));
+    const minimalPad = Math.round(Math.min(56, Math.max(36, innerW * 0.068)));
+
     switch (preset) {
       case 'none':
         return {
+          preset: 'none',
+          frameStyle: 'none',
           outerFallback: cardBg,
           gradientStops: null,
+          orbs: null,
+          bezelWidth: 0,
           cardBorderColor: null,
           outerPad: 20,
           cardPadX: 0,
           cardPadY: 0,
           cardRadius: 0,
+          grainAlpha: 0,
+          footerColor: null,
         };
       case 'minimal':
         return dark
           ? {
-              outerFallback: '#16181c',
-              gradientStops: null,
-              cardBorderColor: 'rgba(255, 255, 255, 0.14)',
-              outerPad: 32,
+              preset: 'minimal',
+              frameStyle: 'minimal',
+              outerFallback: '#12151b',
+              gradientStops: [
+                [0, '#12151b'],
+                [1, '#191e26'],
+              ],
+              orbs: null,
+              vignette: true,
+              bezelWidth: 0,
+              cardBorderColor: 'rgba(255, 255, 255, 0.13)',
+              outerPad: minimalPad,
               cardPadX: 20,
               cardPadY: 16,
-              cardRadius: 16,
+              cardRadius: 18,
+              grainAlpha: 0.14,
+              footerColor: 'rgba(148, 163, 184, 0.82)',
             }
           : {
-              outerFallback: '#eff3f4',
-              gradientStops: null,
-              cardBorderColor: 'rgba(15, 20, 25, 0.08)',
-              outerPad: 32,
+              preset: 'minimal',
+              frameStyle: 'minimal',
+              outerFallback: '#edf1f5',
+              gradientStops: [
+                [0, '#edf1f5'],
+                [1, '#e2e8f0'],
+              ],
+              orbs: null,
+              vignette: true,
+              bezelWidth: 0,
+              cardBorderColor: 'rgba(15, 23, 42, 0.1)',
+              outerPad: minimalPad,
               cardPadX: 20,
               cardPadY: 16,
-              cardRadius: 16,
+              cardRadius: 18,
+              grainAlpha: 0.12,
+              footerColor: 'rgba(71, 85, 105, 0.85)',
+            };
+      case 'editorial':
+        return dark
+          ? {
+              preset: 'editorial',
+              frameStyle: 'editorial',
+              outerFallback: '#0c0f14',
+              gradientStops: [
+                [0, '#0c0f14'],
+                [1, '#131820'],
+              ],
+              orbs: [
+                { x: 0.5, y: 0.08, r: 0.72, color: 'rgba(148, 163, 184, 0.10)' },
+              ],
+              dotGrid: true,
+              dotColor: 'rgba(255, 255, 255, 0.08)',
+              ruleColor: 'rgba(255, 255, 255, 0.11)',
+              bezelWidth: 0,
+              cardBorderColor: 'rgba(255, 255, 255, 0.16)',
+              outerPad: showcasePad,
+              cardPadX: 22,
+              cardPadY: 18,
+              cardRadius: 12,
+              grainAlpha: 0.18,
+              footerColor: 'rgba(203, 213, 225, 0.78)',
+            }
+          : {
+              preset: 'editorial',
+              frameStyle: 'editorial',
+              outerFallback: '#e8edf3',
+              gradientStops: [
+                [0, '#e8edf3'],
+                [1, '#dde4ed'],
+              ],
+              orbs: [
+                { x: 0.5, y: 0.1, r: 0.75, color: 'rgba(255, 255, 255, 0.48)' },
+              ],
+              dotGrid: true,
+              dotColor: 'rgba(15, 23, 42, 0.075)',
+              ruleColor: 'rgba(15, 23, 42, 0.10)',
+              bezelWidth: 0,
+              cardBorderColor: 'rgba(15, 23, 42, 0.12)',
+              outerPad: showcasePad,
+              cardPadX: 22,
+              cardPadY: 18,
+              cardRadius: 12,
+              grainAlpha: 0.16,
+              footerColor: 'rgba(51, 65, 85, 0.84)',
+            };
+      case 'obsidian':
+        return dark
+          ? {
+              preset: 'obsidian',
+              frameStyle: 'luxe-rim',
+              outerFallback: '#07080a',
+              gradientStops: [
+                [0, '#07080a'],
+                [0.52, '#111318'],
+                [1, '#090a0d'],
+              ],
+              orbs: [
+                { x: 0.18, y: 0.16, r: 0.74, color: 'rgba(245, 208, 128, 0.24)' },
+                { x: 0.84, y: 0.82, r: 0.68, color: 'rgba(217, 169, 86, 0.18)' },
+                { x: 0.5, y: 0.06, r: 0.58, color: 'rgba(255, 255, 255, 0.08)' },
+              ],
+              beam: true,
+              underglowColor: 'rgba(234, 179, 8, 0.18)',
+              bezelWidth: 0,
+              cardBorderColor: 'rgba(245, 208, 128, 0.45)',
+              outerPad: showcasePad,
+              cardPadX: 22,
+              cardPadY: 18,
+              cardRadius: 18,
+              grainAlpha: 0.42,
+              footerColor: 'rgba(245, 224, 173, 0.84)',
+            }
+          : {
+              preset: 'obsidian',
+              frameStyle: 'luxe-rim',
+              outerFallback: '#0c0e12',
+              gradientStops: [
+                [0, '#0c0e12'],
+                [0.52, '#171a21'],
+                [1, '#0d0f14'],
+              ],
+              orbs: [
+                { x: 0.16, y: 0.16, r: 0.76, color: 'rgba(245, 208, 128, 0.30)' },
+                { x: 0.86, y: 0.84, r: 0.7, color: 'rgba(217, 169, 86, 0.22)' },
+                { x: 0.5, y: 0.08, r: 0.6, color: 'rgba(255, 255, 255, 0.11)' },
+              ],
+              beam: true,
+              underglowColor: 'rgba(234, 179, 8, 0.20)',
+              bezelWidth: 0,
+              cardBorderColor: 'rgba(245, 208, 128, 0.55)',
+              outerPad: showcasePad,
+              cardPadX: 22,
+              cardPadY: 18,
+              cardRadius: 18,
+              grainAlpha: 0.42,
+              footerColor: 'rgba(245, 224, 173, 0.88)',
+            };
+      case 'emerald':
+        return dark
+          ? {
+              preset: 'emerald',
+              frameStyle: 'glass-bezel',
+              outerFallback: '#031716',
+              gradientStops: [
+                [0, '#031716'],
+                [0.54, '#062c2b'],
+                [1, '#071e26'],
+              ],
+              orbs: [
+                { x: 0.14, y: 0.16, r: 0.74, color: 'rgba(16, 185, 129, 0.54)' },
+                { x: 0.86, y: 0.22, r: 0.68, color: 'rgba(45, 212, 191, 0.48)' },
+                { x: 0.78, y: 0.86, r: 0.68, color: 'rgba(6, 182, 212, 0.34)' },
+                { x: 0.22, y: 0.84, r: 0.62, color: 'rgba(253, 230, 138, 0.24)' },
+              ],
+              underglowColor: 'rgba(16, 185, 129, 0.28)',
+              bezelTint: 'rgba(167, 243, 208, 0.16)',
+              bezelSpecular: 'rgba(209, 250, 229, 0.54)',
+              bezelWidth: 9,
+              sheen: true,
+              cardBorderColor: 'rgba(255, 255, 255, 0.16)',
+              outerPad: showcasePad,
+              cardPadX: 22,
+              cardPadY: 18,
+              cardRadius: 18,
+              grainAlpha: 0.34,
+              footerColor: 'rgba(236, 253, 245, 0.88)',
+            }
+          : {
+              preset: 'emerald',
+              frameStyle: 'glass-bezel',
+              outerFallback: '#064e3b',
+              gradientStops: [
+                [0, '#064e3b'],
+                [0.52, '#0f766e'],
+                [1, '#115e59'],
+              ],
+              orbs: [
+                { x: 0.14, y: 0.16, r: 0.74, color: 'rgba(52, 211, 153, 0.68)' },
+                { x: 0.86, y: 0.22, r: 0.68, color: 'rgba(94, 234, 212, 0.58)' },
+                { x: 0.8, y: 0.86, r: 0.68, color: 'rgba(167, 243, 208, 0.42)' },
+                { x: 0.2, y: 0.84, r: 0.64, color: 'rgba(254, 240, 138, 0.32)' },
+              ],
+              underglowColor: 'rgba(13, 148, 136, 0.24)',
+              bezelTint: 'rgba(236, 253, 245, 0.28)',
+              bezelSpecular: 'rgba(255, 255, 255, 0.65)',
+              bezelWidth: 9,
+              sheen: true,
+              cardBorderColor: 'rgba(15, 23, 42, 0.08)',
+              outerPad: showcasePad,
+              cardPadX: 22,
+              cardPadY: 18,
+              cardRadius: 18,
+              grainAlpha: 0.32,
+              footerColor: 'rgba(236, 253, 245, 0.90)',
             };
       case 'sunset':
         return dark
           ? {
-              outerFallback: '#2d1b4e',
+              preset: 'sunset',
+              frameStyle: 'glass-bezel',
+              outerFallback: '#16081d',
               gradientStops: [
-                [0, '#2d1b4e'],
-                [0.55, '#6b2152'],
-                [1, '#9a3d37'],
+                [0, '#16081d'],
+                [0.54, '#2c0d2e'],
+                [1, '#1d0c18'],
               ],
+              orbs: [
+                { x: 0.14, y: 0.16, r: 0.74, color: 'rgba(251, 146, 60, 0.58)' },
+                { x: 0.86, y: 0.22, r: 0.68, color: 'rgba(244, 63, 94, 0.54)' },
+                { x: 0.8, y: 0.86, r: 0.7, color: 'rgba(217, 70, 239, 0.38)' },
+                { x: 0.2, y: 0.84, r: 0.62, color: 'rgba(250, 204, 21, 0.30)' },
+              ],
+              underglowColor: 'rgba(244, 63, 94, 0.28)',
+              bezelTint: 'rgba(254, 215, 170, 0.16)',
+              bezelSpecular: 'rgba(255, 237, 213, 0.56)',
+              bezelWidth: 9,
+              sheen: true,
               cardBorderColor: 'rgba(255, 255, 255, 0.16)',
-              outerPad: 36,
-              cardPadX: 20,
-              cardPadY: 16,
-              cardRadius: 16,
+              outerPad: showcasePad,
+              cardPadX: 22,
+              cardPadY: 18,
+              cardRadius: 18,
+              grainAlpha: 0.34,
+              footerColor: 'rgba(255, 247, 237, 0.88)',
             }
           : {
-              outerFallback: '#fde8e8',
+              preset: 'sunset',
+              frameStyle: 'glass-bezel',
+              outerFallback: '#7c2d12',
               gradientStops: [
-                [0, '#fde8e8'],
-                [0.5, '#fce7f3'],
-                [1, '#e0e7ff'],
+                [0, '#7c2d12'],
+                [0.52, '#be185d'],
+                [1, '#4c1d95'],
               ],
-              cardBorderColor: 'rgba(15, 20, 25, 0.08)',
-              outerPad: 36,
-              cardPadX: 20,
-              cardPadY: 16,
-              cardRadius: 16,
+              orbs: [
+                { x: 0.14, y: 0.16, r: 0.74, color: 'rgba(251, 113, 133, 0.72)' },
+                { x: 0.86, y: 0.2, r: 0.68, color: 'rgba(253, 186, 116, 0.68)' },
+                { x: 0.78, y: 0.88, r: 0.7, color: 'rgba(232, 121, 249, 0.46)' },
+                { x: 0.2, y: 0.84, r: 0.64, color: 'rgba(254, 243, 199, 0.38)' },
+              ],
+              underglowColor: 'rgba(190, 24, 93, 0.24)',
+              bezelTint: 'rgba(255, 241, 242, 0.28)',
+              bezelSpecular: 'rgba(255, 255, 255, 0.66)',
+              bezelWidth: 9,
+              sheen: true,
+              cardBorderColor: 'rgba(15, 23, 42, 0.08)',
+              outerPad: showcasePad,
+              cardPadX: 22,
+              cardPadY: 18,
+              cardRadius: 18,
+              grainAlpha: 0.32,
+              footerColor: 'rgba(255, 247, 237, 0.90)',
             };
+      case 'adaptive': {
+        const fallback = dark
+          ? {
+              outerFallback: '#090e1d',
+              gradientStops: [
+                [0, '#090e1d'],
+                [0.52, '#141c36'],
+                [1, '#0c1629'],
+              ],
+              orbs: [
+                { x: 0.14, y: 0.16, r: 0.74, color: 'rgba(129, 140, 248, 0.48)' },
+                { x: 0.86, y: 0.22, r: 0.68, color: 'rgba(56, 189, 248, 0.42)' },
+                { x: 0.78, y: 0.88, r: 0.68, color: 'rgba(192, 132, 252, 0.34)' },
+                { x: 0.22, y: 0.84, r: 0.6, color: 'rgba(226, 232, 240, 0.22)' },
+              ],
+              underglowColor: 'rgba(99, 102, 241, 0.26)',
+              bezelTint: 'rgba(224, 231, 255, 0.16)',
+            }
+          : {
+              outerFallback: '#1e1b4b',
+              gradientStops: [
+                [0, '#1e1b4b'],
+                [0.52, '#312e81'],
+                [1, '#0f172a'],
+              ],
+              orbs: [
+                { x: 0.14, y: 0.16, r: 0.74, color: 'rgba(129, 140, 248, 0.62)' },
+                { x: 0.86, y: 0.22, r: 0.68, color: 'rgba(56, 189, 248, 0.56)' },
+                { x: 0.78, y: 0.88, r: 0.68, color: 'rgba(196, 181, 253, 0.44)' },
+                { x: 0.22, y: 0.84, r: 0.62, color: 'rgba(224, 242, 254, 0.32)' },
+              ],
+              underglowColor: 'rgba(67, 56, 202, 0.24)',
+              bezelTint: 'rgba(238, 242, 255, 0.28)',
+            };
+        const pal = adaptivePalette || fallback;
+        return {
+          preset: 'adaptive',
+          frameStyle: 'glass-bezel',
+          outerFallback: pal.outerFallback,
+          gradientStops: pal.gradientStops,
+          orbs: pal.orbs,
+          underglowColor: pal.underglowColor,
+          bezelTint: pal.bezelTint,
+          bezelSpecular: dark ? 'rgba(255, 255, 255, 0.52)' : 'rgba(255, 255, 255, 0.65)',
+          bezelWidth: 9,
+          sheen: true,
+          cardBorderColor: dark ? 'rgba(255, 255, 255, 0.16)' : 'rgba(15, 23, 42, 0.08)',
+          outerPad: showcasePad,
+          cardPadX: 22,
+          cardPadY: 18,
+          cardRadius: 18,
+          grainAlpha: 0.34,
+          footerColor: 'rgba(241, 245, 249, 0.88)',
+        };
+      }
       case 'x-gradient':
       default:
         return dark
           ? {
-              outerFallback: '#0f233c',
+              preset: 'x-gradient',
+              frameStyle: 'glass-bezel',
+              outerFallback: '#050a18',
               gradientStops: [
-                [0, '#0f233c'],
-                [0.52, '#1b365d'],
-                [1, '#234e70'],
+                [0, '#050a18'],
+                [0.52, '#091836'],
+                [1, '#041c2c'],
               ],
+              orbs: [
+                { x: 0.14, y: 0.16, r: 0.74, color: 'rgba(0, 214, 255, 0.56)' },
+                { x: 0.86, y: 0.2, r: 0.68, color: 'rgba(59, 130, 246, 0.62)' },
+                { x: 0.78, y: 0.88, r: 0.7, color: 'rgba(20, 184, 166, 0.42)' },
+                { x: 0.22, y: 0.86, r: 0.62, color: 'rgba(99, 102, 241, 0.34)' },
+              ],
+              underglowColor: 'rgba(14, 165, 233, 0.30)',
+              bezelTint: 'rgba(186, 230, 253, 0.16)',
+              bezelSpecular: 'rgba(224, 242, 254, 0.54)',
+              bezelWidth: 9,
+              sheen: true,
               cardBorderColor: 'rgba(255, 255, 255, 0.16)',
-              outerPad: 36,
-              cardPadX: 20,
-              cardPadY: 16,
-              cardRadius: 16,
+              outerPad: showcasePad,
+              cardPadX: 22,
+              cardPadY: 18,
+              cardRadius: 18,
+              grainAlpha: 0.34,
+              footerColor: 'rgba(241, 245, 249, 0.86)',
             }
           : {
-              outerFallback: '#e8f4fd',
+              preset: 'x-gradient',
+              frameStyle: 'glass-bezel',
+              outerFallback: '#0c4a6e',
               gradientStops: [
-                [0, '#e8f4fd'],
-                [0.55, '#eef2ff'],
-                [1, '#f3e8ff'],
+                [0, '#0c4a6e'],
+                [0.52, '#1d4ed8'],
+                [1, '#312e81'],
               ],
-              cardBorderColor: 'rgba(15, 20, 25, 0.08)',
-              outerPad: 36,
-              cardPadX: 20,
-              cardPadY: 16,
-              cardRadius: 16,
+              orbs: [
+                { x: 0.14, y: 0.16, r: 0.74, color: 'rgba(56, 189, 248, 0.72)' },
+                { x: 0.86, y: 0.2, r: 0.68, color: 'rgba(96, 165, 250, 0.65)' },
+                { x: 0.78, y: 0.88, r: 0.7, color: 'rgba(129, 140, 248, 0.55)' },
+                { x: 0.2, y: 0.84, r: 0.64, color: 'rgba(224, 242, 254, 0.42)' },
+              ],
+              underglowColor: 'rgba(37, 99, 235, 0.24)',
+              bezelTint: 'rgba(224, 242, 254, 0.28)',
+              bezelSpecular: 'rgba(255, 255, 255, 0.68)',
+              bezelWidth: 9,
+              sheen: true,
+              cardBorderColor: 'rgba(15, 23, 42, 0.08)',
+              outerPad: showcasePad,
+              cardPadX: 22,
+              cardPadY: 18,
+              cardRadius: 18,
+              grainAlpha: 0.32,
+              footerColor: 'rgba(241, 245, 249, 0.90)',
             };
     }
   }
@@ -690,11 +1373,6 @@
   }
 
   async function renderTweetViaForeignObject(tweetContainer, backgroundColor) {
-    const backdrop = getBackdropStyle(
-      config.screenshotBackground,
-      isDarkColor(backgroundColor),
-      backgroundColor,
-    );
     const rect = tweetContainer.getBoundingClientRect();
     const articleWidth = Math.max(1, Math.round(rect.width || tweetContainer.offsetWidth || 600));
     const articleHeight = Math.max(80, Math.round(rect.height || tweetContainer.offsetHeight || 400));
@@ -715,6 +1393,11 @@
     clone.style.height = 'auto';
     clone.style.backgroundColor = backgroundColor;
     clone.style.backgroundImage = 'none';
+    if (config.screenshotBackground !== 'none') {
+      clone.style.border = 'none';
+      clone.style.outline = 'none';
+      clone.style.boxShadow = 'none';
+    }
 
     await inlineExternalAssets(clone);
 
@@ -761,10 +1444,65 @@
     ctx.fillRect(0, 0, articleWidth, articleHeight);
     ctx.drawImage(svgImage, 0, 0, articleWidth, articleHeight);
 
-    return compositeBackdropCanvas(rawCanvas, backdrop, backgroundColor, scale);
+    const footerMeta = extractTweetFooterMeta(tweetContainer);
+    return compositeBackdropCanvas(rawCanvas, config.screenshotBackground, backgroundColor, scale, footerMeta);
   }
 
-  function compositeBackdropCanvas(rawCanvas, backdrop, cardBg, scale) {
+  function drawStudioFooter(ctx, meta, frameX, frameY, frameW, frameH, bottomPad, color, isLightOnDark) {
+    if (typeof ctx.fillText !== 'function') return;
+    const footerY = frameY + frameH + bottomPad * 0.56;
+    const leftX = frameX + 4;
+    const rightX = frameX + frameW - 4;
+
+    ctx.save();
+    if (isLightOnDark) {
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.35)';
+      ctx.shadowBlur = 4;
+      ctx.shadowOffsetY = 1;
+    }
+
+    // Minimalist vector X mark (11x11 box)
+    const iconSize = 11;
+    const iconY = footerY - iconSize * 0.52;
+    if (typeof ctx.moveTo === 'function' && typeof ctx.lineTo === 'function') {
+      ctx.save();
+      if (typeof ctx.translate === 'function') {
+        ctx.translate(leftX, iconY);
+      }
+      const s = iconSize / 24;
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(18.244 * s, 2.25 * s);
+      ctx.lineTo(21.552 * s, 2.25 * s);
+      ctx.lineTo(14.325 * s, 10.51 * s);
+      ctx.lineTo(22.827 * s, 21.75 * s);
+      ctx.lineTo(16.17 * s, 21.75 * s);
+      ctx.lineTo(10.956 * s, 14.933 * s);
+      ctx.lineTo(4.99 * s, 21.75 * s);
+      ctx.lineTo(1.68 * s, 21.75 * s);
+      ctx.lineTo(9.41 * s, 12.915 * s);
+      ctx.lineTo(1.254 * s, 2.25 * s);
+      ctx.lineTo(8.08 * s, 2.25 * s);
+      ctx.lineTo(12.793 * s, 8.481 * s);
+      ctx.lineTo(18.244 * s, 2.25 * s);
+      if (typeof ctx.closePath === 'function') ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    ctx.fillStyle = color;
+    ctx.textBaseline = 'middle';
+    ctx.font = '600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(meta.handle || 'x.com', leftX + 18, footerY);
+
+    ctx.font = '500 11.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText(meta.date || '', rightX, footerY);
+    ctx.restore();
+  }
+
+  function compositeBackdropCanvas(rawCanvas, presetOrBackdrop, cardBg, scale, footerMeta = null) {
     if (
       typeof HTMLCanvasElement === 'undefined' ||
       !(rawCanvas instanceof HTMLCanvasElement) ||
@@ -776,10 +1514,28 @@
 
     const innerW = rawCanvas.width / scale;
     const innerH = rawCanvas.height / scale;
+    const dark = isDarkColor(cardBg);
+
+    let backdrop;
+    if (presetOrBackdrop && typeof presetOrBackdrop === 'object') {
+      backdrop = presetOrBackdrop;
+    } else {
+      const presetName = String(presetOrBackdrop || config.screenshotBackground || 'x-gradient');
+      const adaptivePalette = presetName === 'adaptive' ? extractAdaptivePalette(rawCanvas, cardBg, dark) : null;
+      backdrop = getBackdropStyle(presetName, dark, cardBg, adaptivePalette, innerW);
+    }
+
+    const bezel = backdrop.bezelWidth || 0;
     const cardW = innerW + backdrop.cardPadX * 2;
     const cardH = innerH + backdrop.cardPadY * 2;
-    const totalW = cardW + backdrop.outerPad * 2;
-    const totalH = cardH + backdrop.outerPad * 2;
+    const frameW = cardW + bezel * 2;
+    const frameH = cardH + bezel * 2;
+    const drawFooter = Boolean(config.screenshotFooter && footerMeta && backdrop.frameStyle !== 'none');
+    const topPad = backdrop.outerPad;
+    const sidePad = backdrop.outerPad;
+    const bottomPad = drawFooter ? backdrop.outerPad + 18 : backdrop.outerPad;
+    const totalW = frameW + sidePad * 2;
+    const totalH = frameH + topPad + bottomPad;
 
     const out = document.createElement('canvas');
     out.width = Math.round(totalW * scale);
@@ -788,7 +1544,9 @@
     if (!ctx) return rawCanvas;
 
     ctx.scale(scale, scale);
-    if (backdrop.gradientStops) {
+
+    // 1. Directional base gradient
+    if (backdrop.gradientStops && typeof ctx.createLinearGradient === 'function') {
       const grad = ctx.createLinearGradient(0, 0, totalW, totalH);
       for (const [stop, color] of backdrop.gradientStops) grad.addColorStop(stop, color);
       ctx.fillStyle = grad;
@@ -797,51 +1555,230 @@
     }
     ctx.fillRect(0, 0, totalW, totalH);
 
-    const x = backdrop.outerPad;
-    const y = backdrop.outerPad;
-    const r = backdrop.cardRadius;
-
-    if (r > 0) {
-      ctx.save();
-      ctx.shadowColor = isDarkColor(cardBg) ? 'rgba(0, 0, 0, 0.45)' : 'rgba(15, 20, 25, 0.12)';
-      ctx.shadowBlur = 32;
-      ctx.shadowOffsetY = 12;
-      ctx.fillStyle = cardBg;
-      ctx.beginPath();
-      if (typeof ctx.roundRect === 'function') {
-        ctx.roundRect(x, y, cardW, cardH, r);
-      } else {
-        ctx.rect(x, y, cardW, cardH);
+    // 2. Multi-orb radial light fields
+    if (Array.isArray(backdrop.orbs) && typeof ctx.createRadialGradient === 'function') {
+      const span = Math.max(totalW, totalH);
+      for (const orb of backdrop.orbs) {
+        const ox = totalW * orb.x;
+        const oy = totalH * orb.y;
+        const radius = span * orb.r;
+        const rg = ctx.createRadialGradient(ox, oy, 0, ox, oy, radius);
+        rg.addColorStop(0, orb.color);
+        rg.addColorStop(1, withZeroAlpha(orb.color));
+        ctx.fillStyle = rg;
+        ctx.fillRect(0, 0, totalW, totalH);
       }
+    }
+
+    // 3. Diagonal studio sheen (glass themes)
+    if (backdrop.sheen && typeof ctx.createLinearGradient === 'function') {
+      const sheenGrad = ctx.createLinearGradient(0, 0, totalW, totalH);
+      sheenGrad.addColorStop(0, 'rgba(255, 255, 255, 0.08)');
+      sheenGrad.addColorStop(0.45, 'rgba(255, 255, 255, 0)');
+      sheenGrad.addColorStop(1, 'rgba(255, 255, 255, 0.05)');
+      ctx.fillStyle = sheenGrad;
+      ctx.fillRect(0, 0, totalW, totalH);
+    }
+
+    // 4. Sculpted diagonal beam (obsidian darkroom)
+    if (backdrop.beam && typeof ctx.createLinearGradient === 'function') {
+      const beamGrad = ctx.createLinearGradient(0, totalH * 0.15, totalW, totalH * 0.85);
+      beamGrad.addColorStop(0, 'rgba(245, 208, 128, 0)');
+      beamGrad.addColorStop(0.38, 'rgba(245, 208, 128, 0.10)');
+      beamGrad.addColorStop(0.52, 'rgba(254, 240, 138, 0.16)');
+      beamGrad.addColorStop(0.66, 'rgba(217, 169, 86, 0.07)');
+      beamGrad.addColorStop(1, 'rgba(245, 208, 128, 0)');
+      ctx.fillStyle = beamGrad;
+      ctx.fillRect(0, 0, totalW, totalH);
+    }
+
+    // 5. Soft studio vignette (minimal)
+    if (backdrop.vignette && typeof ctx.createRadialGradient === 'function') {
+      const cx = totalW * 0.5;
+      const cy = totalH * 0.48;
+      const vr = Math.max(totalW, totalH) * 0.78;
+      const vg = ctx.createRadialGradient(cx, cy, vr * 0.25, cx, cy, vr);
+      vg.addColorStop(0, dark ? 'rgba(255, 255, 255, 0.04)' : 'rgba(255, 255, 255, 0.45)');
+      vg.addColorStop(1, dark ? 'rgba(0, 0, 0, 0.28)' : 'rgba(15, 23, 42, 0.08)');
+      ctx.fillStyle = vg;
+      ctx.fillRect(0, 0, totalW, totalH);
+    }
+
+    // 6. Architectural dot-grid & gallery perimeter rule (editorial)
+    if (backdrop.dotGrid) {
+      if (typeof ctx.arc === 'function') {
+        ctx.save();
+        ctx.fillStyle = backdrop.dotColor || 'rgba(15, 23, 42, 0.075)';
+        const step = 24;
+        for (let gx = step; gx < totalW - 8; gx += step) {
+          for (let gy = step; gy < totalH - 8; gy += step) {
+            ctx.beginPath();
+            ctx.arc(gx, gy, 1.05, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        ctx.restore();
+      }
+      const inset = 16;
+      if (totalW > inset * 2 + 40 && totalH > inset * 2 + 40) {
+        ctx.save();
+        ctx.strokeStyle = backdrop.ruleColor || 'rgba(15, 23, 42, 0.1)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(inset + 0.5, inset + 0.5, totalW - inset * 2 - 1, totalH - inset * 2 - 1);
+        if (typeof ctx.moveTo === 'function' && typeof ctx.lineTo === 'function') {
+          const tick = 8;
+          ctx.beginPath();
+          ctx.moveTo(inset, inset + tick);
+          ctx.lineTo(inset, inset);
+          ctx.lineTo(inset + tick, inset);
+          ctx.moveTo(totalW - inset - tick, inset);
+          ctx.lineTo(totalW - inset, inset);
+          ctx.lineTo(totalW - inset, inset + tick);
+          ctx.moveTo(inset, totalH - inset - tick);
+          ctx.lineTo(inset, totalH - inset);
+          ctx.lineTo(inset + tick, totalH - inset);
+          ctx.moveTo(totalW - inset - tick, totalH - inset);
+          ctx.lineTo(totalW - inset, totalH - inset);
+          ctx.lineTo(totalW - inset, totalH - inset - tick);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
+
+    // 7. Procedural micro-grain anti-banding layer
+    if (backdrop.grainAlpha > 0 && typeof ctx.createPattern === 'function') {
+      const grainTile = getGrainTile();
+      if (grainTile) {
+        const pattern = ctx.createPattern(grainTile, 'repeat');
+        if (pattern) {
+          ctx.save();
+          ctx.globalAlpha = backdrop.grainAlpha;
+          ctx.fillStyle = pattern;
+          ctx.fillRect(0, 0, totalW, totalH);
+          ctx.restore();
+        }
+      }
+    }
+
+    const frameX = sidePad;
+    const frameY = topPad;
+    const cardX = frameX + bezel;
+    const cardY = frameY + bezel;
+    const r = backdrop.cardRadius;
+    const outerR = r > 0 ? r + bezel : 0;
+
+    // 8. Dual-pass realistic elevation shadows + optional colored underglow
+    if (r > 0) {
+      if (backdrop.underglowColor) {
+        ctx.save();
+        ctx.shadowColor = backdrop.underglowColor;
+        ctx.shadowBlur = 64;
+        ctx.shadowOffsetY = 18;
+        ctx.fillStyle = cardBg;
+        traceRoundedRect(ctx, frameX, frameY, frameW, frameH, outerR);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      ctx.save();
+      ctx.shadowColor = dark ? 'rgba(0, 0, 0, 0.58)' : 'rgba(15, 23, 42, 0.24)';
+      ctx.shadowBlur = 52;
+      ctx.shadowOffsetY = 22;
+      ctx.fillStyle = cardBg;
+      traceRoundedRect(ctx, frameX, frameY, frameW, frameH, outerR);
+      ctx.fill();
+      ctx.restore();
+
+      ctx.save();
+      ctx.shadowColor = dark ? 'rgba(0, 0, 0, 0.45)' : 'rgba(15, 23, 42, 0.14)';
+      ctx.shadowBlur = 14;
+      ctx.shadowOffsetY = 5;
+      ctx.fillStyle = cardBg;
+      traceRoundedRect(ctx, frameX, frameY, frameW, frameH, outerR);
       ctx.fill();
       ctx.restore();
     }
 
-    ctx.save();
-    ctx.beginPath();
-    if (r > 0 && typeof ctx.roundRect === 'function') {
-      ctx.roundRect(x, y, cardW, cardH, r);
-    } else {
-      ctx.rect(x, y, cardW, cardH);
+    // 9. Concentric frosted glass bezel
+    if (backdrop.frameStyle === 'glass-bezel' && bezel > 0) {
+      ctx.save();
+      if (typeof ctx.createLinearGradient === 'function') {
+        const glassGrad = ctx.createLinearGradient(frameX, frameY, frameX + frameW, frameY + frameH);
+        glassGrad.addColorStop(0, backdrop.bezelTint || 'rgba(255, 255, 255, 0.26)');
+        glassGrad.addColorStop(0.5, dark ? 'rgba(255, 255, 255, 0.08)' : 'rgba(255, 255, 255, 0.18)');
+        glassGrad.addColorStop(1, dark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(255, 255, 255, 0.14)');
+        ctx.fillStyle = glassGrad;
+      } else {
+        ctx.fillStyle = backdrop.bezelTint || 'rgba(255, 255, 255, 0.18)';
+      }
+      traceRoundedRect(ctx, frameX, frameY, frameW, frameH, outerR);
+      ctx.fill();
+
+      if (typeof ctx.createLinearGradient === 'function') {
+        const rimGrad = ctx.createLinearGradient(frameX, frameY, frameX + frameW, frameY + frameH);
+        rimGrad.addColorStop(0, backdrop.bezelSpecular || 'rgba(255, 255, 255, 0.56)');
+        rimGrad.addColorStop(0.5, 'rgba(255, 255, 255, 0.18)');
+        rimGrad.addColorStop(1, 'rgba(255, 255, 255, 0.10)');
+        ctx.strokeStyle = rimGrad;
+      } else {
+        ctx.strokeStyle = backdrop.bezelSpecular || 'rgba(255, 255, 255, 0.45)';
+      }
+      ctx.lineWidth = 1.25;
+      traceRoundedRect(ctx, frameX + 0.625, frameY + 0.625, frameW - 1.25, frameH - 1.25, outerR);
+      ctx.stroke();
+      ctx.restore();
     }
+
+    // 10. Opaque inner tweet card
+    ctx.save();
+    traceRoundedRect(ctx, cardX, cardY, cardW, cardH, r);
     ctx.clip();
     ctx.fillStyle = cardBg;
-    ctx.fillRect(x, y, cardW, cardH);
-    ctx.drawImage(rawCanvas, x + backdrop.cardPadX, y + backdrop.cardPadY, innerW, innerH);
+    ctx.fillRect(cardX, cardY, cardW, cardH);
+    ctx.drawImage(rawCanvas, cardX + backdrop.cardPadX, cardY + backdrop.cardPadY, innerW, innerH);
     ctx.restore();
 
-    if (backdrop.cardBorderColor) {
+    // 11. Inner card rim stroke
+    if (backdrop.frameStyle === 'luxe-rim') {
+      ctx.save();
+      if (typeof ctx.createLinearGradient === 'function') {
+        const goldRim = ctx.createLinearGradient(cardX, cardY, cardX + cardW, cardY + cardH);
+        goldRim.addColorStop(0, '#fde68a');
+        goldRim.addColorStop(0.45, '#d4a054');
+        goldRim.addColorStop(1, 'rgba(255, 255, 255, 0.16)');
+        ctx.strokeStyle = goldRim;
+      } else {
+        ctx.strokeStyle = backdrop.cardBorderColor || '#d4a054';
+      }
+      ctx.lineWidth = 1.5;
+      traceRoundedRect(ctx, cardX + 0.75, cardY + 0.75, cardW - 1.5, cardH - 1.5, r);
+      ctx.stroke();
+      ctx.restore();
+    } else if (backdrop.cardBorderColor) {
       ctx.save();
       ctx.strokeStyle = backdrop.cardBorderColor;
       ctx.lineWidth = 1;
-      ctx.beginPath();
-      if (r > 0 && typeof ctx.roundRect === 'function') {
-        ctx.roundRect(x + 0.5, y + 0.5, cardW - 1, cardH - 1, r);
-      } else {
-        ctx.rect(x + 0.5, y + 0.5, cardW - 1, cardH - 1);
-      }
+      traceRoundedRect(ctx, cardX + 0.5, cardY + 0.5, cardW - 1, cardH - 1, r);
       ctx.stroke();
       ctx.restore();
+    }
+
+    // 12. Optional studio attribution footer
+    if (drawFooter && backdrop.footerColor) {
+      const lightFooterOnDark =
+        backdrop.preset !== 'editorial' && backdrop.preset !== 'minimal' ? true : dark;
+      drawStudioFooter(
+        ctx,
+        footerMeta,
+        frameX,
+        frameY,
+        frameW,
+        frameH,
+        bottomPad,
+        backdrop.footerColor,
+        lightFooterOnDark,
+      );
     }
 
     return out;
@@ -856,7 +1793,7 @@
         position: fixed;
         left: -99999px;
         top: 0;
-        padding: 20px;
+        padding: ${config.screenshotBackground === 'none' ? 20 : 0}px;
         background: ${backgroundColor};
         width: ${tweetContainer.offsetWidth}px;
         z-index: -1;
@@ -864,6 +1801,11 @@
 
       const clone = tweetContainer.cloneNode(true);
       clone.style.backgroundColor = backgroundColor;
+      if (config.screenshotBackground !== 'none') {
+        clone.style.border = 'none';
+        clone.style.outline = 'none';
+        clone.style.boxShadow = 'none';
+      }
       captureContainer.appendChild(clone);
       document.body.appendChild(captureContainer);
 
@@ -897,12 +1839,8 @@
           }
         },
       });
-      const backdrop = getBackdropStyle(
-        config.screenshotBackground,
-        isDarkColor(backgroundColor),
-        backgroundColor,
-      );
-      return compositeBackdropCanvas(rawCanvas, backdrop, backgroundColor, scale);
+      const footerMeta = extractTweetFooterMeta(tweetContainer);
+      return compositeBackdropCanvas(rawCanvas, config.screenshotBackground, backgroundColor, scale, footerMeta);
     } finally {
       captureContainer?.parentNode?.removeChild(captureContainer);
       document.querySelectorAll('.html2canvas-container').forEach((el) => el.remove());
@@ -1517,14 +2455,68 @@
           <span>推文截图按钮</span>
           <input type="checkbox" data-key="screenshotButton">
         </label>
+        <div class="x-suite-field-label">截图背景风格</div>
+        <div class="x-suite-swatch-grid" role="radiogroup" aria-label="截图背景风格">
+          <label class="x-suite-swatch">
+            <input type="radio" name="x-suite-screenshot-bg" data-key="screenshotBackground" value="x-gradient">
+            <span class="x-suite-swatch-box">
+              <span class="x-suite-swatch-preview" data-theme="x-gradient"><span class="x-suite-swatch-card"></span></span>
+              <span class="x-suite-swatch-label">极光星蓝</span>
+            </span>
+          </label>
+          <label class="x-suite-swatch">
+            <input type="radio" name="x-suite-screenshot-bg" data-key="screenshotBackground" value="adaptive">
+            <span class="x-suite-swatch-box">
+              <span class="x-suite-swatch-preview" data-theme="adaptive"><span class="x-suite-swatch-card"></span></span>
+              <span class="x-suite-swatch-label">推文取色</span>
+            </span>
+          </label>
+          <label class="x-suite-swatch">
+            <input type="radio" name="x-suite-screenshot-bg" data-key="screenshotBackground" value="sunset">
+            <span class="x-suite-swatch-box">
+              <span class="x-suite-swatch-preview" data-theme="sunset"><span class="x-suite-swatch-card"></span></span>
+              <span class="x-suite-swatch-label">炽烈暮光</span>
+            </span>
+          </label>
+          <label class="x-suite-swatch">
+            <input type="radio" name="x-suite-screenshot-bg" data-key="screenshotBackground" value="emerald">
+            <span class="x-suite-swatch-box">
+              <span class="x-suite-swatch-preview" data-theme="emerald"><span class="x-suite-swatch-card"></span></span>
+              <span class="x-suite-swatch-label">翡翠流光</span>
+            </span>
+          </label>
+          <label class="x-suite-swatch">
+            <input type="radio" name="x-suite-screenshot-bg" data-key="screenshotBackground" value="obsidian">
+            <span class="x-suite-swatch-box">
+              <span class="x-suite-swatch-preview" data-theme="obsidian"><span class="x-suite-swatch-card"></span></span>
+              <span class="x-suite-swatch-label">黑金影棚</span>
+            </span>
+          </label>
+          <label class="x-suite-swatch">
+            <input type="radio" name="x-suite-screenshot-bg" data-key="screenshotBackground" value="editorial">
+            <span class="x-suite-swatch-box">
+              <span class="x-suite-swatch-preview" data-theme="editorial"><span class="x-suite-swatch-card"></span></span>
+              <span class="x-suite-swatch-label">画廊画框</span>
+            </span>
+          </label>
+          <label class="x-suite-swatch">
+            <input type="radio" name="x-suite-screenshot-bg" data-key="screenshotBackground" value="minimal">
+            <span class="x-suite-swatch-box">
+              <span class="x-suite-swatch-preview" data-theme="minimal"><span class="x-suite-swatch-card"></span></span>
+              <span class="x-suite-swatch-label">极简浮雕</span>
+            </span>
+          </label>
+          <label class="x-suite-swatch">
+            <input type="radio" name="x-suite-screenshot-bg" data-key="screenshotBackground" value="none">
+            <span class="x-suite-swatch-box">
+              <span class="x-suite-swatch-preview" data-theme="none"><span class="x-suite-swatch-card"></span></span>
+              <span class="x-suite-swatch-label">无衬底</span>
+            </span>
+          </label>
+        </div>
         <label class="x-suite-row">
-          <span>截图背景风格</span>
-          <select data-key="screenshotBackground">
-            <option value="x-gradient">X 主题渐变卡片</option>
-            <option value="minimal">极简纯色衬底</option>
-            <option value="sunset">晚霞渐变卡片</option>
-            <option value="none">无卡片边框</option>
-          </select>
+          <span>截图底部角标（@作者与日期）</span>
+          <input type="checkbox" data-key="screenshotFooter">
         </label>
         <label class="x-suite-row">
           <span>截图格式</span>
@@ -1559,6 +2551,7 @@
     for (const input of dialog.querySelectorAll('[data-key]')) {
       const key = input.dataset.key;
       if (input.type === 'checkbox') input.checked = Boolean(config[key]);
+      else if (input.type === 'radio') input.checked = input.value === String(config[key] ?? '');
       else input.value = String(config[key] ?? '');
     }
 
@@ -1592,6 +2585,8 @@
           const key = input.dataset.key;
           if (input.type === 'checkbox') {
             next[key] = input.checked;
+          } else if (input.type === 'radio') {
+            if (input.checked) next[key] = input.value;
           } else if (key === 'screenshotQuality') {
             const parsed = Number.parseInt(input.value.trim(), 10);
             next[key] = Math.min(100, Math.max(50, Number.isFinite(parsed) ? parsed : 90));
