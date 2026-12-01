@@ -172,13 +172,36 @@ test('X Enhancement Suite falls back to iframe-free SVG foreignObject when html2
   };
   w.URL.createObjectURL = () => 'blob:mock-screenshot';
   w.URL.revokeObjectURL = () => {};
+  const gradStops = [];
   w.HTMLCanvasElement.prototype.getContext = () => ({
+    save() {},
+    restore() {},
+    beginPath() {},
+    rect() {},
+    roundRect() {},
+    clip() {},
+    fill() {},
+    stroke() {},
     scale() {},
     fillRect() {},
-    drawImage(img) {
-      downloadedHref = img.src;
+    createLinearGradient() {
+      return {
+        addColorStop(stop, color) {
+          gradStops.push([stop, color]);
+        },
+      };
+    },
+    drawImage(src) {
+      if (src && typeof src.src === 'string' && src.src.startsWith('data:image/svg+xml')) {
+        downloadedHref = src.src;
+      }
     },
     fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 1,
+    shadowColor: '',
+    shadowBlur: 0,
+    shadowOffsetY: 0,
   });
   w.HTMLCanvasElement.prototype.toBlob = (cb, mime, quality) => {
     blobMime = mime;
@@ -203,16 +226,122 @@ test('X Enhancement Suite falls back to iframe-free SVG foreignObject when html2
     assert.equal(blobMime, 'image/jpeg');
     assert.equal(blobQuality, 0.9);
     assert.match(downloadedName || '', /^tweet-\d+\.jpg$/);
+    assert.deepEqual(gradStops, [
+      [0, '#0f233c'],
+      [0.52, '#1b365d'],
+      [1, '#234e70'],
+    ]);
     assert.ok(downloadedHref && downloadedHref.startsWith('data:image/svg+xml;charset=utf-8,'));
     const decodedSvg = decodeURIComponent(downloadedHref.split(',')[1]);
     assert.match(decodedSvg, /<foreignObject/);
-    assert.match(decodedSvg, /linear-gradient\(135deg, #0b192c/);
-    assert.match(decodedSvg, /border-radius:\s*16px/);
+    assert.match(decodedSvg, /background:\s*rgb\(21,\s*32,\s*43\)/);
     assert.match(decodedSvg, /data:image\/png;base64,UE5HREFUQQ==/);
     assert.doesNotMatch(decodedSvg, /role="group"/);
   } finally {
     dom.window.close();
   }
+});
+
+async function runHoverTintScreenshotCase(bodyBg, articleHoverBg, expectedCardBg, expectedFirstStop) {
+  const dom = new JSDOM(
+    `<!doctype html><html><head></head><body style="background-color: ${bodyBg}">
+      <article style="background-color: ${articleHoverBg}">
+        <div data-testid="tweetText">Hover tint check</div>
+        <div role="group"></div>
+      </article>
+    </body></html>`,
+    { url: 'https://x.com/home', runScripts: 'outside-only' },
+  );
+  const w = dom.window;
+  let svgData = null;
+  const gradStops = [];
+
+  w.alert = (msg) => {
+    throw new Error(`Unexpected alert: ${msg}`);
+  };
+  w.console.warn = () => {};
+  w.console.error = () => {};
+  w.GM_getValue = (_k, fallback) => fallback;
+  w.GM_setValue = () => {};
+  w.GM_registerMenuCommand = () => {};
+  w.GM_xmlhttpRequest = () => {};
+  w.Image = class MockImage {
+    set src(value) {
+      this._src = value;
+      if (typeof this.onload === 'function') this.onload();
+    }
+    get src() {
+      return this._src;
+    }
+  };
+  w.URL.createObjectURL = () => 'blob:mock';
+  w.URL.revokeObjectURL = () => {};
+  w.HTMLCanvasElement.prototype.getContext = () => ({
+    save() {},
+    restore() {},
+    beginPath() {},
+    rect() {},
+    roundRect() {},
+    clip() {},
+    fill() {},
+    stroke() {},
+    scale() {},
+    fillRect() {},
+    createLinearGradient() {
+      return {
+        addColorStop(stop, color) {
+          gradStops.push([stop, color]);
+        },
+      };
+    },
+    drawImage(src) {
+      if (src && typeof src.src === 'string' && src.src.startsWith('data:image/svg+xml')) {
+        svgData = decodeURIComponent(src.src.split(',')[1]);
+      }
+    },
+    fillStyle: '',
+    strokeStyle: '',
+    lineWidth: 1,
+    shadowColor: '',
+    shadowBlur: 0,
+    shadowOffsetY: 0,
+  });
+  w.HTMLCanvasElement.prototype.toBlob = (cb, mime) => cb(new w.Blob(['ok'], { type: mime }));
+  w.HTMLAnchorElement.prototype.click = () => {};
+  w.html2canvas = async () => {
+    throw new w.DOMException('The operation is insecure.', 'SecurityError');
+  };
+
+  try {
+    w.eval(suiteSource);
+    w.document.querySelector('.tm-screenshot-btn').click();
+    await new Promise((resolve) => setTimeout(resolve, 40));
+
+    assert.ok(svgData);
+    assert.match(svgData, new RegExp(`background:\\s*${expectedCardBg.replace(/[()]/g, '\\$&')}`));
+    assert.doesNotMatch(svgData, /0\.03/);
+    assert.equal(gradStops[0]?.[1], expectedFirstStop);
+  } finally {
+    dom.window.close();
+  }
+}
+
+test('X Enhancement Suite ignores light-mode hover tint rgba(0, 0, 0, 0.03) and uses light backdrop', async () => {
+  await runHoverTintScreenshotCase(
+    'rgb(255, 255, 255)',
+    'rgba(0, 0, 0, 0.03)',
+    'rgb(255, 255, 255)',
+    '#e8f4fd',
+  );
+});
+
+test('X Enhancement Suite ignores dark-mode hover tint rgba(255, 255, 255, 0.03) and uses dark backdrop', async () => {
+  await runHoverTintScreenshotCase(
+    'rgb(0, 0, 0)',
+    'rgba(255, 255, 255, 0.03)',
+    'rgb(0, 0, 0)',
+    '#0f233c',
+  );
 });
 
 test('X Enhancement Suite hides bottom-right floating drawer buttons by default and respects toggle', () => {

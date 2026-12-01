@@ -2,7 +2,7 @@
 // @name         X Enhancement Suite
 // @name:zh-CN   X (Twitter) 综合增强套件
 // @namespace    https://github.com/beckyeeky/myGMjs
-// @version      1.0.4
+// @version      1.0.5
 // @description  Unified, conflict-free X/Twitter enhancements: layout controls, media filter patch, right-side hover preview, tweet screenshot button, and Jingyu Telegram Bot button (individually toggleable).
 // @author       beckyeeky (incorporating X Preview by @pueka_3 and Telegram Bot button by jingyu)
 // @license      MIT
@@ -421,40 +421,87 @@
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  function isDarkColor(cssColor) {
+  function parseCssColor(cssColor) {
     const str = String(cssColor || '').trim();
-    let r = 255;
-    let g = 255;
-    let b = 255;
-    const rgbMatch = str.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
-    if (rgbMatch) {
-      r = Number(rgbMatch[1]);
-      g = Number(rgbMatch[2]);
-      b = Number(rgbMatch[3]);
-    } else if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(str)) {
+    if (!str || str.toLowerCase() === 'transparent') {
+      return { r: 0, g: 0, b: 0, a: 0 };
+    }
+    const commaMatch = str.match(
+      /^rgba?\(\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)(?:\s*,\s*(\d+(?:\.\d+)?|\.\d+))?\s*\)$/i,
+    );
+    if (commaMatch) {
+      return {
+        r: Math.round(Number(commaMatch[1])),
+        g: Math.round(Number(commaMatch[2])),
+        b: Math.round(Number(commaMatch[3])),
+        a: commaMatch[4] !== undefined ? Number(commaMatch[4]) : 1,
+      };
+    }
+    const spaceMatch = str.match(
+      /^rgba?\(\s*(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)(?:\s*\/\s*(\d+(?:\.\d+)?%?|\.\d+))?\s*\)$/i,
+    );
+    if (spaceMatch) {
+      let alpha = 1;
+      if (spaceMatch[4] !== undefined) {
+        alpha = spaceMatch[4].endsWith('%')
+          ? Number.parseFloat(spaceMatch[4]) / 100
+          : Number(spaceMatch[4]);
+      }
+      return {
+        r: Math.round(Number(spaceMatch[1])),
+        g: Math.round(Number(spaceMatch[2])),
+        b: Math.round(Number(spaceMatch[3])),
+        a: alpha,
+      };
+    }
+    if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(str)) {
       const hex = str.slice(1);
       if (hex.length === 3) {
-        r = Number.parseInt(hex[0] + hex[0], 16);
-        g = Number.parseInt(hex[1] + hex[1], 16);
-        b = Number.parseInt(hex[2] + hex[2], 16);
-      } else {
-        r = Number.parseInt(hex.slice(0, 2), 16);
-        g = Number.parseInt(hex.slice(2, 4), 16);
-        b = Number.parseInt(hex.slice(4, 6), 16);
+        return {
+          r: Number.parseInt(hex[0] + hex[0], 16),
+          g: Number.parseInt(hex[1] + hex[1], 16),
+          b: Number.parseInt(hex[2] + hex[2], 16),
+          a: 1,
+        };
+      }
+      return {
+        r: Number.parseInt(hex.slice(0, 2), 16),
+        g: Number.parseInt(hex.slice(2, 4), 16),
+        b: Number.parseInt(hex.slice(4, 6), 16),
+        a: 1,
+      };
+    }
+    return null;
+  }
+
+  function isDarkColor(cssColor) {
+    const parsed = parseCssColor(cssColor);
+    if (!parsed || parsed.a < 0.1) return false;
+    return 0.299 * parsed.r + 0.587 * parsed.g + 0.114 * parsed.b < 128;
+  }
+
+  function detectOpaqueBackground(tweetContainer) {
+    for (let node = tweetContainer; node; node = node.parentElement) {
+      const parsed = parseCssColor(getComputedStyle(node).backgroundColor);
+      if (parsed && parsed.a >= 0.9) {
+        return `rgb(${parsed.r}, ${parsed.g}, ${parsed.b})`;
       }
     }
-    return 0.299 * r + 0.587 * g + 0.114 * b < 128;
+    const textEl = tweetContainer.querySelector('[data-testid="tweetText"]') || tweetContainer;
+    const textParsed = parseCssColor(getComputedStyle(textEl).color);
+    if (textParsed && 0.299 * textParsed.r + 0.587 * textParsed.g + 0.114 * textParsed.b > 150) {
+      return 'rgb(0, 0, 0)';
+    }
+    return 'rgb(255, 255, 255)';
   }
 
   function getBackdropStyle(preset, dark, cardBg) {
     switch (preset) {
       case 'none':
         return {
-          outerBg: cardBg,
           outerFallback: cardBg,
           gradientStops: null,
-          cardBorder: 'none',
-          cardShadow: 'none',
+          cardBorderColor: null,
           outerPad: 20,
           cardPadX: 0,
           cardPadY: 0,
@@ -463,22 +510,18 @@
       case 'minimal':
         return dark
           ? {
-              outerBg: '#16181c',
               outerFallback: '#16181c',
               gradientStops: null,
-              cardBorder: '1px solid rgba(255, 255, 255, 0.1)',
-              cardShadow: '0 14px 32px rgba(0, 0, 0, 0.4)',
+              cardBorderColor: 'rgba(255, 255, 255, 0.14)',
               outerPad: 32,
               cardPadX: 20,
               cardPadY: 16,
               cardRadius: 16,
             }
           : {
-              outerBg: '#eff3f4',
               outerFallback: '#eff3f4',
               gradientStops: null,
-              cardBorder: '1px solid rgba(15, 20, 25, 0.08)',
-              cardShadow: '0 12px 28px rgba(15, 20, 25, 0.1)',
+              cardBorderColor: 'rgba(15, 20, 25, 0.08)',
               outerPad: 32,
               cardPadX: 20,
               cardPadY: 16,
@@ -487,30 +530,26 @@
       case 'sunset':
         return dark
           ? {
-              outerBg: 'linear-gradient(135deg, #2d1b4e 0%, #6b2152 55%, #9a3d37 100%)',
               outerFallback: '#2d1b4e',
               gradientStops: [
                 [0, '#2d1b4e'],
                 [0.55, '#6b2152'],
                 [1, '#9a3d37'],
               ],
-              cardBorder: '1px solid rgba(255, 255, 255, 0.14)',
-              cardShadow: '0 18px 42px rgba(0, 0, 0, 0.45)',
+              cardBorderColor: 'rgba(255, 255, 255, 0.16)',
               outerPad: 36,
               cardPadX: 20,
               cardPadY: 16,
               cardRadius: 16,
             }
           : {
-              outerBg: 'linear-gradient(135deg, #fde8e8 0%, #fce7f3 50%, #e0e7ff 100%)',
               outerFallback: '#fde8e8',
               gradientStops: [
                 [0, '#fde8e8'],
                 [0.5, '#fce7f3'],
                 [1, '#e0e7ff'],
               ],
-              cardBorder: '1px solid rgba(15, 20, 25, 0.08)',
-              cardShadow: '0 14px 36px rgba(15, 20, 25, 0.12)',
+              cardBorderColor: 'rgba(15, 20, 25, 0.08)',
               outerPad: 36,
               cardPadX: 20,
               cardPadY: 16,
@@ -520,30 +559,26 @@
       default:
         return dark
           ? {
-              outerBg: 'linear-gradient(135deg, #0b192c 0%, #16243a 52%, #1d3557 100%)',
-              outerFallback: '#0b192c',
+              outerFallback: '#0f233c',
               gradientStops: [
-                [0, '#0b192c'],
-                [0.52, '#16243a'],
-                [1, '#1d3557'],
+                [0, '#0f233c'],
+                [0.52, '#1b365d'],
+                [1, '#234e70'],
               ],
-              cardBorder: '1px solid rgba(255, 255, 255, 0.12)',
-              cardShadow: '0 18px 42px rgba(0, 0, 0, 0.45)',
+              cardBorderColor: 'rgba(255, 255, 255, 0.16)',
               outerPad: 36,
               cardPadX: 20,
               cardPadY: 16,
               cardRadius: 16,
             }
           : {
-              outerBg: 'linear-gradient(135deg, #e8f4fd 0%, #eef2ff 55%, #f3e8ff 100%)',
               outerFallback: '#e8f4fd',
               gradientStops: [
                 [0, '#e8f4fd'],
                 [0.55, '#eef2ff'],
                 [1, '#f3e8ff'],
               ],
-              cardBorder: '1px solid rgba(15, 20, 25, 0.08)',
-              cardShadow: '0 14px 36px rgba(15, 20, 25, 0.12)',
+              cardBorderColor: 'rgba(15, 20, 25, 0.08)',
               outerPad: 36,
               cardPadX: 20,
               cardPadY: 16,
@@ -680,47 +715,28 @@
     clone.style.width = `${articleWidth}px`;
     clone.style.height = 'auto';
     clone.style.backgroundColor = backgroundColor;
+    clone.style.backgroundImage = 'none';
 
     await inlineExternalAssets(clone);
-
-    const cardW = articleWidth + backdrop.cardPadX * 2;
-    const cardH = articleHeight + backdrop.cardPadY * 2;
-    const totalW = cardW + backdrop.outerPad * 2;
-    const totalH = cardH + backdrop.outerPad * 2;
-
-    const card = document.createElementNS('http://www.w3.org/1999/xhtml', 'div');
-    card.style.cssText = `
-      box-sizing: border-box;
-      width: ${cardW}px;
-      min-height: ${cardH}px;
-      padding: ${backdrop.cardPadY}px ${backdrop.cardPadX}px;
-      margin: 0;
-      background: ${backgroundColor};
-      border-radius: ${backdrop.cardRadius}px;
-      border: ${backdrop.cardBorder};
-      box-shadow: ${backdrop.cardShadow};
-      overflow: hidden;
-    `;
-    card.appendChild(clone);
 
     const wrapper = document.createElementNS('http://www.w3.org/1999/xhtml', 'div');
     wrapper.setAttribute('xmlns', 'http://www.w3.org/1999/xhtml');
     wrapper.style.cssText = `
       box-sizing: border-box;
-      width: ${totalW}px;
-      min-height: ${totalH}px;
-      padding: ${backdrop.outerPad}px;
+      width: ${articleWidth}px;
+      min-height: ${articleHeight}px;
+      padding: 0;
       margin: 0;
-      background: ${backdrop.outerBg};
+      background: ${backgroundColor};
       -webkit-font-smoothing: antialiased;
       -moz-osx-font-smoothing: grayscale;
       text-rendering: optimizeLegibility;
     `;
-    wrapper.appendChild(card);
+    wrapper.appendChild(clone);
 
     const serialized = new XMLSerializer().serializeToString(wrapper);
     const svgXml =
-      `<svg xmlns="http://www.w3.org/2000/svg" width="${totalW}" height="${totalH}">` +
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${articleWidth}" height="${articleHeight}">` +
       `<foreignObject x="0" y="0" width="100%" height="100%">${serialized}</foreignObject>` +
       `</svg>`;
     const svgDataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgXml)}`;
@@ -731,28 +747,25 @@
       img.onerror = () => reject(new Error('SVG foreignObject rasterization failed'));
       img.src = svgDataUrl;
     });
+    if (typeof svgImage.decode === 'function') {
+      await svgImage.decode().catch(() => {});
+    }
 
     const scale = Math.min(window.devicePixelRatio || 2, 3);
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.round(totalW * scale);
-    canvas.height = Math.round(totalH * scale);
-    const ctx = canvas.getContext('2d');
+    const rawCanvas = document.createElement('canvas');
+    rawCanvas.width = Math.round(articleWidth * scale);
+    rawCanvas.height = Math.round(articleHeight * scale);
+    const ctx = rawCanvas.getContext('2d');
     if (!ctx) throw new Error('Canvas 2D context unavailable');
     ctx.scale(scale, scale);
-    ctx.fillStyle = backdrop.outerFallback;
-    ctx.fillRect(0, 0, totalW, totalH);
-    ctx.drawImage(svgImage, 0, 0, totalW, totalH);
-    return canvas;
+    ctx.fillStyle = backgroundColor;
+    ctx.fillRect(0, 0, articleWidth, articleHeight);
+    ctx.drawImage(svgImage, 0, 0, articleWidth, articleHeight);
+
+    return compositeBackdropCanvas(rawCanvas, backdrop, backgroundColor, scale);
   }
 
   function compositeBackdropCanvas(rawCanvas, backdrop, cardBg, scale) {
-    if (
-      backdrop.cardPadX === 0 &&
-      backdrop.cardPadY === 0 &&
-      backdrop.cardRadius === 0
-    ) {
-      return rawCanvas;
-    }
     if (
       typeof HTMLCanvasElement === 'undefined' ||
       !(rawCanvas instanceof HTMLCanvasElement) ||
@@ -789,23 +802,25 @@
     const y = backdrop.outerPad;
     const r = backdrop.cardRadius;
 
-    ctx.save();
-    ctx.shadowColor = isDarkColor(cardBg) ? 'rgba(0, 0, 0, 0.45)' : 'rgba(15, 20, 25, 0.12)';
-    ctx.shadowBlur = 32;
-    ctx.shadowOffsetY = 12;
-    ctx.fillStyle = cardBg;
-    ctx.beginPath();
-    if (typeof ctx.roundRect === 'function') {
-      ctx.roundRect(x, y, cardW, cardH, r);
-    } else {
-      ctx.rect(x, y, cardW, cardH);
+    if (r > 0) {
+      ctx.save();
+      ctx.shadowColor = isDarkColor(cardBg) ? 'rgba(0, 0, 0, 0.45)' : 'rgba(15, 20, 25, 0.12)';
+      ctx.shadowBlur = 32;
+      ctx.shadowOffsetY = 12;
+      ctx.fillStyle = cardBg;
+      ctx.beginPath();
+      if (typeof ctx.roundRect === 'function') {
+        ctx.roundRect(x, y, cardW, cardH, r);
+      } else {
+        ctx.rect(x, y, cardW, cardH);
+      }
+      ctx.fill();
+      ctx.restore();
     }
-    ctx.fill();
-    ctx.restore();
 
     ctx.save();
     ctx.beginPath();
-    if (typeof ctx.roundRect === 'function') {
+    if (r > 0 && typeof ctx.roundRect === 'function') {
       ctx.roundRect(x, y, cardW, cardH, r);
     } else {
       ctx.rect(x, y, cardW, cardH);
@@ -815,6 +830,20 @@
     ctx.fillRect(x, y, cardW, cardH);
     ctx.drawImage(rawCanvas, x + backdrop.cardPadX, y + backdrop.cardPadY, innerW, innerH);
     ctx.restore();
+
+    if (backdrop.cardBorderColor) {
+      ctx.save();
+      ctx.strokeStyle = backdrop.cardBorderColor;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      if (r > 0 && typeof ctx.roundRect === 'function') {
+        ctx.roundRect(x + 0.5, y + 0.5, cardW - 1, cardH - 1, r);
+      } else {
+        ctx.rect(x + 0.5, y + 0.5, cardW - 1, cardH - 1);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
 
     return out;
   }
@@ -892,14 +921,7 @@
       return;
     }
 
-    let backgroundColor = '#ffffff';
-    for (let node = tweetContainer; node; node = node.parentElement) {
-      const color = getComputedStyle(node).backgroundColor;
-      if (color && color !== 'transparent' && color !== 'rgba(0, 0, 0, 0)') {
-        backgroundColor = color;
-        break;
-      }
-    }
+    const backgroundColor = detectOpaqueBackground(tweetContainer);
 
     button.dataset.busy = '1';
 
