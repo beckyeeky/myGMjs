@@ -105,6 +105,11 @@
         '[data-testid="GrokDrawer"], [data-testid="chat-drawer-root"], [data-testid="DMDrawer"] { display: none !important; }',
       );
     }
+    if (cfg.hideFloatingDrawers) {
+      rules.push(
+        '[data-testid="GrokDrawer"], [data-testid="chat-drawer-root"], [data-testid="DMDrawer"] { display: none !important; }',
+      );
+    }
     if (cfg.widenTimeline) {
       rules.push(`[data-testid="primaryColumn"] { max-width: ${primaryMax} !important; }`);
     }
@@ -1231,6 +1236,10 @@
         <label class="x-suite-row">
           <span>隐藏推文正文 (tweetText)</span>
           <input type="checkbox" data-key="hideTweetText">
+        </label>
+        <label class="x-suite-row">
+          <span>隐藏右下角浮窗按钮 (Grok / 聊天)</span>
+          <input type="checkbox" data-key="hideFloatingDrawers">
         </label>
         <label class="x-suite-row">
           <span>隐藏右下角浮窗按钮 (Grok / 聊天)</span>
