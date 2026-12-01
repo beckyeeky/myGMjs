@@ -1,98 +1,113 @@
 # myGMjs
 
-Personal / hard-to-attribute userscript collection.
+个人维护的浏览器用户脚本（Userscript）集合，主要面向桌面端 **Firefox + Tampermonkey** 与移动端 **iOS Safari Userscripts**。
 
-These scripts either have no clear upstream maintainer / repo, or are small personal patches
-originally saved from Tampermonkey with placeholder metadata (`@author You`, generic namespace, no update URL).
-They are archived here so they can be installed and updated from a single place.
+- **仓库地址**：https://github.com/beckyeeky/myGMjs
+- **分发方式**：根目录所有脚本均为单文件分发，内置指向 `main` 分支的 `@updateURL` / `@downloadURL`，点击下方 Raw 安装链接即可直接安装并自动更新。
 
-**Repo:** https://github.com/beckyeeky/myGMjs
+## 快速安装
 
-## Install
+1. **安装脚本管理器**：
+   - 桌面端：推荐 [Tampermonkey](https://www.tampermonkey.net/)（Firefox / Chrome）或 [Violentmonkey](https://violentmonkey.github.io/)。
+   - iOS Safari：在 App Store 安装 [Userscripts](https://apps.apple.com/us/app/userscripts/id1463298887)（适用于标注 `iOS Safari` 的脚本及 [`Open-In-Live-Container/`](./Open-In-Live-Container/README.md)）。
+2. **安装脚本**：点击下方表格中的 **安装** 链接，在弹出的脚本管理器界面确认安装。
+3. **自动更新**：安装完成后，`@updateURL` / `@downloadURL` 会自动跟随本仓库 `main` 分支更新。
 
-1. Install a userscript manager (Tampermonkey / Violentmonkey / Userscripts).
-2. Open a script’s **Raw** install link below (or the `.user.js` file on GitHub and click Raw).
-3. Confirm install in the userscript manager.
+## X (Twitter) 增强脚本
 
-> Tip: after install, the `@updateURL` / `@downloadURL` headers point back to this repo’s `main` branch.
+根目录下的 4 个 X 脚本已完成去重整合与职责隔离，可安全同时启用，互不抢占 Hook 或破坏样式。
 
-## Scripts
+| 脚本 | 版本 | 协议 | 匹配站点 | 功能概述 | 安装 |
+|---|---|---|---|---|---|
+| [`X Enhancement Suite.user.js`](./X%20Enhancement%20Suite.user.js)<br>X (Twitter) 综合增强套件 | `1.0.6` | `MIT` | `x.com`, `twitter.com`, `pro.twitter.com` | 时间线加宽 / 靠左对齐、隐藏侧边栏 / 顶栏 / 悬浮抽屉、媒体过滤按钮样式优化、右侧悬停大图预览、推文卡片截图（无 iframe SVG 渲染、保留互动数据、多套背景预设、默认 JPG 90% 导出）、镜屿 Telegram Bot 发送按钮；全部功能可在 `⚙️ X 综合增强套件设置` 中独立开关。 | [安装](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/X%20Enhancement%20Suite.user.js) |
+| [`Twitter X Original Image Links.user.js`](./Twitter%20X%20Original%20Image%20Links.user.js)<br>Twitter/X - Clickable Original Images | `5.0.2` | `AGPL-3.0-or-later` | `x.com`, `twitter.com`, `pbs.twimg.com/media/*`（排除 `/settings*`） | 中键点击推文图片直达原图（`4096x4096` + `webp` 真实格式探测，避免 404 或缩水）并显示未裁剪缩略图，兼容新版 ScrollSnap 轮播布局。 | [安装](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/Twitter%20X%20Original%20Image%20Links.user.js) |
+| [`X Grok Visible Translator Patch.user.js`](./X%20Grok%20Visible%20Translator%20Patch.user.js)<br>X Grok 自动中文翻译（原生优先） | `1.1.0` | `MIT` | `x.com`, `twitter.com`, `grok.com` | 仅翻译视口内可见推文（优先使用 X 原生翻译控件），并统一改写 `/2/grok/translation.json` 请求的 `dst_lang` 目标语言（快捷键 `Alt+Shift+G` 打开设置）。 | [安装](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/X%20Grok%20Visible%20Translator%20Patch.user.js) |
+| [`X Image Waterfall.user.js`](./X%20Image%20Waterfall.user.js)<br>X 图片瀑布流画廊（稳定布局 + 自动加载） | `0.7.12` | `MIT` | `x.com`, `twitter.com` | 聚合当前 X 时间线图片为稳定瀑布流画廊，支持自动滚动加载与图片上限设置，通过 [`dist/x-like-adapter.js`](./dist/x-like-adapter.js) 提供按需 GraphQL Like 快捷按钮且不拦截 X 启动请求。 | [安装](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/X%20Image%20Waterfall.user.js) |
 
-| Script | Version | Sites | Description | Install |
+### 职责边界与防冲突说明
+
+- `X Grok Visible Translator Patch.user.js`：独占唯一的 `@run-at document-start` 网络 Hook（`/2/grok/translation.json`，`@grant none` 以保证 Firefox Xray 安全）。
+- `X Enhancement Suite.user.js`：独占统一共享样式表（`#x-suite-style`）与推文操作栏 `MutationObserver`。
+- `Twitter X Original Image Links.user.js`：独占 `pbs.twimg.com/media/` 原图 URL 解析（`data-x-orig-image-url`）与缩略图去裁剪。
+- `X Image Waterfall.user.js`：运行于 `document-idle`，提供独立瀑布流画廊与按需 GraphQL Like。
+
+## 其他实用脚本
+
+| 脚本 | 版本 | 匹配站点 | 功能概述 | 安装 |
 |---|---|---|---|---|
-| B站评论导出 Markdown（iOS Safari） | 1.0.0 | `https://www.bilibili.com/video/*, https://www.bilibili.com/list/*` | 导出当前 B 站视频全部评论及楼中楼为 Markdown；针对 iPhone/iPad Safari 优化，优先调出系统分享/存储。 | [Install](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/bilibili-comment-export-markdown-ios.user.js) |
-| FF14 Equipment Term Translator | 1.4 | `https://ff14-fc.com/*` | Translate FF14 equipment terms from Japanese to Chinese using localStorage and MutationObserver | [Install](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/FF14%20Equipment%20Term%20Translator.user.js) |
-| Google Sheets HTML View Class Remover | 1.0 | `https://docs.google.com/spreadsheets/d/*/htmlview*` | Removes specific classes from Google Sheets HTML view to enable selection | [Install](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/Google%20Sheets%20HTML%20View%20Class%20Remover.user.js) |
-| Replace na.finalfantasyxiv.com with jp.finalfantasyxiv.com | 1.0 | `https://ffxiv.eorzeacollection.com/*` | Replace na.finalfantasyxiv.com with jp.finalfantasyxiv.com on ffxiv.eorzeacollection.com | [Install](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/Replace%20na.finalfantasyxiv.com%20with%20jp.finalfantasyxiv.com.user.js) |
-| Twitter/X - Clickable Original Images | 5.0.2 | `https://twitter.com/*, https://x.com/*, https://pbs.twimg.com/media/*` | Middle-click post images to open the original file and show uncropped thumbnails, including the new ScrollSnap carousel layout. | [Install](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/Twitter%20X%20Original%20Image%20Links.user.js) |
-| X Enhancement Suite (X 综合增强套件) | 1.0.6 | `https://x.com/*, https://twitter.com/*, https://pro.twitter.com/*` | 整合版日常增强：时间线加宽/靠左/元素隐藏、媒体过滤按钮美化、右侧悬停大图预览、推文截图按钮、镜屿 TG Bot 发送按钮（支持独立开关）。 | [Install](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/X%20Enhancement%20Suite.user.js) |
-| X Grok Visible Translator (Native First) [patch] | 1.1.0 | `https://x.com/*, https://twitter.com/*, https://grok.com/*` | 可视推文自动翻译（原生优先）+ 统一 `dst_lang` 目标语言拦截设置（`Alt+Shift+G` 打开设置）。 | [Install](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/X%20Grok%20Visible%20Translator%20Patch.user.js) |
-| X 图片瀑布流画廊（Tampermonkey Advanced） | 0.7.11 | `https://x.com/*, https://twitter.com/*` | 汇总当前 X 时间线图片；稳定瀑布流、Like 快捷按钮，并可自动滚动加载。 | [Install](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/X%20Image%20Waterfall.user.js) |
+| [`bilibili-comment-export-markdown-ios.user.js`](./bilibili-comment-export-markdown-ios.user.js)<br>B站评论导出 Markdown（iOS Safari） | `1.0.0` | `bilibili.com/video/*`, `bilibili.com/list/*` | 导出当前 B 站视频全部评论及楼中楼为 Markdown；针对 iPhone / iPad Safari 优化，优先调出系统分享 / 存储。 | [安装](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/bilibili-comment-export-markdown-ios.user.js) |
+| [`FF14 Equipment Term Translator.user.js`](./FF14%20Equipment%20Term%20Translator.user.js)<br>FF14 Equipment Term Translator | `1.4` | `ff14-fc.com/*` | 基于 `localStorage` 与 `MutationObserver` 将 FF14 日文装备术语自动翻译为中文。 | [安装](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/FF14%20Equipment%20Term%20Translator.user.js) |
+| [`Replace na.finalfantasyxiv.com with jp.finalfantasyxiv.com.user.js`](./Replace%20na.finalfantasyxiv.com%20with%20jp.finalfantasyxiv.com.user.js)<br>Replace na.finalfantasyxiv.com with jp.finalfantasyxiv.com | `1.0` | `ffxiv.eorzeacollection.com/*` | 将 Eorzea Collection 页面中的 `na.finalfantasyxiv.com` 链接自动替换为 `jp.finalfantasyxiv.com`。 | [安装](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/Replace%20na.finalfantasyxiv.com%20with%20jp.finalfantasyxiv.com.user.js) |
+| [`Google Sheets HTML View Class Remover.user.js`](./Google%20Sheets%20HTML%20View%20Class%20Remover.user.js)<br>Google Sheets HTML View Class Remover | `1.0` | `docs.google.com/spreadsheets/d/*/htmlview*` | 移除 Google Sheets HTML 视图中禁止选中的特定 class，恢复文本选择与复制。 | [安装](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/Google%20Sheets%20HTML%20View%20Class%20Remover.user.js) |
 
-> Offline regression tests and their host-validation limits are documented in [tests/README.md](tests/README.md).
+## 合并子项目
 
-## File index
+以下两个独立仓库已保留完整 git 提交历史合并至本仓库子目录，详细说明与安装链接请查看各自 README：
 
-- [`bilibili-comment-export-markdown-ios.user.js`](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/bilibili-comment-export-markdown-ios.user.js) — B站评论导出 Markdown（iOS Safari） v1.0.0
-- [`FF14 Equipment Term Translator.user.js`](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/FF14%20Equipment%20Term%20Translator.user.js) — FF14 Equipment Term Translator v1.4
-- [`Google Sheets HTML View Class Remover.user.js`](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/Google%20Sheets%20HTML%20View%20Class%20Remover.user.js) — Google Sheets HTML View Class Remover v1.0
-- [`Replace na.finalfantasyxiv.com with jp.finalfantasyxiv.com.user.js`](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/Replace%20na.finalfantasyxiv.com%20with%20jp.finalfantasyxiv.com.user.js) — Replace na.finalfantasyxiv.com with jp.finalfantasyxiv.com v1.0
-- [`Twitter X Original Image Links.user.js`](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/Twitter%20X%20Original%20Image%20Links.user.js) — Twitter/X - Clickable Original Images v5.0.2
-- [`X Enhancement Suite.user.js`](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/X%20Enhancement%20Suite.user.js) — X Enhancement Suite (X 综合增强套件) v1.0.6
-- [`X Grok Visible Translator Patch.user.js`](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/X%20Grok%20Visible%20Translator%20Patch.user.js) — X Grok Visible Translator (Native First) [patch] v1.1.0
-- [`X Image Waterfall.user.js`](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/X%20Image%20Waterfall.user.js) — X 图片瀑布流画廊（Tampermonkey Advanced） v0.7.11
+- [`AI-Chat-Export/`](./AI-Chat-Export/README.md)：Gemini (`v3.1.0`) 与 Grok (`v1.1.0`) 对话一键导出脚本（`gemini-chat-copier.user.js`、`grok-chat-copier.user.js`），支持导出 Markdown / HTML / JSON / Text / PNG。
+- [`Open-In-Live-Container/`](./Open-In-Live-Container/README.md)：iOS Safari 自动跳转 Live Container（Twitter/X、Apollo/Reddit、YouTube、Instagram、Spotify）及 PixEz（Pixiv）的增强版脚本集合，已补齐 SPA 路由支持。
 
-## Archived / Superseded Scripts
+## 目录结构
 
-Old overlapping or frozen scripts have been moved to [`archive/`](./archive/) with full git history preserved:
+- 根目录 `*.user.js`：8 个主力单文件用户脚本（4 个 X 脚本 + 4 个其他常用脚本）。
+- [`dist/`](./dist/)：通过 `@require` 复用的共享辅助模块（如 [`dist/x-like-adapter.js`](./dist/x-like-adapter.js)）。
+- [`AI-Chat-Export/`](./AI-Chat-Export/README.md)：AI 对话导出子项目。
+- [`Open-In-Live-Container/`](./Open-In-Live-Container/README.md)：iOS Safari App 跳转子项目。
+- [`archive/`](./archive/)：已被整合或冻结的旧版脚本备份（保留 git 历史，本地开发服务器默认忽略此目录）。
+- [`scripts/dev-server.mjs`](./scripts/dev-server.mjs)：零依赖本地 HTTP 热重载开发服务器（Node.js 内置模块实现）。
+- [`tests/`](./tests/README.md)：离线 Node / jsdom 回归测试套件。
 
-| Archived script | Replaced by |
+## 已归档 / 替代脚本
+
+旧版功能重叠或已冻结的脚本已移至 [`archive/`](./archive/)（保留完整 git 历史）：
+
+| 归档脚本 | 替代脚本 |
 |---|---|
-| `archive/Twitter Advanced Element Remover.user.js` | [`X Enhancement Suite.user.js`](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/X%20Enhancement%20Suite.user.js) |
-| `archive/X Force Left.user.js` | [`X Enhancement Suite.user.js`](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/X%20Enhancement%20Suite.user.js) |
-| `archive/Twitter Media Filter Button Style Patch.user.js` | [`X Enhancement Suite.user.js`](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/X%20Enhancement%20Suite.user.js) |
-| `archive/X Preview.user.js` | [`X Enhancement Suite.user.js`](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/X%20Enhancement%20Suite.user.js) |
-| `archive/Twitter Screenshot Button.user.js` | [`X Enhancement Suite.user.js`](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/X%20Enhancement%20Suite.user.js) |
-| `archive/X Jingyu Telegram Bot.user.js` | [`X Enhancement Suite.user.js`](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/X%20Enhancement%20Suite.user.js) |
-| `archive/grok-auto-translate-lang.user.js` | [`X Grok Visible Translator Patch.user.js`](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/X%20Grok%20Visible%20Translator%20Patch.user.js) |
-| `archive/Change Image Quality to Orig.user.js` | [`Twitter X Original Image Links.user.js`](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/Twitter%20X%20Original%20Image%20Links.user.js) (`4096x4096` + webp probing) |
-| `archive/X Image Waterfall Classic.user.js` | [`X Image Waterfall.user.js`](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/X%20Image%20Waterfall.user.js) (frozen legacy build) |
+| `archive/Twitter Advanced Element Remover.user.js` | [`X Enhancement Suite.user.js`](./X%20Enhancement%20Suite.user.js) |
+| `archive/X Force Left.user.js` | [`X Enhancement Suite.user.js`](./X%20Enhancement%20Suite.user.js) |
+| `archive/Twitter Media Filter Button Style Patch.user.js` | [`X Enhancement Suite.user.js`](./X%20Enhancement%20Suite.user.js) |
+| `archive/X Preview.user.js` | [`X Enhancement Suite.user.js`](./X%20Enhancement%20Suite.user.js) |
+| `archive/Twitter Screenshot Button.user.js` | [`X Enhancement Suite.user.js`](./X%20Enhancement%20Suite.user.js) |
+| `archive/X Jingyu Telegram Bot.user.js` | [`X Enhancement Suite.user.js`](./X%20Enhancement%20Suite.user.js) |
+| `archive/grok-auto-translate-lang.user.js` | [`X Grok Visible Translator Patch.user.js`](./X%20Grok%20Visible%20Translator%20Patch.user.js) |
+| `archive/Change Image Quality to Orig.user.js` | [`Twitter X Original Image Links.user.js`](./Twitter%20X%20Original%20Image%20Links.user.js)（`4096x4096` + `webp` 探测） |
+| `archive/X Image Waterfall Classic.user.js` | [`X Image Waterfall.user.js`](./X%20Image%20Waterfall.user.js)（旧版已冻结） |
 
-## Merged subprojects
+## 本地调试与测试
 
-Both standalone repositories below were merged into subdirectories with full git commit history preserved:
+### Firefox + Tampermonkey 热重载调试
 
-- [`AI-Chat-Export/`](./AI-Chat-Export/README.md) — Gemini / Grok conversation exporters (`gemini-chat-copier.user.js`, `grok-chat-copier.user.js`)
-- [`Open-In-Live-Container/`](./Open-In-Live-Container/README.md) — iOS Safari Live Container / PixEz redirect scripts (`open-in-*-live-container.user.js`, `open-in-pixez.user.js`)
-
-## Local debugging (Firefox + Tampermonkey)
-
-Run the zero-dependency dev server from the repo root:
+在仓库根目录启动零依赖开发服务器（默认监听 `http://127.0.0.1:8787/`，可通过 `HOST` / `PORT` 环境变量覆盖）：
 
 ```sh
 node scripts/dev-server.mjs
 ```
 
-1. Open `http://127.0.0.1:8787/` in Firefox.
-2. In Tampermonkey **Settings** (Config mode: Advanced) → **Externals**, set **Update Interval** to **Always**.
-3. Click **Install [DEV]** on the script you want to debug (this installs an isolated `[DEV]` wrapper with `@require http://127.0.0.1:8787/raw/...` and `Cache-Control: no-store`).
-4. Disable the production copy of that script in Tampermonkey while debugging, then edit local files and refresh the target page to pick up changes immediately.
+1. 在 Firefox 中打开 `http://127.0.0.1:8787/`。
+2. 在 Tampermonkey **设置**（配置模式切换为「高级 / Advanced」）→ **外部（Externals）** 中，将 **更新间隔（Update Interval）** 设为 **总是（Always）**。
+3. 点击对应脚本的 **Install [DEV]**，安装带有 `@require http://127.0.0.1:8787/raw/...`（禁用缓存并自动重写 `dist/` 依赖）的隔离 `[DEV]` 包装脚本。
+4. 调试期间在 Tampermonkey 中停用该脚本的正式版以免重复执行；修改本地文件后直接刷新目标网页即可生效。
 
-## Notes on provenance
+### 语法检查与离线回归测试
 
-Scripts here are personal archives or patches without a clear public upstream.
-Scripts that already have GreasyFork / GitHub maintainers are intentionally **not** mirrored.
+修改任意脚本后，可先执行语法检查：
 
-`X Enhancement Suite.user.js` consolidates personal layout/action-bar utilities together with `X Preview` (originally by `@pueka_3`, MIT) and `X Jingyu Telegram Bot` (by `jingyu`).
+```sh
+node --check "<script>.user.js"
+```
 
-`Twitter X Original Image Links.user.js` is an AGPL-licensed compatibility update
-based on marp's [GreasyFork script 376120](https://greasyfork.org/scripts/376120),
-kept here because X's newer ScrollSnap image layout is not handled by version 4.3.
+离线回归测试基于 Node.js 22.13+ 与 jsdom（测试范围与宿主限制详见 [`tests/README.md`](./tests/README.md)）：
 
-`X Grok Visible Translator Patch.user.js` is maintained here as an active fork of
-[llpgf/x-grok-visible-translate](https://github.com/llpgf/x-grok-visible-translate),
-preserving the original author's credit and MIT license while continuing development in this repo.
+```sh
+cd tests
+npm install --ignore-scripts
+npm test
+```
 
-## License
+## 来源、致谢与协议
 
-MIT (see [LICENSE](LICENSE)). Individual scripts may carry their own `@license` header.
+- 本仓库默认不包含第三方已公开发布且有稳定上游维护者的镜像脚本，仅维护个人自用脚本、整合套件及特定兼容性 Fork。
+- `X Enhancement Suite.user.js`（MIT）：整合个人布局 / 操作栏增强工具，并包含 `@pueka_3` 的 `X Preview`（MIT）与 `jingyu` 的 `X Jingyu Telegram Bot`。
+- `Twitter X Original Image Links.user.js`（AGPL-3.0-or-later）：基于 `marp` 的 [GreasyFork 脚本 376120](https://greasyfork.org/scripts/376120) 制作的兼容性更新版，用于适配新版 X ScrollSnap 轮播布局。
+- `X Grok Visible Translator Patch.user.js`（MIT）：[`llpgf/x-grok-visible-translate`](https://github.com/llpgf/x-grok-visible-translate) 的活跃 Fork，保留原作者署名、上游仓库引用与 MIT 协议并继续维护兼容更新。
+- **License**：仓库整体采用 **MIT** 协议（见 [`LICENSE`](./LICENSE)），个别脚本的协议以其文件头部的 `@license` 声明为准。
