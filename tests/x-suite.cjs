@@ -122,3 +122,104 @@ test('X Enhancement Suite hover preview reuses data-x-orig-image-url and falls b
     dom.window.close();
   }
 });
+
+test('X Enhancement Suite falls back to iframe-free SVG foreignObject when html2canvas throws SecurityError', async () => {
+  const dom = new JSDOM(
+    `<!doctype html><html><head></head><body style="background-color: rgb(21, 32, 43)">
+      <article style="background-color: transparent">
+        <div data-testid="tweetText">Hello Firefox</div>
+        <img src="https://pbs.twimg.com/media/SAMPLE?format=jpg&name=small" />
+        <div role="group"></div>
+      </article>
+    </body></html>`,
+    { url: 'https://x.com/home', runScripts: 'outside-only' },
+  );
+  const w = dom.window;
+  let alerted = null;
+  let downloadedHref = null;
+  const fetchedUrls = [];
+
+  w.alert = (msg) => {
+    alerted = msg;
+  };
+  w.console.warn = () => {};
+  w.console.error = () => {};
+  w.GM_getValue = (_k, fallback) => fallback;
+  w.GM_setValue = () => {};
+  w.GM_registerMenuCommand = () => {};
+  w.GM_xmlhttpRequest = (opts) => {
+    fetchedUrls.push(opts.url);
+    opts.onload({ status: 200, response: new w.Blob(['PNGDATA'], { type: 'image/png' }) });
+  };
+  w.FileReader = class MockFileReader {
+    readAsDataURL() {
+      this.result = 'data:image/png;base64,UE5HREFUQQ==';
+      if (typeof this.onloadend === 'function') this.onloadend();
+    }
+  };
+  w.Image = class MockImage {
+    set src(value) {
+      this._src = value;
+      if (typeof this.onload === 'function') this.onload();
+    }
+    get src() {
+      return this._src;
+    }
+  };
+  w.URL.createObjectURL = () => 'blob:mock-screenshot';
+  w.URL.revokeObjectURL = () => {};
+  w.HTMLCanvasElement.prototype.getContext = () => ({
+    scale() {},
+    fillRect() {},
+    drawImage(img) {
+      downloadedHref = img.src;
+    },
+    fillStyle: '',
+  });
+  w.HTMLCanvasElement.prototype.toBlob = (cb) => cb(new w.Blob(['ok'], { type: 'image/png' }));
+  w.HTMLAnchorElement.prototype.click = () => {};
+  Object.defineProperty(w.HTMLImageElement.prototype, 'complete', { value: true });
+  w.html2canvas = async () => {
+    throw new w.DOMException('The operation is insecure.', 'SecurityError');
+  };
+
+  try {
+    w.eval(suiteSource);
+    w.document.querySelector('.tm-screenshot-btn').click();
+    await new Promise((resolve) => setTimeout(resolve, 40));
+
+    assert.equal(alerted, null);
+    assert.deepEqual(fetchedUrls, ['https://pbs.twimg.com/media/SAMPLE?format=jpg&name=small']);
+    assert.ok(downloadedHref && downloadedHref.startsWith('data:image/svg+xml;charset=utf-8,'));
+    const decodedSvg = decodeURIComponent(downloadedHref.split(',')[1]);
+    assert.match(decodedSvg, /<foreignObject/);
+    assert.match(decodedSvg, /data:image\/png;base64,UE5HREFUQQ==/);
+    assert.doesNotMatch(decodedSvg, /role="group"/);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('X Enhancement Suite hides bottom-right floating drawer buttons by default and respects toggle', () => {
+  const defaultBoot = bootSuite('<div id="layers"><div data-testid="GrokDrawer"></div><div data-testid="chat-drawer-root"></div><div data-testid="BottomBar"></div></div>');
+  try {
+    const css = defaultBoot.w.document.querySelector('#x-suite-style').textContent;
+    assert.match(
+      css,
+      /\[data-testid="GrokDrawer"\],\s*\[data-testid="chat-drawer-root"\],\s*\[data-testid="DMDrawer"\]\s*\{\s*display:\s*none !important;\s*\}/,
+    );
+    assert.doesNotMatch(css, /#layers\b/);
+    assert.doesNotMatch(css, /BottomBar/);
+  } finally {
+    defaultBoot.dom.window.close();
+  }
+
+  const disabledBoot = bootSuite('<main></main>', { hideFloatingDrawers: false });
+  try {
+    const css = disabledBoot.w.document.querySelector('#x-suite-style').textContent;
+    assert.doesNotMatch(css, /GrokDrawer/);
+    assert.doesNotMatch(css, /chat-drawer-root/);
+  } finally {
+    disabledBoot.dom.window.close();
+  }
+});

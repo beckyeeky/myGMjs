@@ -2,7 +2,7 @@
 // @name         X Enhancement Suite
 // @name:zh-CN   X (Twitter) 综合增强套件
 // @namespace    https://github.com/beckyeeky/myGMjs
-// @version      1.0.0
+// @version      1.0.2
 // @description  Unified, conflict-free X/Twitter enhancements: layout controls, media filter patch, right-side hover preview, tweet screenshot button, and Jingyu Telegram Bot button (individually toggleable).
 // @author       beckyeeky (incorporating X Preview by @pueka_3 and Telegram Bot button by jingyu)
 // @license      MIT
@@ -40,6 +40,7 @@
     hideSidebar: false,
     hideBanner: false,
     hideTweetText: false,
+    hideFloatingDrawers: true,
     mediaFilterButtonStyle: true,
     hoverPreview: false,
     screenshotButton: true,
@@ -98,6 +99,11 @@
     }
     if (cfg.hideTweetText) {
       rules.push('[data-testid="tweetText"] { display: none !important; }');
+    }
+    if (cfg.hideFloatingDrawers) {
+      rules.push(
+        '[data-testid="GrokDrawer"], [data-testid="chat-drawer-root"], [data-testid="DMDrawer"] { display: none !important; }',
+      );
     }
     if (cfg.widenTimeline) {
       rules.push(`[data-testid="primaryColumn"] { max-width: ${primaryMax} !important; }`);
@@ -419,28 +425,172 @@
     return null;
   }
 
-  async function captureTweet(button, buttonGroup) {
-    const tweetContainer = buttonGroup.closest('article');
-    if (!tweetContainer) return;
+  const dataUrlCache = new Map();
 
-    const renderer = resolveHtml2Canvas();
-    if (!renderer) {
-      window.alert('截图库 html2canvas 尚未加载完成，请稍后重试');
-      return;
+  function fetchAsDataUrl(url) {
+    if (!url || url.startsWith('data:') || url.startsWith('blob:')) return Promise.resolve(url);
+    if (dataUrlCache.has(url)) return dataUrlCache.get(url);
+    if (typeof GM_xmlhttpRequest !== 'function') return Promise.resolve(null);
+
+    const promise = new Promise((resolve) => {
+      GM_xmlhttpRequest({
+        method: 'GET',
+        url,
+        responseType: 'blob',
+        timeout: 10000,
+        onload(res) {
+          if (res.status < 200 || res.status >= 300 || !res.response) {
+            resolve(null);
+            return;
+          }
+          const reader = new FileReader();
+          reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+          reader.onerror = () => resolve(null);
+          reader.readAsDataURL(res.response);
+        },
+        onerror: () => resolve(null),
+        ontimeout: () => resolve(null),
+      });
+    });
+
+    dataUrlCache.set(url, promise);
+    return promise;
+  }
+
+  const COMPUTED_STYLE_PROPS = [
+    'display', 'position', 'top', 'right', 'bottom', 'left', 'z-index', 'box-sizing',
+    'width', 'min-width', 'max-width', 'height', 'min-height', 'max-height',
+    'flex', 'flex-direction', 'flex-wrap', 'flex-grow', 'flex-shrink', 'flex-basis',
+    'align-items', 'align-self', 'justify-content', 'gap', 'row-gap', 'column-gap',
+    'grid-template-columns', 'grid-template-rows',
+    'margin', 'padding', 'border', 'border-radius',
+    'background-color', 'background-image', 'background-position', 'background-size', 'background-repeat',
+    'color', 'opacity', 'overflow', 'overflow-x', 'overflow-y',
+    'font-family', 'font-size', 'font-weight', 'font-style', 'line-height', 'letter-spacing',
+    'text-align', 'text-decoration', 'white-space', 'word-break', 'overflow-wrap', 'vertical-align',
+    'object-fit', 'object-position', 'transform', 'box-shadow',
+    'fill', 'stroke', 'stroke-width', 'visibility',
+  ];
+
+  function inlineComputedStyles(sourceEl, clonedEl) {
+    if (!(sourceEl instanceof Element) || !(clonedEl instanceof Element)) return;
+    const cs = getComputedStyle(sourceEl);
+    for (const prop of COMPUTED_STYLE_PROPS) {
+      const val = cs.getPropertyValue(prop);
+      if (val) clonedEl.style.setProperty(prop, val);
+    }
+    const len = Math.min(sourceEl.children.length, clonedEl.children.length);
+    for (let i = 0; i < len; i += 1) {
+      inlineComputedStyles(sourceEl.children[i], clonedEl.children[i]);
+    }
+  }
+
+  async function inlineExternalAssets(root) {
+    const tasks = [];
+
+    for (const img of root.querySelectorAll('img')) {
+      img.removeAttribute('srcset');
+      const rawSrc = img.getAttribute('src') || img.src || '';
+      if (!/^https?:\/\//i.test(rawSrc)) continue;
+      tasks.push(
+        fetchAsDataUrl(rawSrc).then((dataUrl) => {
+          if (dataUrl) img.setAttribute('src', dataUrl);
+          else img.removeAttribute('src');
+        }),
+      );
     }
 
-    let backgroundColor = '#ffffff';
-    for (let node = tweetContainer; node; node = node.parentElement) {
-      const color = getComputedStyle(node).backgroundColor;
-      if (color && color !== 'transparent' && color !== 'rgba(0, 0, 0, 0)') {
-        backgroundColor = color;
-        break;
-      }
+    for (const el of root.querySelectorAll('*')) {
+      const bg = el.style?.backgroundImage;
+      if (!bg || !bg.includes('http')) continue;
+      const matches = [...bg.matchAll(/url\((['"]?)(https?:\/\/[^)'"]+)\1\)/gi)];
+      if (!matches.length) continue;
+      tasks.push(
+        Promise.all(matches.map((m) => fetchAsDataUrl(m[2]))).then((urls) => {
+          let nextBg = bg;
+          matches.forEach((m, idx) => {
+            nextBg = nextBg.replace(m[0], urls[idx] ? `url("${urls[idx]}")` : 'none');
+          });
+          el.style.backgroundImage = nextBg;
+        }),
+      );
     }
 
+    await Promise.all(tasks);
+  }
+
+  async function renderTweetViaForeignObject(tweetContainer, backgroundColor) {
+    const padding = 20;
+    const rect = tweetContainer.getBoundingClientRect();
+    const articleWidth = Math.max(1, Math.round(rect.width || tweetContainer.offsetWidth || 600));
+    const actionGroup = findPrimaryActionGroup(tweetContainer);
+    const groupHeight = actionGroup ? Math.round(actionGroup.getBoundingClientRect().height || 0) : 0;
+    const rawHeight = Math.round(rect.height || tweetContainer.offsetHeight || 400);
+    const articleHeight = Math.max(80, rawHeight - groupHeight);
+
+    const clone = tweetContainer.cloneNode(true);
+    inlineComputedStyles(tweetContainer, clone);
+
+    clone
+      .querySelectorAll(`[role="group"], .${SCREENSHOT_BTN_CLASS}, .${TG_WRAP_CLASS}, [data-screenshot-ignore="1"]`)
+      .forEach((el) => el.remove());
+
+    clone.style.margin = '0';
+    clone.style.position = 'static';
+    clone.style.transform = 'none';
+    clone.style.width = `${articleWidth}px`;
+    clone.style.height = 'auto';
+    clone.style.backgroundColor = backgroundColor;
+
+    await inlineExternalAssets(clone);
+
+    const totalW = articleWidth + padding * 2;
+    const totalH = articleHeight + padding * 2;
+
+    const wrapper = document.createElementNS('http://www.w3.org/1999/xhtml', 'div');
+    wrapper.setAttribute('xmlns', 'http://www.w3.org/1999/xhtml');
+    wrapper.style.cssText = `
+      box-sizing: border-box;
+      width: ${totalW}px;
+      min-height: ${totalH}px;
+      padding: ${padding}px;
+      margin: 0;
+      background: ${backgroundColor};
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      text-rendering: optimizeLegibility;
+    `;
+    wrapper.appendChild(clone);
+
+    const serialized = new XMLSerializer().serializeToString(wrapper);
+    const svgXml =
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${totalW}" height="${totalH}">` +
+      `<foreignObject x="0" y="0" width="100%" height="100%">${serialized}</foreignObject>` +
+      `</svg>`;
+    const svgDataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgXml)}`;
+
+    const svgImage = await new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error('SVG foreignObject rasterization failed'));
+      img.src = svgDataUrl;
+    });
+
+    const scale = Math.min(window.devicePixelRatio || 2, 3);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(totalW * scale);
+    canvas.height = Math.round(totalH * scale);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Canvas 2D context unavailable');
+    ctx.scale(scale, scale);
+    ctx.fillStyle = backgroundColor;
+    ctx.fillRect(0, 0, totalW, totalH);
+    ctx.drawImage(svgImage, 0, 0, totalW, totalH);
+    return canvas;
+  }
+
+  async function renderTweetViaHtml2Canvas(renderer, tweetContainer, backgroundColor) {
     let captureContainer = null;
-    button.dataset.busy = '1';
-
     try {
       captureContainer = document.createElement('div');
       captureContainer.className = 'tm-screenshot-capture';
@@ -465,7 +615,7 @@
 
       await waitForImages(clone);
 
-      const canvas = await renderer(clone, {
+      return await renderer(clone, {
         backgroundColor,
         scale: Math.min(window.devicePixelRatio || 2, 3),
         logging: false,
@@ -486,6 +636,51 @@
           }
         },
       });
+    } finally {
+      captureContainer?.parentNode?.removeChild(captureContainer);
+      document.querySelectorAll('.html2canvas-container').forEach((el) => el.remove());
+    }
+  }
+
+  async function captureTweet(button, buttonGroup) {
+    const tweetContainer = buttonGroup.closest('article');
+    if (!tweetContainer) return;
+
+    const renderer = resolveHtml2Canvas();
+    const preferForeignObject =
+      /Firefox\//i.test(navigator.userAgent || '') && typeof GM_xmlhttpRequest === 'function';
+
+    if (!preferForeignObject && !renderer && typeof GM_xmlhttpRequest !== 'function') {
+      window.alert('截图库 html2canvas 尚未加载完成，请稍后重试');
+      return;
+    }
+
+    let backgroundColor = '#ffffff';
+    for (let node = tweetContainer; node; node = node.parentElement) {
+      const color = getComputedStyle(node).backgroundColor;
+      if (color && color !== 'transparent' && color !== 'rgba(0, 0, 0, 0)') {
+        backgroundColor = color;
+        break;
+      }
+    }
+
+    button.dataset.busy = '1';
+
+    try {
+      let canvas;
+      if (preferForeignObject) {
+        canvas = await renderTweetViaForeignObject(tweetContainer, backgroundColor);
+      } else if (renderer) {
+        try {
+          canvas = await renderTweetViaHtml2Canvas(renderer, tweetContainer, backgroundColor);
+        } catch (err) {
+          if (typeof GM_xmlhttpRequest !== 'function') throw err;
+          console.warn('[X Enhancement Suite] html2canvas blocked, falling back to SVG foreignObject:', err);
+          canvas = await renderTweetViaForeignObject(tweetContainer, backgroundColor);
+        }
+      } else {
+        canvas = await renderTweetViaForeignObject(tweetContainer, backgroundColor);
+      }
 
       const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png', 1.0));
       downloadBlob(blob);
@@ -493,7 +688,6 @@
       console.error('[X Enhancement Suite] Screenshot failed:', error);
       window.alert('截图失败，请刷新页面后重试');
     } finally {
-      captureContainer?.parentNode?.removeChild(captureContainer);
       delete button.dataset.busy;
     }
   }
@@ -1037,6 +1231,10 @@
         <label class="x-suite-row">
           <span>隐藏推文正文 (tweetText)</span>
           <input type="checkbox" data-key="hideTweetText">
+        </label>
+        <label class="x-suite-row">
+          <span>隐藏右下角浮窗按钮 (Grok / 聊天)</span>
+          <input type="checkbox" data-key="hideFloatingDrawers">
         </label>
         <label class="x-suite-row">
           <span>美化第三方媒体过滤按钮</span>
