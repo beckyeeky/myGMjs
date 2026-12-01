@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Twitter/X - Clickable Original Images
 // @namespace    https://github.com/beckyeeky/myGMjs
-// @version      5.0.1
+// @version      5.0.2
 // @license      AGPL-3.0-or-later
 // @description  Middle-click post images to open the original file and show uncropped thumbnails, including the new ScrollSnap carousel layout.
 // @author       marp; beckyeeky compatibility update
@@ -26,20 +26,87 @@
   const PROCESSED_ATTRIBUTE = "data-x-orig-image";
   const TARGET_ATTRIBUTE = "data-x-orig-image-url";
 
-  function originalImageUrl(value) {
-    try {
-      const url = new URL(value, location.href);
-      if (url.hostname !== MEDIA_HOST || !url.pathname.startsWith(MEDIA_PATH)) {
-        return null;
-      }
+  // name=orig only resolves for the media's native container type:
+  //   native jpg  -> format=jpg&name=orig   200
+  //   native png  -> format=png&name=orig   200
+  //   any other   -> format=<x>&name=orig   404
+  // name=4096x4096 returns the identical bytes to orig for jpg and png and
+  // never 404s, so it is the safe default. Only webp elements (X transcodes
+  // for browsers it detects as webp-capable) need their real type probed,
+  // because webp&4096x4096 yields a downscaled 51KB transcode, not the file.
+  const ORIGINAL_NAME = "4096x4096";
+  const NATIVE_FORMATS = new Set(["jpg", "jpeg", "png"]);
+  const PROBE_ORDER = ["jpg", "png"];
 
-      // Current X media URLs use ?format=...&name=... . Keeping the format
-      // supplied by the image element avoids guessing the file type.
-      url.searchParams.set("name", "orig");
-      return url.href;
+  // id -> resolved format, so a media id is probed at most once per page.
+  const resolved = new Map();
+
+  function mediaId(url) {
+    const id = url.pathname.slice(MEDIA_PATH.length).split(".")[0];
+    return id || null;
+  }
+
+  function buildUrl(url, format) {
+    const next = new URL(url.href);
+    next.searchParams.set("format", format);
+    next.searchParams.set("name", ORIGINAL_NAME);
+    return next.href;
+  }
+
+  function parseMediaUrl(value) {
+    let url;
+    try {
+      url = new URL(value, location.href);
     } catch (_error) {
       return null;
     }
+    if (url.hostname !== MEDIA_HOST || !url.pathname.startsWith(MEDIA_PATH)) return null;
+    return url;
+  }
+
+  function probeFormat(id) {
+    if (!resolved.has(id)) {
+      const attempts = PROBE_ORDER.map((format) => {
+        const probe = new URL(`https://${MEDIA_HOST}${MEDIA_PATH}${id}`);
+        probe.searchParams.set("format", format);
+        probe.searchParams.set("name", ORIGINAL_NAME);
+        return fetch(probe.href, { method: "HEAD", mode: "cors", credentials: "omit" })
+          .then((response) => (response.ok ? format : null))
+          .catch(() => null);
+      });
+      resolved.set(
+        id,
+        Promise.all(attempts).then((results) => results.find(Boolean) || null),
+      );
+    }
+    return resolved.get(id);
+  }
+
+  function originalImageUrl(value) {
+    const url = parseMediaUrl(value);
+    if (!url) return null;
+    const id = mediaId(url);
+    if (!id) return null;
+
+    const declared = (url.searchParams.get("format") || "").toLowerCase();
+    if (NATIVE_FORMATS.has(declared)) {
+      return buildUrl(url, declared === "jpeg" ? "jpg" : declared);
+    }
+    // webp (or no format): the element's type is a transcode, not the source.
+    const known = resolved.get(id);
+    if (typeof known === "string") return buildUrl(url, known);
+    return buildUrl(url, "jpg");
+  }
+
+  // Upgrade a link to the exact file once the real container type is known.
+  function resolveAsync(link, url, id) {
+    probeFormat(id).then((format) => {
+      if (!format) return;
+      const target = buildUrl(url, format);
+      if (link.getAttribute(TARGET_ATTRIBUTE) !== target) {
+        link.setAttribute(TARGET_ATTRIBUTE, target);
+      }
+    });
   }
 
   function uncropImage(image) {
@@ -61,8 +128,8 @@
     if (!(image instanceof HTMLImageElement)) return;
 
     const source = image.currentSrc || image.src;
-    const target = originalImageUrl(source);
-    if (!target) return;
+    const url = parseMediaUrl(source);
+    if (!url) return;
 
     // Restrict changes to actual post media. This excludes avatars and most
     // quoted-card artwork even if their implementation changes later.
@@ -77,8 +144,22 @@
 
     uncropImage(image);
     link.setAttribute(PROCESSED_ATTRIBUTE, "");
+    const target = originalImageUrl(source);
+    if (!target) return;
     link.setAttribute(TARGET_ATTRIBUTE, target);
     link.title = "Middle-click to open original image";
+
+    const id = mediaId(url);
+    const declared = (url.searchParams.get("format") || "").toLowerCase();
+    if (id && !NATIVE_FORMATS.has(declared)) {
+      resolveAsync(link, url, id);
+      // Warm the probe as soon as the pointer touches the media, so a middle
+      // click normally opens the exact file without waiting.
+      if (!link.dataset.xOrigWarm) {
+        link.dataset.xOrigWarm = "1";
+        link.addEventListener("pointerenter", () => probeFormat(id), { once: true });
+      }
+    }
   }
 
   function processTree(root) {
@@ -163,8 +244,21 @@
   }
 
   function runOnDirectImage() {
-    const target = originalImageUrl(location.href);
-    if (target && target !== location.href) location.replace(target);
+    const url = parseMediaUrl(location.href);
+    if (!url) return;
+    const id = mediaId(url);
+    if (!id) return;
+    const declared = (url.searchParams.get("format") || "").toLowerCase();
+    if (NATIVE_FORMATS.has(declared)) {
+      const target = buildUrl(url, declared === "jpeg" ? "jpg" : declared);
+      if (target !== location.href) location.replace(target);
+      return;
+    }
+    probeFormat(id).then((format) => {
+      if (!format) return;
+      const target = buildUrl(url, format);
+      if (target !== location.href) location.replace(target);
+    });
   }
 
   if (location.hostname === MEDIA_HOST && location.pathname.startsWith(MEDIA_PATH)) {
