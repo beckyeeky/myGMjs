@@ -1,0 +1,260 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { JSDOM } = require('jsdom');
+
+const root = path.resolve(__dirname, '..');
+const scriptSrc = fs.readFileSync(path.join(root, 'bilibili-comment-export-markdown-ios.user.js'), 'utf8');
+
+const tick = (ms = 30) => new Promise(resolve => setTimeout(resolve, ms));
+
+async function waitFor(predicate, timeoutMs = 1500) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    const val = predicate();
+    if (val) return val;
+    await tick(15);
+  }
+  return predicate();
+}
+
+function buildToolbarHtml({ withRight = true } = {}) {
+  return `
+    <div id="app">
+      <h1>测试视频标题_哔哩哔哩_bilibili</h1>
+      <div id="arc_toolbar_report" class="video-toolbar-container">
+        <div class="video-toolbar-left">
+          <div class="video-toolbar-left-main">
+            <div class="toolbar-left-item-wrap">
+              <div class="video-like video-toolbar-left-item">点赞</div>
+            </div>
+            <div class="toolbar-left-item-wrap">
+              <div class="video-coin video-toolbar-left-item">投币</div>
+            </div>
+          </div>
+        </div>
+        ${withRight ? `
+        <div class="video-toolbar-right">
+          <div class="video-complaint video-toolbar-right-item toolbar-right-complaint">稿件举报</div>
+          <div class="video-note video-toolbar-right-item toolbar-right-note">记笔记</div>
+          <div class="video-tool-more video-toolbar-right-item">更多</div>
+        </div>` : ''}
+      </div>
+    </div>
+  `;
+}
+
+function createFixture({ html, url = 'https://www.bilibili.com/video/BV1xx411c7mD/', fetchImpl, initialState } = {}) {
+  const dom = new JSDOM(`<!DOCTYPE html><html><head></head><body>${html || ''}</body></html>`, {
+    url,
+    runScripts: 'outside-only',
+  });
+  const w = dom.window;
+
+  // Keep timers fast in jsdom while preserving debounce/fallback ordering.
+  const nativeSetTimeout = w.setTimeout.bind(w);
+  w.setTimeout = (fn, ms, ...args) => nativeSetTimeout(fn, Math.min(Number(ms) || 0, 25), ...args);
+
+  if (initialState) {
+    w.__INITIAL_STATE__ = initialState;
+  }
+
+  const createdFiles = [];
+  const clickedDownloads = [];
+
+  if (!w.File) {
+    w.File = class File {
+      constructor(parts, name, opts = {}) {
+        this.parts = parts;
+        this.name = name;
+        this.type = opts.type || '';
+      }
+    };
+  }
+  w.URL.createObjectURL = (file) => {
+    createdFiles.push(file);
+    return `blob:mock/${createdFiles.length}`;
+  };
+  w.URL.revokeObjectURL = () => {};
+  w.HTMLAnchorElement.prototype.click = function () {
+    clickedDownloads.push({ href: this.href, download: this.download });
+  };
+
+  if (fetchImpl) {
+    w.fetch = fetchImpl;
+  }
+
+  w.eval(scriptSrc);
+
+  return {
+    dom,
+    w,
+    doc: w.document,
+    createdFiles,
+    clickedDownloads,
+  };
+}
+
+test('embeds natively in #arc_toolbar_report .video-toolbar-right before .video-tool-more', async () => {
+  const f = createFixture({ html: buildToolbarHtml({ withRight: true }) });
+  try {
+    const doc = f.doc;
+    assert.equal(doc.querySelectorAll('#bce-style').length, 1);
+
+    const btn = doc.querySelector('#bce-button');
+    assert.ok(btn, 'expected #bce-button to mount');
+
+    const right = doc.querySelector('.video-toolbar-right');
+    const more = doc.querySelector('.video-tool-more');
+    assert.equal(btn.parentElement, right);
+    assert.equal(btn.nextElementSibling, more);
+    assert.ok(btn.classList.contains('video-toolbar-right-item'));
+    assert.ok(btn.classList.contains('bce-inline'));
+    assert.equal(btn.dataset.bceMode, 'toolbar-right');
+
+    const icon = btn.querySelector('svg.video-toolbar-item-icon.bce-icon');
+    assert.ok(icon, 'expected SVG icon inside #bce-button');
+    assert.equal(icon.querySelectorAll('path').length, 3);
+
+    const label = btn.querySelector('span.video-toolbar-item-text.bce-label');
+    assert.ok(label, 'expected .bce-label span inside #bce-button');
+    assert.equal(label.textContent, '导出评论');
+  } finally {
+    f.dom.window.close();
+  }
+});
+
+test('preserves SVG icon during and after export', async () => {
+  let resolveReply;
+  const replyPromise = new Promise(resolve => { resolveReply = resolve; });
+
+  const f = createFixture({
+    html: buildToolbarHtml({ withRight: true }),
+    initialState: { aid: 123456, bvid: 'BV1xx411c7mD' },
+    fetchImpl: async (url) => {
+      const u = String(url);
+      if (u.includes('/x/v2/reply?')) {
+        await replyPromise;
+        return {
+          ok: true,
+          json: async () => ({
+            code: 0,
+            data: {
+              replies: [
+                {
+                  rpid: 101,
+                  ctime: 1700000000,
+                  like: 5,
+                  rcount: 0,
+                  member: { uname: '测试用户' },
+                  content: { message: '第一条评论' },
+                  replies: [],
+                },
+              ],
+            },
+          }),
+        };
+      }
+      throw new Error(`Unexpected fetch: ${u}`);
+    },
+  });
+
+  try {
+    const btn = f.doc.querySelector('#bce-button');
+    btn.click();
+
+    await waitFor(() => btn.disabled === true);
+    assert.equal(btn.disabled, true);
+    assert.equal(btn.querySelector('.bce-label').textContent, '导出中…');
+    assert.ok(btn.querySelector('svg.bce-icon'), 'SVG icon must stay intact while exporting');
+
+    resolveReply();
+    await waitFor(() => btn.disabled === false);
+
+    assert.equal(btn.disabled, false);
+    assert.equal(btn.querySelector('.bce-label').textContent, '导出评论');
+    assert.ok(btn.querySelector('svg.bce-icon'), 'SVG icon must stay intact after export');
+    assert.equal(f.clickedDownloads.length, 1);
+    assert.match(f.clickedDownloads[0].download, /^测试视频标题_评论_.*\.md$/);
+    assert.equal(f.createdFiles.length, 1);
+  } finally {
+    f.dom.window.close();
+  }
+});
+
+test('re-mounts cleanly after Vue replaces #arc_toolbar_report', async () => {
+  const f = createFixture({ html: buildToolbarHtml({ withRight: true }) });
+  try {
+    const doc = f.doc;
+    const oldToolbar = doc.querySelector('#arc_toolbar_report');
+    oldToolbar.remove();
+
+    const wrapper = doc.createElement('div');
+    wrapper.innerHTML = buildToolbarHtml({ withRight: true });
+    const newToolbar = wrapper.querySelector('#arc_toolbar_report');
+    doc.querySelector('#app').appendChild(newToolbar);
+
+    const remounted = await waitFor(() => {
+      const b = doc.querySelector('#bce-button');
+      return b && newToolbar.contains(b) ? b : null;
+    });
+
+    assert.ok(remounted, 'expected #bce-button to re-mount into new toolbar');
+    assert.equal(doc.querySelectorAll('#bce-button').length, 1);
+    assert.equal(remounted.parentElement, newToolbar.querySelector('.video-toolbar-right'));
+    assert.equal(remounted.nextElementSibling, newToolbar.querySelector('.video-tool-more'));
+  } finally {
+    f.dom.window.close();
+  }
+});
+
+test('falls back to .video-toolbar-left-main when .video-toolbar-right is absent', async () => {
+  const f = createFixture({ html: buildToolbarHtml({ withRight: false }) });
+  try {
+    const btn = f.doc.querySelector('#bce-button');
+    const leftMain = f.doc.querySelector('.video-toolbar-left-main');
+    assert.ok(btn);
+    assert.equal(btn.parentElement, leftMain);
+    assert.equal(btn.dataset.bceMode, 'toolbar-left');
+    assert.ok(btn.classList.contains('video-toolbar-left-item'));
+    assert.ok(btn.classList.contains('bce-inline'));
+    assert.ok(btn.classList.contains('bce-in-left'));
+    assert.equal(btn.querySelector('.bce-label').textContent, '导出评论');
+  } finally {
+    f.dom.window.close();
+  }
+});
+
+test('falls back to floating button when toolbar is missing, then upgrades to inline when toolbar arrives', async () => {
+  const f = createFixture({ html: '<div id="app"></div>' });
+  try {
+    const doc = f.doc;
+    const floatingBtn = await waitFor(() => {
+      const b = doc.querySelector('#bce-button');
+      return b && b.classList.contains('bce-floating') ? b : null;
+    });
+
+    assert.ok(floatingBtn, 'expected floating fallback button when toolbar is missing');
+    assert.equal(floatingBtn.parentElement, doc.body);
+    assert.equal(floatingBtn.dataset.bceMode, 'floating');
+    assert.equal(floatingBtn.querySelector('.bce-label').textContent, '导出 Markdown');
+
+    const holder = doc.createElement('div');
+    holder.innerHTML = buildToolbarHtml({ withRight: true });
+    doc.querySelector('#app').appendChild(holder.querySelector('#arc_toolbar_report'));
+
+    const inlineBtn = await waitFor(() => {
+      const b = doc.querySelector('#bce-button');
+      return b && b.classList.contains('bce-inline') ? b : null;
+    });
+
+    assert.ok(inlineBtn, 'expected floating button to upgrade to inline once toolbar arrives');
+    assert.equal(doc.querySelectorAll('#bce-button').length, 1);
+    assert.equal(inlineBtn.parentElement, doc.querySelector('.video-toolbar-right'));
+    assert.equal(inlineBtn.nextElementSibling, doc.querySelector('.video-tool-more'));
+    assert.equal(inlineBtn.querySelector('.bce-label').textContent, '导出评论');
+  } finally {
+    f.dom.window.close();
+  }
+});

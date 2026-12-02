@@ -280,7 +280,7 @@ test('X Enhancement Suite falls back to iframe-free SVG foreignObject when html2
     await new Promise((resolve) => setTimeout(resolve, 40));
 
     assert.equal(alerted, null);
-    assert.deepEqual(fetchedUrls, ['https://pbs.twimg.com/media/SAMPLE?format=jpg&name=small']);
+    assert.deepEqual(fetchedUrls, ['https://pbs.twimg.com/media/SAMPLE?format=jpg&name=4096x4096']);
     assert.equal(blobMime, 'image/jpeg');
     assert.equal(blobQuality, 0.9);
     assert.match(downloadedName || '', /^tweet-\d+\.jpg$/);
@@ -295,6 +295,7 @@ test('X Enhancement Suite falls back to iframe-free SVG foreignObject when html2
     assert.ok(tracker.texts.some((t) => /^\d{4}\.\d{2}\.\d{2}$/.test(t.text)));
     assert.ok(tracker.svgDataUrl && tracker.svgDataUrl.startsWith('data:image/svg+xml;charset=utf-8,'));
     const decodedSvg = decodeURIComponent(tracker.svgDataUrl.split(',')[1]);
+    assert.match(decodedSvg, /<svg[^>]+width="1200"[^>]+height="800"[^>]+viewBox="0 0 600 400"/);
     assert.match(decodedSvg, /<foreignObject/);
     assert.match(decodedSvg, /background:\s*rgb\(21,\s*32,\s*43\)/);
     assert.match(decodedSvg, /data:image\/png;base64,UE5HREFUQQ==/);
@@ -350,6 +351,7 @@ async function runHoverTintScreenshotCase(bodyBg, articleHoverBg, expectedCardBg
   w.HTMLCanvasElement.prototype.getContext = () => createMockCanvasContext(tracker);
   w.HTMLCanvasElement.prototype.toBlob = (cb, mime) => cb(new w.Blob(['ok'], { type: mime }));
   w.HTMLAnchorElement.prototype.click = () => {};
+  Object.defineProperty(w.HTMLImageElement.prototype, 'complete', { value: true, configurable: true });
   w.html2canvas = async () => {
     throw new w.DOMException('The operation is insecure.', 'SecurityError');
   };
@@ -432,6 +434,7 @@ async function runPresetRenderCase(configOverride, getImageDataOverride = null) 
   w.HTMLCanvasElement.prototype.getContext = () => createMockCanvasContext(tracker);
   w.HTMLCanvasElement.prototype.toBlob = (cb, mime) => cb(new w.Blob(['ok'], { type: mime }));
   w.HTMLAnchorElement.prototype.click = () => {};
+  Object.defineProperty(w.HTMLImageElement.prototype, 'complete', { value: true, configurable: true });
   w.html2canvas = async () => {
     throw new w.DOMException('The operation is insecure.', 'SecurityError');
   };
@@ -502,10 +505,89 @@ test('X Enhancement Suite adaptive preset extracts vibrant hues and falls back o
   assert.equal(errorTracker.gradStops[0]?.[0]?.[1], '#090e1d');
 });
 
-test('X Enhancement Suite settings modal renders 8 theme swatches and persists screenshotBackground + screenshotFooter', () => {
+test('X Enhancement Suite upgrades screenshot media/avatar URLs with 404 fallback and renders high-DPI SVG at DPR=1', async () => {
+  const dom = new JSDOM(
+    `<!doctype html><html><head></head><body style="background-color: rgb(0, 0, 0)">
+      <article style="background-color: transparent">
+        <img id="avatar" src="https://pbs.twimg.com/profile_images/12345/avatar_normal.jpg" />
+        <a href="/alice/status/1/photo/1" data-x-orig-image-url="https://pbs.twimg.com/media/LINKED?format=png&name=4096x4096">
+          <img id="linked-media" src="https://pbs.twimg.com/media/LINKED?format=webp&name=small" />
+        </a>
+        <img id="fallback-media" src="https://pbs.twimg.com/media/FALLBACK?format=jpg&name=small" />
+        <div role="group"></div>
+      </article>
+    </body></html>`,
+    { url: 'https://x.com/home', runScripts: 'outside-only' },
+  );
+  const w = dom.window;
+  Object.defineProperty(w, 'devicePixelRatio', { value: 1, configurable: true });
+  const requestedUrls = [];
+  const tracker = { gradStops: [], radialGrads: [], texts: [], stats: { patterns: 0, arcs: 0, strokeRects: 0 }, svgDataUrl: null };
+
+  w.alert = (msg) => {
+    throw new Error(`Unexpected alert: ${msg}`);
+  };
+  w.console.warn = () => {};
+  w.console.error = () => {};
+  w.GM_getValue = (_k, fallback) => ({ ...fallback, screenshotScale: 3 });
+  w.GM_setValue = () => {};
+  w.GM_registerMenuCommand = () => {};
+  w.GM_xmlhttpRequest = (opts) => {
+    requestedUrls.push(opts.url);
+    if (opts.url.includes('FALLBACK') && opts.url.includes('4096x4096')) {
+      opts.onload({ status: 404, response: null });
+      return;
+    }
+    opts.onload({ status: 200, response: new w.Blob(['IMG'], { type: 'image/png' }) });
+  };
+  w.FileReader = class MockFileReader {
+    readAsDataURL() {
+      this.result = 'data:image/png;base64,SU1H';
+      if (typeof this.onloadend === 'function') this.onloadend();
+    }
+  };
+  w.Image = class MockImage {
+    set src(value) {
+      this._src = value;
+      if (typeof this.onload === 'function') this.onload();
+    }
+    get src() {
+      return this._src;
+    }
+  };
+  w.URL.createObjectURL = () => 'blob:mock';
+  w.URL.revokeObjectURL = () => {};
+  w.HTMLCanvasElement.prototype.getContext = () => createMockCanvasContext(tracker);
+  w.HTMLCanvasElement.prototype.toBlob = (cb, mime) => cb(new w.Blob(['ok'], { type: mime }));
+  w.HTMLAnchorElement.prototype.click = () => {};
+  Object.defineProperty(w.HTMLImageElement.prototype, 'complete', { value: true });
+  w.html2canvas = async () => {
+    throw new w.DOMException('The operation is insecure.', 'SecurityError');
+  };
+
+  try {
+    w.eval(suiteSource);
+    w.document.querySelector('.tm-screenshot-btn').click();
+    await new Promise((resolve) => setTimeout(resolve, 40));
+
+    assert.ok(requestedUrls.includes('https://pbs.twimg.com/profile_images/12345/avatar_400x400.jpg'));
+    assert.ok(requestedUrls.includes('https://pbs.twimg.com/media/LINKED?format=png&name=4096x4096'));
+    assert.ok(requestedUrls.includes('https://pbs.twimg.com/media/FALLBACK?format=jpg&name=4096x4096'));
+    assert.ok(requestedUrls.includes('https://pbs.twimg.com/media/FALLBACK?format=jpg&name=small'));
+
+    assert.ok(tracker.svgDataUrl);
+    const decodedSvg = decodeURIComponent(tracker.svgDataUrl.split(',')[1]);
+    assert.match(decodedSvg, /<svg[^>]+width="1800"[^>]+height="1200"[^>]+viewBox="0 0 600 400"/);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('X Enhancement Suite settings modal renders 8 theme swatches and persists screenshotBackground + screenshotFooter + screenshotScale', () => {
   const boot = bootSuite('<main></main>', {
     screenshotBackground: 'emerald',
     screenshotFooter: false,
+    screenshotScale: 2,
   });
   try {
     const openSettings = boot.menus.get('⚙️ X 综合增强套件设置');
@@ -521,16 +603,186 @@ test('X Enhancement Suite settings modal renders 8 theme swatches and persists s
     assert.ok(footerCb);
     assert.equal(footerCb.checked, false);
 
+    const scaleSelect = boot.w.document.querySelector('#x-suite-settings-dialog select[data-key="screenshotScale"]');
+    assert.ok(scaleSelect);
+    assert.equal(scaleSelect.value, '2');
+
     const obsidianRadio = radios.find((r) => r.value === 'obsidian');
     assert.ok(obsidianRadio);
     obsidianRadio.checked = true;
     footerCb.checked = true;
+    scaleSelect.value = '3';
 
     boot.w.document.querySelector('#x-suite-settings-dialog button[data-action="save"]').click();
     assert.equal(boot.store.get('x_suite_config_v1').screenshotBackground, 'obsidian');
     assert.equal(boot.store.get('x_suite_config_v1').screenshotFooter, true);
+    assert.equal(boot.store.get('x_suite_config_v1').screenshotScale, 3);
   } finally {
     boot.dom.window.close();
+  }
+});
+
+async function runBalancedLayoutCase({
+  liveWidth = 760,
+  liveHeight = 680,
+  mediaRect = null,
+  naturalWidth = 0,
+  naturalHeight = 0,
+  hasPhoto = true,
+  tweetText = 'ffxiv cm~',
+}) {
+  const mediaMarkup = hasPhoto
+    ? `<div id="media-outer">
+         <div id="media-inner">
+           <div style="padding-bottom: 133%"></div>
+           <div data-testid="tweetPhoto">
+             <img src="data:image/png;base64,SU1H" />
+           </div>
+         </div>
+       </div>`
+    : '';
+  const dom = new JSDOM(
+    `<!doctype html><html><head></head><body style="background-color: rgb(255, 255, 255)">
+      <article style="background-color: transparent">
+        <div data-testid="User-Name"><span>TK</span><span>@tksnim_art</span></div>
+        <div data-testid="tweetText">${tweetText}</div>
+        ${mediaMarkup}
+        <div role="group"></div>
+      </article>
+    </body></html>`,
+    { url: 'https://x.com/home', runScripts: 'outside-only' },
+  );
+  const w = dom.window;
+  Object.defineProperty(w, 'devicePixelRatio', { value: 2, configurable: true });
+  const tracker = { gradStops: [], radialGrads: [], texts: [], stats: { patterns: 0, arcs: 0, strokeRects: 0 }, svgDataUrl: null };
+
+  w.alert = (msg) => {
+    throw new Error(`Unexpected alert: ${msg}`);
+  };
+  w.console.warn = () => {};
+  w.console.error = () => {};
+  w.GM_getValue = (_k, fallback) => fallback;
+  w.GM_setValue = () => {};
+  w.GM_registerMenuCommand = () => {};
+  w.GM_xmlhttpRequest = () => {};
+  w.Image = class MockImage {
+    set src(value) {
+      this._src = value;
+      if (typeof this.onload === 'function') this.onload();
+    }
+    get src() {
+      return this._src;
+    }
+  };
+  w.URL.createObjectURL = () => 'blob:mock';
+  w.URL.revokeObjectURL = () => {};
+  w.HTMLCanvasElement.prototype.getContext = () => createMockCanvasContext(tracker);
+  w.HTMLCanvasElement.prototype.toBlob = (cb, mime) => cb(new w.Blob(['ok'], { type: mime }));
+  w.HTMLAnchorElement.prototype.click = () => {};
+  Object.defineProperty(w.HTMLImageElement.prototype, 'complete', { value: true, configurable: true });
+  w.html2canvas = async () => {
+    throw new w.DOMException('The operation is insecure.', 'SecurityError');
+  };
+
+  const origGetRect = w.HTMLElement.prototype.getBoundingClientRect;
+  w.HTMLElement.prototype.getBoundingClientRect = function () {
+    if (this.tagName === 'ARTICLE') {
+      const explicitW = Number.parseInt(this.style.width || '', 10);
+      if (explicitW > 0) {
+        return { left: 0, top: 0, width: explicitW, height: 760, right: explicitW, bottom: 760 };
+      }
+      return { left: 0, top: 0, width: liveWidth, height: liveHeight, right: liveWidth, bottom: liveHeight };
+    }
+    if (this.getAttribute('data-testid') === 'tweetPhoto' && mediaRect) {
+      return {
+        left: mediaRect.left,
+        top: 80,
+        width: mediaRect.width,
+        height: mediaRect.height,
+        right: mediaRect.left + mediaRect.width,
+        bottom: 80 + mediaRect.height,
+      };
+    }
+    return origGetRect.call(this);
+  };
+
+  if (hasPhoto && naturalWidth > 0 && naturalHeight > 0) {
+    const imgEl = w.document.querySelector('[data-testid="tweetPhoto"] img');
+    Object.defineProperty(w.HTMLImageElement.prototype, 'naturalWidth', { value: naturalWidth, configurable: true });
+    Object.defineProperty(w.HTMLImageElement.prototype, 'naturalHeight', { value: naturalHeight, configurable: true });
+    assert.equal(imgEl.naturalWidth, naturalWidth);
+  }
+
+  try {
+    w.eval(suiteSource);
+    w.document.querySelector('.tm-screenshot-btn').click();
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    assert.ok(tracker.svgDataUrl);
+    return decodeURIComponent(tracker.svgDataUrl.split(',')[1]);
+  } finally {
+    dom.window.close();
+  }
+}
+
+test('X Enhancement Suite compacts wide card and expands narrow portrait single photo proportionally', async () => {
+  const decodedSvg = await runBalancedLayoutCase({
+    liveWidth: 760,
+    liveHeight: 680,
+    mediaRect: { left: 16, width: 330, height: 510 },
+    naturalWidth: 1200,
+    naturalHeight: 1850,
+  });
+  assert.match(decodedSvg, /<svg[^>]+width="880"[^>]+height="1520"[^>]+viewBox="0 0 440 760"/);
+  assert.match(decodedSvg, /data-testid="tweetPhoto"[^>]*style="[^"]*width:\s*408px/);
+  assert.match(decodedSvg, /data-testid="tweetPhoto"[^>]*style="[^"]*height:\s*629px/);
+});
+
+test('X Enhancement Suite caps ultra-tall 9:20 portrait height and centers horizontally', async () => {
+  const decodedSvg = await runBalancedLayoutCase({
+    liveWidth: 760,
+    liveHeight: 680,
+    mediaRect: { left: 16, width: 230, height: 510 },
+    naturalWidth: 900,
+    naturalHeight: 2000,
+  });
+  assert.match(decodedSvg, /<svg[^>]+viewBox="0 0 440 760"/);
+  assert.match(decodedSvg, /id="media-outer"[^>]*style="[^"]*justify-content:\s*center/);
+  assert.match(decodedSvg, /data-testid="tweetPhoto"[^>]*style="[^"]*width:\s*303px/);
+  assert.match(decodedSvg, /data-testid="tweetPhoto"[^>]*style="[^"]*height:\s*673px/);
+});
+
+test('X Enhancement Suite keeps full width for wide 16:9 landscape photo and compacts wide text-only tweet', async () => {
+  const landscapeSvg = await runBalancedLayoutCase({
+    liveWidth: 760,
+    liveHeight: 560,
+    mediaRect: { left: 16, width: 728, height: 410 },
+    naturalWidth: 1920,
+    naturalHeight: 1080,
+  });
+  assert.match(landscapeSvg, /<svg[^>]+viewBox="0 0 760 560"/);
+
+  const textOnlySvg = await runBalancedLayoutCase({
+    liveWidth: 760,
+    liveHeight: 260,
+    hasPhoto: false,
+    tweetText: 'A text-only post in a widened 760px timeline column.',
+  });
+  assert.match(textOnlySvg, /<svg[^>]+viewBox="0 0 600 760"/);
+});
+
+test('X Enhancement Suite never injects action-bar buttons inside offscreen screenshot sandboxes', async () => {
+  const { dom, w } = bootSuite('<main></main>', { screenshotButton: true, telegramBotButton: true });
+  try {
+    const sandbox = w.document.createElement('div');
+    sandbox.className = 'tm-screenshot-capture';
+    sandbox.innerHTML = '<article><div role="group"></div></article>';
+    w.document.body.appendChild(sandbox);
+    await tick();
+
+    assert.equal(sandbox.querySelectorAll('.tm-screenshot-btn').length, 0);
+    assert.equal(sandbox.querySelectorAll('.jy-tg-btn').length, 0);
+  } finally {
+    dom.window.close();
   }
 });
 
@@ -573,5 +825,48 @@ test('X Enhancement Suite hides bottom-right floating drawer buttons by default 
     assert.doesNotMatch(css, /chat-drawer-root/);
   } finally {
     disabledBoot.dom.window.close();
+  }
+});
+
+test('X Enhancement Suite bridges x-suite:tg-push CustomEvent to Jingyu Bot and rejects non-X URLs', async () => {
+  const { dom, w, store } = bootSuite('<main></main>', { telegramBotButton: true });
+  store.set('botBaseUrl', 'https://bot.example/');
+  store.set('botToken', 'suite-tok');
+  const xhrCalls = [];
+  const ackIds = [];
+  const results = [];
+  w.GM_xmlhttpRequest = (opts) => {
+    xhrCalls.push(opts);
+    opts.onload({ status: 200, responseText: 'ok' });
+  };
+  w.document.addEventListener('x-suite:tg-push-ack', (e) => ackIds.push(e.detail));
+  w.document.addEventListener('x-suite:tg-push-result', (e) => results.push(JSON.parse(e.detail)));
+
+  try {
+    w.document.dispatchEvent(
+      new w.CustomEvent('x-suite:tg-push', {
+        detail: JSON.stringify({ requestId: 'req-1', url: 'https://twitter.com/bob/status/22222/photo/1' }),
+      }),
+    );
+    assert.deepEqual(ackIds, ['req-1']);
+    await tick();
+
+    assert.equal(xhrCalls.length, 1);
+    assert.equal(xhrCalls[0].method, 'POST');
+    assert.equal(xhrCalls[0].url, 'https://bot.example/v1/x-push');
+    assert.equal(xhrCalls[0].headers.Authorization, 'Bearer suite-tok');
+    assert.equal(JSON.parse(xhrCalls[0].data).url, 'https://x.com/bob/status/22222');
+    assert.deepEqual(results, [{ requestId: 'req-1', ok: true }]);
+
+    w.document.dispatchEvent(
+      new w.CustomEvent('x-suite:tg-push', {
+        detail: JSON.stringify({ requestId: 'req-2', url: 'https://evil.example/bob/status/22222' }),
+      }),
+    );
+    assert.deepEqual(ackIds, ['req-1', 'req-2']);
+    assert.equal(xhrCalls.length, 1);
+    assert.deepEqual(results[1], { requestId: 'req-2', ok: false, error: '无效的推文链接' });
+  } finally {
+    dom.window.close();
   }
 });

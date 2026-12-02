@@ -2,7 +2,7 @@
   "name": "mygmjs-regression-tests",
   "private": true,
   "scripts": {
-    "test": "node ff14-grok.cjs && node waterfall.cjs && node screenshot.cjs && node x-suite.cjs && node ai-chat-export.cjs"
+    "test": "node ff14-grok.cjs && node waterfall.cjs && node screenshot.cjs && node x-suite.cjs && node ai-chat-export.cjs && node dev-server.cjs && node bilibili-comment-export.cjs"
   },
   "devDependencies": {
     "jsdom": "26.1.0"

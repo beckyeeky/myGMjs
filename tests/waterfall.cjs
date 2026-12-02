@@ -196,6 +196,120 @@ const adapterTests = [
   }
 ];
 
+async function setupWaterfallTg(html, {gmStore = {}, xhrHandler = null} = {}) {
+  const dom = new JSDOM(`<!doctype html><html><head></head><body>${html}</body></html>`, {
+    url: 'https://x.com/home', runScripts: 'outside-only', pretendToBeVisual: true
+  });
+  const w = dom.window;
+  const store = new Map(Object.entries(gmStore));
+  const xhrCalls = [];
+  w.GM_getValue = (key, fallback) => (store.has(key) ? store.get(key) : fallback);
+  w.GM_setValue = (key, value) => store.set(key, value);
+  w.GM_registerMenuCommand = () => {};
+  w.GM_openInTab = () => {};
+  w.GM_xmlhttpRequest = opts => {
+    xhrCalls.push(opts);
+    if (xhrHandler) xhrHandler(opts);
+  };
+  const source = fs.readFileSync(path.join(root, 'X Image Waterfall.user.js'), 'utf8');
+  w.eval(source);
+  await tick();
+  w.document.querySelector('#minis-x-waterfall-button').click();
+  return {w, store, xhrCalls, close: () => w.close()};
+}
+
+const tgTests = [
+  {
+    name: 'card renders .minis-x-waterfall-tg with svg icon alongside .minis-x-waterfall-tag',
+    html: article('bob', '22222', photo('bob', '22222')),
+    async check(e) {
+      const actions = card(e).querySelector('.minis-x-waterfall-actions');
+      assert.ok(actions);
+      const tgBtn = actions.querySelector('.minis-x-waterfall-tg');
+      assert.ok(tgBtn);
+      assert.ok(tgBtn.querySelector('svg'));
+      assert.ok(actions.querySelector('.minis-x-waterfall-tag'));
+    }
+  },
+  {
+    name: 'bridge path dispatches canonical tweet url, syncs multi-photo cards, and persists done state across reopen',
+    html: article('bob', '22222', photo('bob', '22222', 'IMG1') + `<a href="/bob/status/22222/photo/2"><div data-testid="tweetPhoto">${media('IMG2')}</div></a>`),
+    async check(e) {
+      const pushedUrls = [];
+      e.w.document.addEventListener('x-suite:tg-push', ev => {
+        const payload = JSON.parse(ev.detail);
+        pushedUrls.push(payload.url);
+        e.w.document.dispatchEvent(new e.w.CustomEvent('x-suite:tg-push-ack', {detail: payload.requestId}));
+        setTimeout(() => {
+          e.w.document.dispatchEvent(new e.w.CustomEvent('x-suite:tg-push-result', {
+            detail: JSON.stringify({requestId: payload.requestId, ok: true})
+          }));
+        }, 5);
+      });
+      const tgBtns = [...e.w.document.querySelectorAll('.minis-x-waterfall-tg')];
+      assert.equal(tgBtns.length, 2);
+      tgBtns[0].click();
+      await new Promise(resolve => setTimeout(resolve, 25));
+      assert.deepEqual(pushedUrls, ['https://x.com/bob/status/22222']);
+      assert.equal(tgBtns[0].classList.contains('done'), true);
+      assert.equal(tgBtns[1].classList.contains('done'), true);
+      assert.equal(e.xhrCalls.length, 0);
+
+      e.w.document.querySelector('#minis-x-waterfall-bar .close').click();
+      e.w.document.querySelector('#minis-x-waterfall-button').click();
+      const reopenedBtns = [...e.w.document.querySelectorAll('.minis-x-waterfall-tg')];
+      assert.equal(reopenedBtns.length, 2);
+      assert.equal(reopenedBtns[0].classList.contains('done'), true);
+      assert.equal(reopenedBtns[1].classList.contains('done'), true);
+    }
+  },
+  {
+    name: 'standalone fallback sends POST to Jingyu bot via GM_xmlhttpRequest when bridge is absent',
+    html: article('bob', '22222', photo('bob', '22222')),
+    opts: {
+      gmStore: {botBaseUrl: 'https://bot.example/', botToken: 'secret-tok'},
+      xhrHandler: req => req.onload({status: 200, responseText: 'ok'})
+    },
+    async check(e) {
+      const tgBtn = card(e).querySelector('.minis-x-waterfall-tg');
+      tgBtn.click();
+      await new Promise(resolve => setTimeout(resolve, 20));
+      assert.equal(e.xhrCalls.length, 1);
+      assert.equal(e.xhrCalls[0].method, 'POST');
+      assert.equal(e.xhrCalls[0].url, 'https://bot.example/v1/x-push');
+      assert.equal(e.xhrCalls[0].headers.Authorization, 'Bearer secret-tok');
+      assert.equal(JSON.parse(e.xhrCalls[0].data).url, 'https://x.com/bob/status/22222');
+      assert.equal(tgBtn.classList.contains('done'), true);
+      const toast = e.w.document.querySelector('#minis-x-waterfall-toast');
+      assert.equal(toast.classList.contains('show'), true);
+      assert.equal(toast.classList.contains('ok'), true);
+    }
+  },
+  {
+    name: 'error path sets error class and shows toast message when push fails',
+    html: article('bob', '22222', photo('bob', '22222')),
+    async check(e) {
+      e.w.document.addEventListener('x-suite:tg-push', ev => {
+        const payload = JSON.parse(ev.detail);
+        e.w.document.dispatchEvent(new e.w.CustomEvent('x-suite:tg-push-ack', {detail: payload.requestId}));
+        setTimeout(() => {
+          e.w.document.dispatchEvent(new e.w.CustomEvent('x-suite:tg-push-result', {
+            detail: JSON.stringify({requestId: payload.requestId, ok: false, error: '凭据无效'})
+          }));
+        }, 5);
+      });
+      const tgBtn = card(e).querySelector('.minis-x-waterfall-tg');
+      tgBtn.click();
+      await new Promise(resolve => setTimeout(resolve, 20));
+      assert.equal(tgBtn.classList.contains('error'), true);
+      assert.equal(tgBtn.classList.contains('done'), false);
+      const toast = e.w.document.querySelector('#minis-x-waterfall-toast');
+      assert.equal(toast.classList.contains('err'), true);
+      assert.match(toast.textContent, /凭据无效/);
+    }
+  }
+];
+
 (async () => {
   let passed = 0, failed = 0;
   for (const file of files) for (const t of tests) {
@@ -205,6 +319,12 @@ const adapterTests = [
     finally { e?.close(); }
   }
   if (!baseline) {
+    for (const t of tgTests) {
+      let e;
+      try { e = await setupWaterfallTg(t.html, t.opts); await t.check(e); passed++; console.log(`PASS X Image Waterfall.user.js: ${t.name}`); }
+      catch (error) { failed++; console.log(`FAIL X Image Waterfall.user.js: ${t.name}\n${error.stack}`); }
+      finally { e?.close(); }
+    }
     for (const t of adapterTests) {
       let ctx;
       try { ctx = await setupCrossCompartmentAdapter(t); await t.check(ctx); passed++; console.log(`PASS dist/x-like-adapter.js: ${t.name}`); }

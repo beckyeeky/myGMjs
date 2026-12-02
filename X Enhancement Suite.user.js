@@ -2,7 +2,7 @@
 // @name         X Enhancement Suite
 // @name:zh-CN   X (Twitter) 综合增强套件
 // @namespace    https://github.com/beckyeeky/myGMjs
-// @version      1.1.0
+// @version      1.1.2
 // @description  Unified, conflict-free X/Twitter enhancements: layout controls, media filter patch, right-side hover preview, tweet screenshot button, and Jingyu Telegram Bot button (individually toggleable).
 // @author       beckyeeky (incorporating X Preview by @pueka_3 and Telegram Bot button by jingyu)
 // @license      MIT
@@ -46,6 +46,7 @@
     screenshotButton: true,
     screenshotBackground: 'x-gradient',
     screenshotFooter: true,
+    screenshotScale: 2,
     screenshotFormat: 'jpeg',
     screenshotQuality: 90,
     telegramBotButton: true,
@@ -1338,6 +1339,49 @@
     }
   }
 
+  function resolveScreenshotScale() {
+    const preferred = Number(config.screenshotScale) === 3 ? 3 : 2;
+    return Math.min(3, Math.max(preferred, window.devicePixelRatio || 2));
+  }
+
+  function upgradeScreenshotAssetUrl(rawUrl, imgEl = null) {
+    const linked = imgEl?.closest?.('a[data-x-orig-image-url]')?.getAttribute('data-x-orig-image-url');
+    if (linked) return linked;
+    if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) return rawUrl;
+
+    try {
+      const u = new URL(rawUrl, location.href);
+      if (u.hostname === 'pbs.twimg.com') {
+        if (u.pathname.startsWith('/media/')) {
+          if (u.searchParams.has('name') || u.searchParams.has('format')) {
+            u.searchParams.set('name', '4096x4096');
+            return u.href;
+          }
+          return u.href.replace(/:(?:small|medium|large|orig)$/i, ':orig');
+        }
+        if (u.pathname.startsWith('/profile_images/')) {
+          const nextPath = u.pathname.replace(/_(?:normal|mini|bigger|200x200)(\.[a-z0-9]+)$/i, '_400x400$1');
+          if (nextPath !== u.pathname) {
+            u.pathname = nextPath;
+            return u.href;
+          }
+        }
+      }
+      return u.href;
+    } catch (_) {
+      return rawUrl;
+    }
+  }
+
+  async function fetchBestDataUrl(rawUrl, imgEl = null) {
+    const upgraded = upgradeScreenshotAssetUrl(rawUrl, imgEl);
+    if (upgraded && upgraded !== rawUrl) {
+      const upgradedData = await fetchAsDataUrl(upgraded);
+      if (upgradedData) return upgradedData;
+    }
+    return fetchAsDataUrl(rawUrl);
+  }
+
   async function inlineExternalAssets(root) {
     const tasks = [];
 
@@ -1346,7 +1390,7 @@
       const rawSrc = img.getAttribute('src') || img.src || '';
       if (!/^https?:\/\//i.test(rawSrc)) continue;
       tasks.push(
-        fetchAsDataUrl(rawSrc).then((dataUrl) => {
+        fetchBestDataUrl(rawSrc, img).then((dataUrl) => {
           if (dataUrl) img.setAttribute('src', dataUrl);
           else img.removeAttribute('src');
         }),
@@ -1359,7 +1403,7 @@
       const matches = [...bg.matchAll(/url\((['"]?)(https?:\/\/[^)'"]+)\1\)/gi)];
       if (!matches.length) continue;
       tasks.push(
-        Promise.all(matches.map((m) => fetchAsDataUrl(m[2]))).then((urls) => {
+        Promise.all(matches.map((m) => fetchBestDataUrl(m[2]))).then((urls) => {
           let nextBg = bg;
           matches.forEach((m, idx) => {
             nextBg = nextBg.replace(m[0], urls[idx] ? `url("${urls[idx]}")` : 'none');
@@ -1372,14 +1416,185 @@
     await Promise.all(tasks);
   }
 
-  async function renderTweetViaForeignObject(tweetContainer, backgroundColor) {
-    const rect = tweetContainer.getBoundingClientRect();
-    const articleWidth = Math.max(1, Math.round(rect.width || tweetContainer.offsetWidth || 600));
-    const articleHeight = Math.max(80, Math.round(rect.height || tweetContainer.offsetHeight || 400));
+  function computeScreenshotLayoutPlan(tweetContainer) {
+    const liveRect = tweetContainer.getBoundingClientRect();
+    const liveW = Math.max(1, Math.round(liveRect.width || tweetContainer.offsetWidth || 600));
+    const liveH = Math.max(80, Math.round(liveRect.height || tweetContainer.offsetHeight || 400));
 
-    const clone = tweetContainer.cloneNode(true);
-    inlineComputedStyles(tweetContainer, clone);
+    const isOuterMedia = (el) => {
+      const quoteCard = el.closest('div[role="link"]');
+      return !quoteCard || !tweetContainer.contains(quoteCard);
+    };
 
+    const photos = Array.from(tweetContainer.querySelectorAll('[data-testid="tweetPhoto"]')).filter(isOuterMedia);
+    const videos = Array.from(tweetContainer.querySelectorAll('[data-testid="videoPlayer"]')).filter(isOuterMedia);
+    const cards = Array.from(tweetContainer.querySelectorAll('[data-testid="card.wrapper"]')).filter(isOuterMedia);
+
+    // Case 1: Single narrow/portrait photo leaving blank space on the right
+    if (photos.length === 1 && videos.length === 0 && cards.length === 0) {
+      const photo = photos[0];
+      const mediaRect = photo.getBoundingClientRect();
+      const mediaW = Math.round(mediaRect.width || photo.offsetWidth || 0);
+      const mediaH = Math.round(mediaRect.height || photo.offsetHeight || 0);
+      const mediaLeftOffset = mediaRect.width > 0 ? Math.max(12, Math.round(mediaRect.left - liveRect.left)) : 16;
+      const availableContentW = Math.max(1, liveW - mediaLeftOffset - 16);
+
+      if (mediaW > 40 && mediaW < availableContentW * 0.88) {
+        const isTimeline = mediaLeftOffset >= 48;
+        const tweetTextLen = (tweetContainer.querySelector('[data-testid="tweetText"]')?.textContent || '').trim().length;
+        let minCardW = isTimeline ? 480 : 440;
+        if (tweetTextLen > 140) minCardW = Math.min(liveW, 540);
+
+        const targetWidth = Math.min(
+          liveW,
+          Math.max(minCardW, Math.min(mediaW + mediaLeftOffset + 16, 580)),
+        );
+        const innerAvailableW = Math.max(240, targetWidth - mediaLeftOffset - 16);
+
+        const img = photo.querySelector('img');
+        const natW = img?.naturalWidth || 0;
+        const natH = img?.naturalHeight || 0;
+        const aspect = natW > 0 && natH > 0 ? natW / natH : mediaW / Math.max(1, mediaH);
+
+        const maxExpandedH = Math.min(720, Math.round(innerAvailableW * 1.65));
+        let desiredW = innerAvailableW;
+        let desiredH = Math.round(desiredW / Math.max(0.1, aspect));
+        if (desiredH > maxExpandedH) {
+          desiredH = maxExpandedH;
+          desiredW = Math.max(160, Math.round(desiredH * aspect));
+        }
+
+        return {
+          liveW,
+          liveH,
+          targetWidth,
+          reflowNeeded: true,
+          singlePhotoPlan: {
+            desiredW,
+            desiredH,
+            center: desiredW < innerAvailableW - 4,
+          },
+        };
+      }
+    }
+
+    // Case 2: Single narrow portrait video leaving blank space on the right
+    if (videos.length === 1 && photos.length === 0 && cards.length === 0) {
+      const video = videos[0];
+      const mediaRect = video.getBoundingClientRect();
+      const mediaW = Math.round(mediaRect.width || video.offsetWidth || 0);
+      const mediaLeftOffset = mediaRect.width > 0 ? Math.max(12, Math.round(mediaRect.left - liveRect.left)) : 16;
+      const availableContentW = Math.max(1, liveW - mediaLeftOffset - 16);
+
+      if (mediaW > 40 && mediaW < availableContentW * 0.85) {
+        const isTimeline = mediaLeftOffset >= 48;
+        const minCardW = isTimeline ? 480 : 440;
+        const targetWidth = Math.min(
+          liveW,
+          Math.max(minCardW, Math.min(mediaW + mediaLeftOffset + 16, 580)),
+        );
+        return {
+          liveW,
+          liveH,
+          targetWidth,
+          reflowNeeded: targetWidth < liveW,
+          singlePhotoPlan: null,
+        };
+      }
+    }
+
+    // Case 3: Text-only tweet in widened primary column
+    if (photos.length === 0 && videos.length === 0 && cards.length === 0 && liveW > 620) {
+      return {
+        liveW,
+        liveH,
+        targetWidth: 600,
+        reflowNeeded: true,
+        singlePhotoPlan: null,
+      };
+    }
+
+    return {
+      liveW,
+      liveH,
+      targetWidth: liveW,
+      reflowNeeded: false,
+      singlePhotoPlan: null,
+    };
+  }
+
+  function applyBalancedMediaLayout(cloneRoot, singlePhotoPlan) {
+    if (!singlePhotoPlan) return;
+    const photoEl = Array.from(cloneRoot.querySelectorAll('[data-testid="tweetPhoto"]')).find((el) => {
+      const quoteCard = el.closest('div[role="link"]');
+      return !quoteCard || !cloneRoot.contains(quoteCard);
+    });
+    if (!photoEl) return;
+
+    const chain = [photoEl];
+    let cur = photoEl.parentElement;
+    while (cur && cur !== cloneRoot) {
+      if (cur.querySelector('[data-testid="tweetText"], [data-testid="User-Name"], [role="group"], time')) {
+        break;
+      }
+      chain.push(cur);
+      cur = cur.parentElement;
+    }
+
+    if (chain.length >= 2) {
+      const outer = chain[chain.length - 1];
+      outer.style.setProperty('width', '100%', 'important');
+      outer.style.setProperty('max-width', '100%', 'important');
+      outer.style.setProperty('max-height', 'none', 'important');
+      outer.style.setProperty('display', 'flex', 'important');
+      outer.style.setProperty('justify-content', 'center', 'important');
+    }
+
+    for (let i = 1; i < chain.length - 1; i += 1) {
+      const node = chain[i];
+      node.style.setProperty('width', `${singlePhotoPlan.desiredW}px`, 'important');
+      node.style.setProperty('max-width', `${singlePhotoPlan.desiredW}px`, 'important');
+      node.style.setProperty('height', `${singlePhotoPlan.desiredH}px`, 'important');
+      node.style.setProperty('min-height', `${singlePhotoPlan.desiredH}px`, 'important');
+      node.style.setProperty('max-height', `${singlePhotoPlan.desiredH}px`, 'important');
+      node.style.setProperty('margin-left', 'auto', 'important');
+      node.style.setProperty('margin-right', 'auto', 'important');
+    }
+
+    for (let i = 1; i < chain.length; i += 1) {
+      const node = chain[i];
+      for (const child of node.children) {
+        if (child === chain[i - 1]) continue;
+        if (!child.textContent?.trim() && !child.querySelector('img, svg, video')) {
+          child.style.setProperty('padding-bottom', '0', 'important');
+          child.style.setProperty('height', '0', 'important');
+        }
+      }
+    }
+
+    photoEl.style.setProperty('width', `${singlePhotoPlan.desiredW}px`, 'important');
+    photoEl.style.setProperty('max-width', `${singlePhotoPlan.desiredW}px`, 'important');
+    photoEl.style.setProperty('height', `${singlePhotoPlan.desiredH}px`, 'important');
+    photoEl.style.setProperty('min-height', `${singlePhotoPlan.desiredH}px`, 'important');
+    photoEl.style.setProperty('max-height', `${singlePhotoPlan.desiredH}px`, 'important');
+    photoEl.style.setProperty('margin-left', 'auto', 'important');
+    photoEl.style.setProperty('margin-right', 'auto', 'important');
+
+    const img = photoEl.querySelector('img');
+    if (img) {
+      img.style.setProperty('width', '100%', 'important');
+      img.style.setProperty('height', '100%', 'important');
+      img.style.setProperty('max-height', 'none', 'important');
+      img.style.setProperty('object-fit', 'contain', 'important');
+    }
+    for (const bgDiv of photoEl.querySelectorAll('div[style*="background-image"]')) {
+      bgDiv.style.setProperty('background-size', 'contain', 'important');
+      bgDiv.style.setProperty('background-position', 'center', 'important');
+      bgDiv.style.setProperty('background-repeat', 'no-repeat', 'important');
+    }
+  }
+
+  function prepareTweetCloneBase(clone, widthPx, backgroundColor) {
     clone
       .querySelectorAll(
         `.${SCREENSHOT_WRAP_CLASS}, .${SCREENSHOT_BTN_CLASS}, .${TG_WRAP_CLASS}, .${TG_BTN_CLASS}, [data-screenshot-ignore="1"]`,
@@ -1389,7 +1604,8 @@
     clone.style.margin = '0';
     clone.style.position = 'static';
     clone.style.transform = 'none';
-    clone.style.width = `${articleWidth}px`;
+    clone.style.width = `${widthPx}px`;
+    clone.style.maxWidth = `${widthPx}px`;
     clone.style.height = 'auto';
     clone.style.backgroundColor = backgroundColor;
     clone.style.backgroundImage = 'none';
@@ -1397,6 +1613,64 @@
       clone.style.border = 'none';
       clone.style.outline = 'none';
       clone.style.boxShadow = 'none';
+    }
+  }
+
+  async function renderTweetViaForeignObject(tweetContainer, backgroundColor) {
+    const layoutPlan = computeScreenshotLayoutPlan(tweetContainer);
+    const scale = resolveScreenshotScale();
+
+    let articleWidth = layoutPlan.liveW;
+    let articleHeight = layoutPlan.liveH;
+    let clone;
+
+    if (layoutPlan.reflowNeeded && document.body) {
+      let layoutSandbox = null;
+      try {
+        const sourceCs = getComputedStyle(tweetContainer);
+        layoutSandbox = document.createElement('div');
+        layoutSandbox.className = 'tm-screenshot-capture';
+        layoutSandbox.dataset.screenshotIgnore = '1';
+        layoutSandbox.style.cssText = `
+          position: fixed;
+          left: -99999px;
+          top: 0;
+          width: ${layoutPlan.targetWidth}px;
+          margin: 0;
+          padding: 0;
+          background: ${backgroundColor};
+          pointer-events: none;
+          z-index: -1;
+        `;
+        if (sourceCs.color) layoutSandbox.style.color = sourceCs.color;
+        if (sourceCs.fontFamily) layoutSandbox.style.fontFamily = sourceCs.fontFamily;
+
+        const layoutClone = tweetContainer.cloneNode(true);
+        prepareTweetCloneBase(layoutClone, layoutPlan.targetWidth, backgroundColor);
+        layoutSandbox.appendChild(layoutClone);
+        document.body.appendChild(layoutSandbox);
+
+        if (layoutPlan.singlePhotoPlan) {
+          applyBalancedMediaLayout(layoutClone, layoutPlan.singlePhotoPlan);
+        }
+
+        const reflowRect = layoutClone.getBoundingClientRect();
+        articleWidth = Math.max(1, Math.round(reflowRect.width || layoutClone.offsetWidth || layoutPlan.targetWidth));
+        articleHeight = Math.max(80, Math.round(reflowRect.height || layoutClone.offsetHeight || layoutPlan.liveH));
+
+        clone = layoutClone.cloneNode(true);
+        inlineComputedStyles(layoutClone, clone);
+        prepareTweetCloneBase(clone, articleWidth, backgroundColor);
+        if (layoutPlan.singlePhotoPlan) {
+          applyBalancedMediaLayout(clone, layoutPlan.singlePhotoPlan);
+        }
+      } finally {
+        layoutSandbox?.parentNode?.removeChild(layoutSandbox);
+      }
+    } else {
+      clone = tweetContainer.cloneNode(true);
+      inlineComputedStyles(tweetContainer, clone);
+      prepareTweetCloneBase(clone, articleWidth, backgroundColor);
     }
 
     await inlineExternalAssets(clone);
@@ -1417,9 +1691,11 @@
     wrapper.appendChild(clone);
 
     const serialized = new XMLSerializer().serializeToString(wrapper);
+    const svgWidth = Math.round(articleWidth * scale);
+    const svgHeight = Math.round(articleHeight * scale);
     const svgXml =
-      `<svg xmlns="http://www.w3.org/2000/svg" width="${articleWidth}" height="${articleHeight}">` +
-      `<foreignObject x="0" y="0" width="100%" height="100%">${serialized}</foreignObject>` +
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${svgWidth}" height="${svgHeight}" viewBox="0 0 ${articleWidth} ${articleHeight}">` +
+      `<foreignObject x="0" y="0" width="${articleWidth}" height="${articleHeight}">${serialized}</foreignObject>` +
       `</svg>`;
     const svgDataUrl = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgXml)}`;
 
@@ -1433,12 +1709,13 @@
       await svgImage.decode().catch(() => {});
     }
 
-    const scale = Math.min(window.devicePixelRatio || 2, 3);
     const rawCanvas = document.createElement('canvas');
-    rawCanvas.width = Math.round(articleWidth * scale);
-    rawCanvas.height = Math.round(articleHeight * scale);
+    rawCanvas.width = svgWidth;
+    rawCanvas.height = svgHeight;
     const ctx = rawCanvas.getContext('2d');
     if (!ctx) throw new Error('Canvas 2D context unavailable');
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
     ctx.scale(scale, scale);
     ctx.fillStyle = backgroundColor;
     ctx.fillRect(0, 0, articleWidth, articleHeight);
@@ -1543,6 +1820,8 @@
     const ctx = out.getContext('2d');
     if (!ctx) return rawCanvas;
 
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
     ctx.scale(scale, scale);
 
     // 1. Directional base gradient
@@ -1787,37 +2066,53 @@
   async function renderTweetViaHtml2Canvas(renderer, tweetContainer, backgroundColor) {
     let captureContainer = null;
     try {
+      const layoutPlan = computeScreenshotLayoutPlan(tweetContainer);
+      const targetW = layoutPlan.reflowNeeded ? layoutPlan.targetWidth : tweetContainer.offsetWidth;
+
       captureContainer = document.createElement('div');
       captureContainer.className = 'tm-screenshot-capture';
+      captureContainer.dataset.screenshotIgnore = '1';
       captureContainer.style.cssText = `
         position: fixed;
         left: -99999px;
         top: 0;
         padding: ${config.screenshotBackground === 'none' ? 20 : 0}px;
         background: ${backgroundColor};
-        width: ${tweetContainer.offsetWidth}px;
+        width: ${targetW}px;
         z-index: -1;
       `;
 
       const clone = tweetContainer.cloneNode(true);
-      clone.style.backgroundColor = backgroundColor;
-      if (config.screenshotBackground !== 'none') {
-        clone.style.border = 'none';
-        clone.style.outline = 'none';
-        clone.style.boxShadow = 'none';
-      }
+      prepareTweetCloneBase(clone, targetW, backgroundColor);
       captureContainer.appendChild(clone);
       document.body.appendChild(captureContainer);
 
-      clone
-        .querySelectorAll(
-          `.${SCREENSHOT_WRAP_CLASS}, .${SCREENSHOT_BTN_CLASS}, .${TG_WRAP_CLASS}, .${TG_BTN_CLASS}, [data-screenshot-ignore="1"]`,
-        )
-        .forEach((el) => el.remove());
+      if (layoutPlan.singlePhotoPlan) {
+        applyBalancedMediaLayout(clone, layoutPlan.singlePhotoPlan);
+      }
+
+      for (const img of clone.querySelectorAll('img')) {
+        img.removeAttribute('srcset');
+        const rawSrc = img.getAttribute('src') || img.src || '';
+        if (!/^https?:\/\//i.test(rawSrc)) continue;
+        const upgraded = upgradeScreenshotAssetUrl(rawSrc, img);
+        if (upgraded && upgraded !== rawSrc) {
+          img.addEventListener(
+            'error',
+            () => {
+              if (img.getAttribute('src') !== rawSrc) {
+                img.setAttribute('src', rawSrc);
+              }
+            },
+            { once: true },
+          );
+          img.setAttribute('src', upgraded);
+        }
+      }
 
       await waitForImages(clone);
 
-      const scale = Math.min(window.devicePixelRatio || 2, 3);
+      const scale = resolveScreenshotScale();
       const rawCanvas = await renderer(clone, {
         backgroundColor,
         scale,
@@ -2097,6 +2392,51 @@
     return wrap;
   }
 
+  function normalizeBridgeTweetUrl(rawUrl) {
+    try {
+      const parsed = new URL(String(rawUrl || ''));
+      if (parsed.protocol !== 'https:' || !/^(?:www\.)?(?:x\.com|twitter\.com)$/.test(parsed.hostname)) {
+        return null;
+      }
+      const match = parsed.pathname.match(/^\/(i\/web|[^/]+)\/status\/(\d{5,25})(?:\/photo\/\d+)?\/?$/);
+      return match ? `https://x.com/${match[1]}/status/${match[2]}` : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  document.addEventListener('x-suite:tg-push', (event) => {
+    let payload;
+    try {
+      payload = JSON.parse(String(event?.detail || ''));
+    } catch (_) {
+      return;
+    }
+    const requestId = payload && payload.requestId != null ? String(payload.requestId) : '';
+    if (!requestId) return;
+
+    document.dispatchEvent(new CustomEvent('x-suite:tg-push-ack', { detail: requestId }));
+
+    const emitResult = (ok, error = '') => {
+      document.dispatchEvent(
+        new CustomEvent('x-suite:tg-push-result', {
+          detail: JSON.stringify(ok ? { requestId, ok: true } : { requestId, ok: false, error }),
+        }),
+      );
+    };
+
+    const canonicalUrl = normalizeBridgeTweetUrl(payload.url);
+    if (!canonicalUrl) {
+      emitResult(false, '无效的推文链接');
+      return;
+    }
+
+    sendToBot(canonicalUrl).then(
+      () => emitResult(true),
+      (err) => emitResult(false, err instanceof Error ? err.message : String(err)),
+    );
+  });
+
   // ───────────────────────────────────────── Shared Tweet Action-Bar Injector
   function findPrimaryActionGroup(article) {
     const groups = article.querySelectorAll('[role="group"]');
@@ -2108,6 +2448,7 @@
 
   function enhanceArticle(article) {
     if (!(article instanceof HTMLElement)) return;
+    if (article.closest('.tm-screenshot-capture, [data-screenshot-ignore="1"]')) return;
     const actionGroup = findPrimaryActionGroup(article);
     if (!actionGroup) return;
 
@@ -2519,6 +2860,13 @@
           <input type="checkbox" data-key="screenshotFooter">
         </label>
         <label class="x-suite-row">
+          <span>截图清晰度倍率</span>
+          <select data-key="screenshotScale">
+            <option value="2">2× 高清（推荐）</option>
+            <option value="3">3× 超清</option>
+          </select>
+        </label>
+        <label class="x-suite-row">
           <span>截图格式</span>
           <select data-key="screenshotFormat">
             <option value="jpeg">JPG（推荐）</option>
@@ -2590,6 +2938,8 @@
           } else if (key === 'screenshotQuality') {
             const parsed = Number.parseInt(input.value.trim(), 10);
             next[key] = Math.min(100, Math.max(50, Number.isFinite(parsed) ? parsed : 90));
+          } else if (key === 'screenshotScale') {
+            next[key] = Number(input.value) === 3 ? 3 : 2;
           } else {
             next[key] = input.value.trim();
           }

@@ -19,7 +19,7 @@
 
 | 脚本 | 版本 | 协议 | 匹配站点 | 功能概述 | 安装 |
 |---|---|---|---|---|---|
-| [`X Enhancement Suite.user.js`](./X%20Enhancement%20Suite.user.js)<br>X (Twitter) 综合增强套件 | `1.1.0` | `MIT` | `x.com`, `twitter.com`, `pro.twitter.com` | 时间线加宽 / 靠左对齐、隐藏侧边栏 / 顶栏 / 悬浮抽屉、媒体过滤按钮样式优化、右侧悬停大图预览、推文影棚级截图（无 iframe SVG 渲染、8 套视觉背景含多球径向流光 / 磨砂玻璃边框 / 推文智能取色 / 可选 `@作者` 角标、保留互动数据、默认 JPG 90% 导出）、镜屿 Telegram Bot 发送按钮；全部功能可在 `⚙️ X 综合增强套件设置` 中独立开关。 | [安装](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/X%20Enhancement%20Suite.user.js) |
+| [`X Enhancement Suite.user.js`](./X%20Enhancement%20Suite.user.js)<br>X (Twitter) 综合增强套件 | `1.1.2` | `MIT` | `x.com`, `twitter.com`, `pro.twitter.com` | 时间线加宽 / 靠左对齐、隐藏侧边栏 / 顶栏 / 悬浮抽屉、媒体过滤按钮样式优化、右侧悬停大图预览、推文影棚级截图（无 iframe 高分 SVG 渲染、自动拉取原图/高清头像、2×/3× 倍率可选、智能收窄竖图/长窄媒体与纯文字宽卡片并等比放大、8 套视觉背景含多球径向流光 / 磨砂玻璃边框 / 推文智能取色 / 可选 `@作者` 角标、保留互动数据、默认 JPG 90% 导出）、镜屿 Telegram Bot 发送按钮；全部功能可在 `⚙️ X 综合增强套件设置` 中独立开关。 | [安装](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/X%20Enhancement%20Suite.user.js) |
 | [`Twitter X Original Image Links.user.js`](./Twitter%20X%20Original%20Image%20Links.user.js)<br>Twitter/X - Clickable Original Images | `5.0.2` | `AGPL-3.0-or-later` | `x.com`, `twitter.com`, `pbs.twimg.com/media/*`（排除 `/settings*`） | 中键点击推文图片直达原图（`4096x4096` + `webp` 真实格式探测，避免 404 或缩水）并显示未裁剪缩略图，兼容新版 ScrollSnap 轮播布局。 | [安装](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/Twitter%20X%20Original%20Image%20Links.user.js) |
 | [`X Grok Visible Translator Patch.user.js`](./X%20Grok%20Visible%20Translator%20Patch.user.js)<br>X Grok 自动中文翻译（原生优先） | `1.1.0` | `MIT` | `x.com`, `twitter.com`, `grok.com` | 仅翻译视口内可见推文（优先使用 X 原生翻译控件），并统一改写 `/2/grok/translation.json` 请求的 `dst_lang` 目标语言（快捷键 `Alt+Shift+G` 打开设置）。 | [安装](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/X%20Grok%20Visible%20Translator%20Patch.user.js) |
 | [`X Image Waterfall.user.js`](./X%20Image%20Waterfall.user.js)<br>X 图片瀑布流画廊（稳定布局 + 自动加载） | `0.7.12` | `MIT` | `x.com`, `twitter.com` | 聚合当前 X 时间线图片为稳定瀑布流画廊，支持自动滚动加载与图片上限设置，通过 [`dist/x-like-adapter.js`](./dist/x-like-adapter.js) 提供按需 GraphQL Like 快捷按钮且不拦截 X 启动请求。 | [安装](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/X%20Image%20Waterfall.user.js) |
@@ -85,8 +85,11 @@ node scripts/dev-server.mjs
 
 1. 在 Firefox 中打开 `http://127.0.0.1:8787/`。
 2. 在 Tampermonkey **设置**（配置模式切换为「高级 / Advanced」）→ **外部（Externals）** 中，将 **更新间隔（Update Interval）** 设为 **总是（Always）**。
-3. 点击对应脚本的 **Install [DEV]**，安装带有 `@require http://127.0.0.1:8787/raw/...`（禁用缓存并自动重写 `dist/` 依赖）的隔离 `[DEV]` 包装脚本。
-4. 调试期间在 Tampermonkey 中停用该脚本的正式版以免重复执行；修改本地文件后直接刷新目标网页即可生效。
+3. 支持两种调试安装方式（均采用单次 `@require /bundle.js` 合并内联 `dist/` 依赖，并启用 `ETag + 304` 加速未改动脚本的刷新）：
+   - **单脚本**：点击对应脚本的 **Install [DEV]**。
+   - **多脚本合并（推荐）**：在页面顶部 **Bundle Builder** 勾选多个脚本（或使用预设如 **X 套件**），点击 **Install [DEV Bundle]** 一次安装，减少反复切换与请求次数。（注意：`X Grok Visible Translator Patch.user.js` 依赖 `@grant none` hook 页面请求，建议单独安装为 `[DEV]`。）
+4. 调试期间在 Tampermonkey 中停用对应脚本的正式版以免重复执行；修改本地文件后直接刷新目标网页即可生效。
+5. 在目标网页 DevTools 控制台输入 `mygmjs()` 可查看当前页面已加载脚本、状态与实时 `@version`（支持 `mygmjs.all()`、`mygmjs.versions()`、`mygmjs.help()`）。
 
 ### 语法检查与离线回归测试
 
