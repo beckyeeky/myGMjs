@@ -3,8 +3,8 @@
 // @namespace    https://github.com/beckyeeky/myGMjs
 // @author       beckyeeky
 // @license      MIT
-// @version      0.8.0
-// @description  面向 Tampermonkey 的 X 图片瀑布流；恢复按需 GraphQL Like，支持一键推送至 Telegram Bot，不拦截 X 启动请求。
+// @version      0.9.1
+// @description  面向 Tampermonkey 的 X 图片瀑布流；同推文多图同行仿原生拼接，恢复按需 GraphQL Like，支持一键推送至 Telegram Bot，不拦截 X 启动请求。
 // @downloadURL  https://raw.githubusercontent.com/beckyeeky/myGMjs/main/X%20Image%20Waterfall.user.js
 // @updateURL    https://raw.githubusercontent.com/beckyeeky/myGMjs/main/X%20Image%20Waterfall.user.js
 // @require      https://raw.githubusercontent.com/beckyeeky/myGMjs/main/dist/x-like-adapter.js
@@ -29,34 +29,62 @@
   let maxItems = Math.max(50, Math.min(1000, Number(GM_getValue('maxItems', 500)) || 500));
   const pageWindow = typeof unsafeWindow === 'object' && unsafeWindow ? unsafeWindow : window;
   const items = new Map();
+  const groups = new Map();
   const sentTweetIds = new Set();
-  let opened = false, auto = false, autoTimer = null, mutationTimer = null, autoBusy = false;
-  let previousCount = 0, idleRounds = 0, columnCount = 0, tgReqSeq = 0, toastTimer = null;
+  const likedTweetIds = new Set();
+  let rows = [];
+  let opened = false, auto = false, autoTimer = null, mutationTimer = null, resizeTimer = null, autoBusy = false;
+  let previousCount = 0, idleRounds = 0, photoSeq = 0, lastGridWidth = 0, tgReqSeq = 0, toastTimer = null;
 
   const ICON_TG_PLANE = '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" aria-hidden="true"><path d="M20.665 3.717L2.935 10.554c-1.21.486-1.203 1.161-.222 1.462l4.552 1.42 10.532-6.645c.498-.303.953-.14.579.192l-8.533 7.701-.314 4.692c.46 0 .663-.211.921-.46l2.211-2.15 4.599 3.397c.848.467 1.457.227 1.668-.785l3.019-14.228c.309-1.239-.473-1.8-1.282-1.434z" fill="currentColor"/></svg>';
   const ICON_TG_LOADING = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" aria-hidden="true"><path d="M12 2.5a9.5 9.5 0 1 0 9.5 9.5h-2.4A7.1 7.1 0 1 1 12 4.9V2.5z" fill="currentColor"/></svg>';
   const ICON_TG_DONE = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" aria-hidden="true"><path d="M9.55 18.2l-5.1-4.7 1.5-1.6 3.55 3.25 8.15-9.55 1.65 1.4-9.75 11.2z" fill="currentColor"/></svg>';
+  const ICON_PREV = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" aria-hidden="true"><path d="M7.414 13l5.043 5.04-1.414 1.42L3.586 12l7.457-7.46 1.414 1.42L7.414 11H21v2H7.414z" fill="currentColor"/></svg>';
+  const ICON_NEXT = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" aria-hidden="true"><path d="M12.957 4.54L20.414 12l-7.457 7.46-1.414-1.42L16.586 13H3v-2h13.586l-5.043-5.04 1.414-1.42z" fill="currentColor"/></svg>';
 
   const style = document.createElement('style');
   style.textContent = `
 #${ID}-button{position:fixed;right:20px;bottom:88px;z-index:2147483646;border:0;border-radius:999px;padding:11px 16px;background:#1d9bf0;color:#fff;font:600 14px system-ui,-apple-system,sans-serif;box-shadow:0 3px 14px #0008;cursor:pointer}
+body.${ID}-locked #${ID}-button{display:none}
 html.${ID}-locked,body.${ID}-locked{overscroll-behavior:none!important}
 #${ID}-panel{position:fixed;inset:0;z-index:2147483645;display:none;overflow:hidden;isolation:isolate;background:#000;color:#e7e9ea;box-sizing:border-box;pointer-events:auto;touch-action:none}#${ID}-panel.open{display:flex;flex-direction:column}
 #${ID}-bar{position:sticky;top:0;flex:0 0 54px;width:100%;z-index:10;display:flex;align-items:center;gap:10px;padding:0 14px;box-sizing:border-box;background:#16181c;color:#e7e9ea;font:14px system-ui,-apple-system,sans-serif;border-bottom:1px solid #2f3336;box-shadow:0 2px 8px #0008}#${ID}-bar strong{white-space:nowrap}#${ID}-bar .auto{margin-left:auto;background:#1d9bf0;color:#fff}#${ID}-bar .close{background:#2f3336;color:#e7e9ea}#${ID}-bar button{border:0;border-radius:18px;padding:7px 10px;font-weight:700;cursor:pointer}#${ID}-bar button:active{transform:scale(.96)}
 #${ID}-viewport{position:relative;flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;background:#000;padding:10px 14px 30px;box-sizing:border-box}
-#${ID}-grid{display:flex;align-items:flex-start;gap:10px;width:100%;max-width:1600px;margin:auto}.${ID}-column{display:flex;flex:1 1 0;min-width:0;flex-direction:column;gap:10px}
-.${ID}-card{display:block;position:relative;width:100%;overflow:hidden;border-radius:12px;background:#16181c;line-height:0;box-shadow:0 1px 3px #0005}.${ID}-card img{display:block;width:100%;height:auto;transition:transform .16s ease;pointer-events:none;user-select:none;-webkit-user-drag:none}.${ID}-card:hover img{transform:scale(1.018)}
-.${ID}-actions{position:absolute;right:6px;bottom:6px;z-index:3;display:flex;align-items:center;gap:6px}
-.${ID}-like,.${ID}-tg,.${ID}-tag{display:flex;align-items:center;justify-content:center;width:42px;height:42px;padding:0;border:1px solid rgba(255,255,255,.14);border-radius:999px;background:rgba(15,20,25,.78);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);color:#fff;line-height:1;text-decoration:none;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;box-shadow:0 2px 8px rgba(0,0,0,.45);transition:transform .16s ease,background .18s ease,border-color .18s ease,color .18s ease,box-shadow .18s ease}
-.${ID}-like{position:absolute;left:6px;bottom:6px;z-index:3;font-size:20px}.${ID}-like:hover:not(:disabled){background:rgba(249,24,128,.2);border-color:rgba(249,24,128,.5);transform:scale(1.05)}.${ID}-like.active{color:#f91880;border-color:rgba(249,24,128,.55);background:rgba(249,24,128,.22);transform:scale(1.04)}.${ID}-like.pending{opacity:.85}.${ID}-like.error{color:#ffd400;border-color:rgba(255,212,0,.55)}.${ID}-like:disabled,.${ID}-tg:disabled{cursor:wait}
-.${ID}-tag{font-size:16px}.${ID}-tag:hover{background:rgba(255,255,255,.22);border-color:rgba(255,255,255,.32);transform:translateY(-1px) scale(1.05)}
-.${ID}-tg{color:#38bdf8;border-color:rgba(56,189,248,.34)}.${ID}-tg svg{display:block;transform:translate(-0.5px,0.5px)}.${ID}-tg:hover:not(:disabled){background:linear-gradient(135deg,#2aabee,#229ed9);color:#fff;border-color:rgba(255,255,255,.28);transform:translateY(-1px) scale(1.05);box-shadow:0 4px 14px rgba(42,171,238,.45)}.${ID}-tg:active,.${ID}-tag:active,.${ID}-like:active{transform:scale(.94)}
+#${ID}-grid{display:flex;flex-direction:column;gap:12px;width:100%;max-width:1600px;margin:auto}
+.${ID}-row{display:flex;align-items:stretch;justify-content:flex-start;gap:12px;width:100%}
+.${ID}-card{position:relative;display:block;min-width:0;height:100%;overflow:hidden;border-radius:12px;border:1px solid #2f3336;background:#000;line-height:0;box-sizing:border-box;box-shadow:0 1px 3px #0005}
+.${ID}-strip{display:flex;align-items:stretch;gap:2px;width:100%;height:100%;overflow:hidden}
+.${ID}-tile{position:relative;flex:1 1 0;min-width:0;height:100%;overflow:hidden;border-radius:2px;border:0;background:#16181c;box-sizing:border-box}
+.${ID}-tile img{display:block;width:100%;height:100%;object-fit:cover;transition:transform .16s ease;pointer-events:none;user-select:none;-webkit-user-drag:none}
+.${ID}-tile:hover img{transform:scale(1.018)}
+.${ID}-card.is-carousel{border:0;background:transparent;box-shadow:none}
+.${ID}-card.is-carousel .${ID}-strip{gap:4px;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;touch-action:pan-x pan-y;scrollbar-width:none}
+.${ID}-card.is-carousel .${ID}-strip::-webkit-scrollbar{display:none}
+.${ID}-card.is-carousel .${ID}-tile{flex:0 0 auto;border-radius:12px;border:1px solid #2f3336;scroll-snap-align:start}
+.${ID}-nav,.${ID}-badge{display:none}
+.${ID}-card.is-carousel .${ID}-nav{position:absolute;top:50%;z-index:4;transform:translateY(-50%);display:flex;align-items:center;justify-content:center;width:34px;height:34px;padding:0;border:1px solid rgba(255,255,255,.14);border-radius:999px;background:rgba(15,20,25,.78);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);color:#fff;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.45);transition:opacity .16s ease,background .16s ease,transform .16s ease}
+.${ID}-card.is-carousel .${ID}-nav:hover:not(:disabled){background:rgba(29,155,240,.85);transform:translateY(-50%) scale(1.06)}
+.${ID}-card.is-carousel .${ID}-nav:disabled{opacity:0;pointer-events:none}
+.${ID}-nav-prev{left:8px}.${ID}-nav-next{right:8px}
+.${ID}-card.is-carousel .${ID}-badge{position:absolute;top:8px;right:8px;z-index:4;display:block;padding:3px 8px;border:1px solid rgba(255,255,255,.14);border-radius:999px;background:rgba(15,20,25,.78);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);color:#e7e9ea;font:600 12px/1.2 system-ui,-apple-system,sans-serif;pointer-events:none}
+.${ID}-actions{position:absolute;right:6px;bottom:6px;z-index:3;display:flex;align-items:center;gap:5px}
+.${ID}-like,.${ID}-tg,.${ID}-tag{display:flex;align-items:center;justify-content:center;width:34px;height:34px;padding:0;border:1px solid rgba(255,255,255,.14);border-radius:999px;background:rgba(15,20,25,.78);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);color:#fff;line-height:1;text-decoration:none;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;box-shadow:0 2px 8px rgba(0,0,0,.45);transition:transform .16s ease,background .18s ease,border-color .18s ease,color .18s ease,box-shadow .18s ease}
+.${ID}-like{position:absolute;left:6px;bottom:6px;z-index:3;font-size:17px}.${ID}-like:hover:not(:disabled){background:rgba(249,24,128,.2);border-color:rgba(249,24,128,.5);transform:scale(1.05)}.${ID}-like.active{color:#f91880;border-color:rgba(249,24,128,.55);background:rgba(249,24,128,.22);transform:scale(1.04)}.${ID}-like.pending{opacity:.85}.${ID}-like.error{color:#ffd400;border-color:rgba(255,212,0,.55)}.${ID}-like:disabled,.${ID}-tg:disabled{cursor:wait}
+.${ID}-tag{font-size:14px}.${ID}-tag:hover{background:rgba(255,255,255,.22);border-color:rgba(255,255,255,.32);transform:translateY(-1px) scale(1.05)}
+.${ID}-tg{color:#38bdf8;border-color:rgba(56,189,248,.34)}.${ID}-tg svg{display:block;width:16px;height:16px;transform:translate(-0.5px,0.5px)}.${ID}-tg:hover:not(:disabled){background:linear-gradient(135deg,#2aabee,#229ed9);color:#fff;border-color:rgba(255,255,255,.28);transform:translateY(-1px) scale(1.05);box-shadow:0 4px 14px rgba(42,171,238,.45)}.${ID}-tg:active,.${ID}-tag:active,.${ID}-like:active{transform:scale(.94)}
 .${ID}-tg.pending{color:#38bdf8;cursor:wait;opacity:.9}.${ID}-tg.pending svg{transform:none;animation:${ID}-spin .85s linear infinite}
 .${ID}-tg.done{background:rgba(0,186,124,.26);border-color:rgba(0,186,124,.6);color:#34d399}.${ID}-tg.done svg{transform:none}
 .${ID}-tg.error{background:rgba(244,33,46,.26);border-color:rgba(244,33,46,.6);color:#fb7185}
+.${ID}-card.is-compact .${ID}-like,.${ID}-card.is-compact .${ID}-tg,.${ID}-card.is-compact .${ID}-tag,.${ID}-card.is-narrow .${ID}-like,.${ID}-card.is-narrow .${ID}-tg,.${ID}-card.is-narrow .${ID}-tag{width:28px;height:28px}
+.${ID}-card.is-compact .${ID}-like{left:5px;bottom:5px;font-size:14px}
+.${ID}-card.is-compact .${ID}-tag,.${ID}-card.is-narrow .${ID}-tag{font-size:12px}
+.${ID}-card.is-compact .${ID}-tg svg,.${ID}-card.is-narrow .${ID}-tg svg{width:14px;height:14px}
+.${ID}-card.is-compact .${ID}-actions{right:5px;bottom:5px;gap:4px}
+.${ID}-card.is-narrow .${ID}-like{left:4px;bottom:4px;font-size:14px}
+.${ID}-card.is-narrow .${ID}-actions{right:4px;bottom:4px;flex-direction:column;gap:4px}
 @keyframes ${ID}-spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
 #${ID}-toast{position:absolute;left:50%;bottom:22px;z-index:20;transform:translate(-50%,12px);max-width:min(90vw,420px);padding:9px 16px;border-radius:999px;background:rgba(22,24,28,.94);border:1px solid rgba(255,255,255,.14);color:#e7e9ea;font:600 13px/1.35 system-ui,-apple-system,sans-serif;text-align:center;box-shadow:0 6px 22px rgba(0,0,0,.55);opacity:0;pointer-events:none;transition:opacity .18s ease,transform .18s ease}#${ID}-toast.show{opacity:1;transform:translate(-50%,0)}#${ID}-toast.ok{border-color:rgba(0,186,124,.55);color:#6ee7b7}#${ID}-toast.err{border-color:rgba(244,33,46,.55);color:#fda4af}
-@media (max-width:600px){#${ID}-bar{flex-basis:52px;padding:0 10px;gap:7px}#${ID}-viewport{padding:8px 8px 20px}#${ID}-count{font-size:12px}#${ID}-bar button{padding:7px 9px}.${ID}-like,.${ID}-tg,.${ID}-tag{width:38px;height:38px}.${ID}-actions{gap:5px}}
+@media (max-width:600px){#${ID}-bar{flex-basis:52px;padding:0 10px;gap:7px}#${ID}-viewport{padding:8px 8px 20px}#${ID}-grid,.${ID}-row{gap:8px}#${ID}-count{font-size:12px}#${ID}-bar button{padding:7px 9px}.${ID}-like,.${ID}-tg,.${ID}-tag{width:32px;height:32px}.${ID}-card.is-compact .${ID}-like,.${ID}-card.is-compact .${ID}-tg,.${ID}-card.is-compact .${ID}-tag,.${ID}-card.is-narrow .${ID}-like,.${ID}-card.is-narrow .${ID}-tg,.${ID}-card.is-narrow .${ID}-tag{width:26px;height:26px}.${ID}-actions{gap:4px}}
 `;
   document.head.append(style);
 
@@ -70,35 +98,66 @@ html.${ID}-locked,body.${ID}-locked{overscroll-behavior:none!important}
   const toastEl = panel.querySelector('#' + ID + '-toast');
 
   const mediaURL = url => url.replace(/([?&])name=[^&]*/i, '$1name=large');
-  const columnsForWidth = () => innerWidth >= 1450 ? 5 : innerWidth >= 1100 ? 4 : innerWidth >= 700 ? 3 : 2;
+  function containerWidth() {
+    if (grid.clientWidth > 100) return grid.clientWidth;
+    const vw = window.innerWidth || 1024;
+    const pad = vw <= 600 ? 16 : 28;
+    return Math.max(280, Math.min(1600, vw - pad));
+  }
+  function metricsForWidth(width) {
+    if (width >= 1350) return {targetH: 340, minH: 255, maxH: 430, cardGap: 12, tileGap: 2};
+    if (width >= 1000) return {targetH: 310, minH: 235, maxH: 400, cardGap: 12, tileGap: 2};
+    if (width >= 650) return {targetH: 265, minH: 200, maxH: 345, cardGap: 10, tileGap: 2};
+    return {targetH: 210, minH: 165, maxH: 280, cardGap: 8, tileGap: 2};
+  }
   function setCount() {
     const countText = `${items.size}/${maxItems} 张`, launchText = `图片瀑布流 (${items.size})`;
     if (counter.textContent !== countText) counter.textContent = countText;
     if (launch.textContent !== launchText) launch.textContent = launchText;
   }
-  function ensureColumns(force = false) {
-    const needed = columnsForWidth();
-    if (!force && grid.children.length === needed) return;
-    columnCount = needed;
-    grid.replaceChildren(...Array.from({length: needed}, () => {
-      const column = document.createElement('div'); column.className = ID + '-column'; column.load = 0; column.cards = 0; return column;
-    }));
-    for (const entry of items.values()) entry.mounted = false;
+  function parseAspectRatio(raw) {
+    if (!raw) return 0;
+    const match = String(raw).match(/^\s*([\d.]+)(?:\s*\/\s*([\d.]+))?\s*$/);
+    if (!match) return 0;
+    const w = Number(match[1]);
+    const h = match[2] ? Number(match[2]) : 1;
+    return w > 0 && h > 0 && Number.isFinite(w / h) ? w / h : 0;
   }
-  function shortestColumn() {
-    return [...grid.children].reduce((best, col) => col.load < best.load ? col : best);
+  function detectImageRatio(image, article) {
+    if (image.naturalWidth && image.naturalHeight) return image.naturalWidth / image.naturalHeight;
+    let node = image.parentElement;
+    for (let depth = 0; depth < 8 && node && node !== article; depth++, node = node.parentElement) {
+      const inlineRatio = node.style && parseAspectRatio(node.style.aspectRatio);
+      if (inlineRatio > 0) return inlineRatio;
+      const attr = node.getAttribute && node.getAttribute('style');
+      if (attr) {
+        const m = attr.match(/aspect-ratio\s*:\s*([^;]+)/i);
+        if (m) {
+          const parsed = parseAspectRatio(m[1]);
+          if (parsed > 0) return parsed;
+        }
+      }
+      if (node.dataset && node.dataset.testid === 'ScrollSnap-List') break;
+    }
+    return 0;
   }
-  function estimatedHeight(entry) {
-    const ratio = Number(entry.ratio);
-    // 以统一列宽 1000 归一化高度；未知尺寸先按接近方图估算。
-    return ratio > 0 ? Math.max(350, Math.min(2400, 1000 / ratio)) : 1000;
+  function clampedRatio(photo, isMulti) {
+    const r = Number(photo.ratio);
+    if (!(r > 0)) return 1;
+    return Math.max(0.35, Math.min(isMulti ? 2.6 : 3.0, r));
+  }
+  function groupSumRatio(group) {
+    const isMulti = group.photos.length > 1;
+    let sum = 0;
+    for (const p of group.photos) sum += clampedRatio(p, isMulti);
+    return sum;
   }
   function statusInfo(href) {
     try {
       const url = new URL(href, location.href);
       if (url.protocol !== 'https:' || !/^(?:www\.)?(?:x\.com|twitter\.com)$/.test(url.hostname)) return null;
-      const match = url.pathname.match(/^\/(?:[^/]+|i\/web)\/status\/(\d{5,25})(\/photo\/\d+)?\/?$/);
-      return match ? {id: match[1], href: url.href, photo: !!match[2]} : null;
+      const match = url.pathname.match(/^\/(?:[^/]+|i\/web)\/status\/(\d{5,25})(?:\/photo\/(\d+))?\/?$/);
+      return match ? {id: match[1], href: url.href, photo: !!match[2], photoIndex: match[2] ? Number(match[2]) : 0} : null;
     } catch (_) { return null; }
   }
   function inQuote(node, article) {
@@ -161,6 +220,7 @@ html.${ID}-locked,body.${ID}-locked{overscroll-behavior:none!important}
     }
     likeButton.classList.remove('pending'); likeButton.disabled = false;
     if (synced) {
+      likedTweetIds.add(id);
       likeButton.classList.add('active'); likeButton.textContent = '♥'; likeButton.title = '已喜欢';
     } else {
       likeButton.classList.add('error'); likeButton.textContent = '♡'; likeButton.title = '未能同步喜欢，点按重试';
@@ -317,33 +377,371 @@ html.${ID}-locked,body.${ID}-locked{overscroll-behavior:none!important}
       tgButton.disabled = false;
     }
   }
-  function mountNew() {
-    ensureColumns();
-    for (const entry of items.values()) {
-      if (entry.mounted) continue;
-      const card = document.createElement('div'); card.className = ID + '-card';
-      const image = new Image(); image.loading = 'lazy'; image.src = entry.src; image.alt = '时间线图片';
-      const likeButton = document.createElement('button'); likeButton.className = ID + '-like'; likeButton.type = 'button'; likeButton.textContent = '♡'; likeButton.title = '喜欢';
-      likeButton.addEventListener('click', event => like(entry, likeButton, event));
-      const info = statusInfo(entry.href);
-      const tgButton = document.createElement('button'); tgButton.className = ID + '-tg'; tgButton.type = 'button'; tgButton.dataset.tweetId = info?.id || ''; tgButton.setAttribute('aria-label', '发送到 Telegram Bot');
-      if (info && sentTweetIds.has(info.id)) applyTgDone(tgButton, canonicalTweetUrl(entry.href));
-      else { tgButton.innerHTML = ICON_TG_PLANE; tgButton.title = '发送到 Telegram Bot'; }
-      tgButton.addEventListener('click', event => sendToTelegram(entry, tgButton, event));
-      const tag = document.createElement('button'); tag.className = ID + '-tag'; tag.type = 'button'; tag.textContent = '🔗'; tag.title = '打开原推文'; tag.setAttribute('aria-label', '打开原推文');
-      tag.addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); GM_openInTab(entry.href, {active: true, setParent: true}); });
-      const actions = document.createElement('div'); actions.className = ID + '-actions';
-      actions.append(tgButton, tag);
-      card.append(image, likeButton, actions);
-      const column = shortestColumn();
-      const estimate = estimatedHeight(entry);
-      column.load += estimate; column.cards++; column.append(card);
-      image.onload = () => {
-        const actual = image.naturalWidth ? Math.max(350, Math.min(2400, 1000 * image.naturalHeight / image.naturalWidth)) : estimate;
-        column.load += actual - estimate;
-      };
-      entry.mounted = true;
+  function needsCarousel(group, width, m) {
+    if (group.photos.length <= 1) return false;
+    const internalGap = (group.photos.length - 1) * m.tileGap;
+    const sum = groupSumRatio(group);
+    if (!(sum > 0)) return false;
+    const aloneH = (width - internalGap) / sum;
+    return aloneH < m.minH || (group.photos.length >= 5 && aloneH < m.targetH * 0.85);
+  }
+  function rowFillHeight(groupList, width, m) {
+    let sumR = 0, internalGaps = 0;
+    for (const g of groupList) {
+      sumR += groupSumRatio(g);
+      internalGaps += (g.photos.length - 1) * m.tileGap;
     }
+    const externalGaps = Math.max(0, groupList.length - 1) * m.cardGap;
+    const availW = width - internalGaps - externalGaps;
+    return sumR > 0 ? availW / sumR : m.targetH;
+  }
+  function createRow() {
+    const el = document.createElement('div');
+    el.className = ID + '-row';
+    return {el, groups: [], finalized: false};
+  }
+  function updateCarouselControls(group) {
+    if (!group.cardEl || !group.stripEl) return;
+    if (!group.cardEl.classList.contains('is-carousel')) return;
+    const strip = group.stripEl;
+    const maxScroll = Math.max(0, strip.scrollWidth - strip.clientWidth);
+    group.prevBtn.disabled = strip.scrollLeft <= 2;
+    group.nextBtn.disabled = maxScroll <= 2 || strip.scrollLeft >= maxScroll - 2;
+    let activeIdx = 0;
+    if (strip.clientWidth > 0 && strip.scrollLeft > 2) {
+      let bestDist = Infinity;
+      group.photos.forEach((p, idx) => {
+        const dist = Math.abs((p.tileEl?.offsetLeft || 0) - strip.scrollLeft);
+        if (dist < bestDist) { bestDist = dist; activeIdx = idx; }
+      });
+    }
+    group.badgeEl.textContent = `${activeIdx + 1} / ${group.photos.length}`;
+  }
+  function layoutRow(row) {
+    if (!row || !row.groups.length) return;
+    const W = containerWidth();
+    const m = metricsForWidth(W);
+    if (row.groups.length === 1 && needsCarousel(row.groups[0], W, m)) {
+      const g = row.groups[0];
+      const firstRatio = clampedRatio(g.photos[0], true);
+      const carouselH = Math.max(m.minH, Math.min(m.maxH, Math.min(Math.round(m.targetH * 1.15), Math.floor((W * 0.86) / firstRatio) || m.targetH)));
+      row.el.style.height = carouselH + 'px';
+      g.cardEl.classList.add('is-carousel');
+      g.cardEl.classList.remove('is-compact', 'is-narrow');
+      g.cardEl.style.flex = '1 1 auto';
+      g.cardEl.style.width = '100%';
+      for (const p of g.photos) {
+        if (!p.tileEl) continue;
+        p.tileEl.style.flex = '0 0 auto';
+        p.tileEl.style.width = Math.min(W, Math.round(carouselH * clampedRatio(p, true))) + 'px';
+      }
+      updateCarouselControls(g);
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => updateCarouselControls(g));
+      }
+      return;
+    }
+    const fillH = rowFillHeight(row.groups, W, m);
+    const fixedUnfilled = (!row.finalized && fillH > m.targetH * 1.15) || fillH > m.maxH;
+    if (fixedUnfilled) {
+      const rowH = !row.finalized
+        ? Math.max(m.minH, Math.min(m.maxH, m.targetH))
+        : Math.min(m.maxH, Math.round(m.targetH * 1.15));
+      row.el.style.height = rowH + 'px';
+      for (const g of row.groups) {
+        const isMulti = g.photos.length > 1;
+        const internalGap = (g.photos.length - 1) * m.tileGap;
+        const estW = Math.min(W, Math.round(rowH * groupSumRatio(g) + internalGap));
+        g.cardEl.classList.remove('is-carousel');
+        g.cardEl.classList.toggle('is-compact', estW < 155);
+        g.cardEl.classList.toggle('is-narrow', estW < 112);
+        g.cardEl.style.flex = '0 0 auto';
+        g.cardEl.style.width = estW + 'px';
+        for (const p of g.photos) {
+          if (!p.tileEl) continue;
+          p.tileEl.style.flex = isMulti ? `${Math.max(1, Math.round(clampedRatio(p, true) * 1000))} 1 0px` : '1 1 0px';
+          p.tileEl.style.width = '';
+        }
+      }
+      return;
+    }
+    const minRowH = row.groups.length === 1 ? 90 : m.minH;
+    const rowH = Math.max(minRowH, Math.min(m.maxH, Math.round(fillH)));
+    row.el.style.height = rowH + 'px';
+    for (const g of row.groups) {
+      const isMulti = g.photos.length > 1;
+      const internalGap = (g.photos.length - 1) * m.tileGap;
+      const estW = Math.min(W, Math.round(rowH * groupSumRatio(g) + internalGap));
+      g.cardEl.classList.remove('is-carousel');
+      g.cardEl.classList.toggle('is-compact', estW < 155);
+      g.cardEl.classList.toggle('is-narrow', estW < 112);
+      g.cardEl.style.flex = `${Math.max(1, Math.round(groupSumRatio(g) * 1000))} 1 ${internalGap}px`;
+      g.cardEl.style.width = '';
+      for (const p of g.photos) {
+        if (!p.tileEl) continue;
+        p.tileEl.style.flex = isMulti ? `${Math.max(1, Math.round(clampedRatio(p, true) * 1000))} 1 0px` : '1 1 0px';
+        p.tileEl.style.width = '';
+      }
+    }
+  }
+  function createPhotoTile(group, photo) {
+    const tile = document.createElement('div');
+    tile.className = ID + '-tile';
+    const image = new Image();
+    image.loading = 'lazy';
+    image.src = photo.src;
+    image.alt = '时间线图片';
+    image.onload = () => {
+      if (!image.naturalWidth || !image.naturalHeight) return;
+      const next = image.naturalWidth / image.naturalHeight;
+      const prev = Number(photo.ratio);
+      if (prev > 0 && Math.abs(next - prev) <= 0.02) return;
+      photo.ratio = next;
+      if (group.row) reconcileRow(group.row);
+    };
+    tile.append(image);
+    photo.tileEl = tile;
+    return tile;
+  }
+  function syncGroupTiles(group) {
+    if (!group.stripEl) return;
+    for (const p of group.photos) {
+      if (!p.tileEl) createPhotoTile(group, p);
+    }
+    const children = group.stripEl.children;
+    let inOrder = children.length === group.photos.length;
+    if (inOrder) {
+      for (let i = 0; i < group.photos.length; i++) {
+        if (children[i] !== group.photos[i].tileEl) { inOrder = false; break; }
+      }
+    }
+    if (!inOrder) {
+      group.stripEl.replaceChildren(...group.photos.map(p => p.tileEl));
+    }
+    group.dirty = false;
+  }
+  function createCard(group) {
+    const card = document.createElement('div');
+    card.className = ID + '-card';
+    card.dataset.tweetId = group.id;
+
+    const strip = document.createElement('div');
+    strip.className = ID + '-strip';
+    strip.addEventListener('scroll', () => updateCarouselControls(group), {passive: true});
+
+    const prevBtn = document.createElement('button');
+    prevBtn.className = `${ID}-nav ${ID}-nav-prev`;
+    prevBtn.type = 'button';
+    prevBtn.setAttribute('aria-label', '上一张');
+    prevBtn.innerHTML = ICON_PREV;
+    prevBtn.addEventListener('click', event => {
+      event.preventDefault(); event.stopPropagation();
+      const step = Math.max(160, Math.round((strip.clientWidth || 300) * 0.78));
+      strip.scrollBy({left: -step, behavior: 'smooth'});
+    });
+
+    const nextBtn = document.createElement('button');
+    nextBtn.className = `${ID}-nav ${ID}-nav-next`;
+    nextBtn.type = 'button';
+    nextBtn.setAttribute('aria-label', '下一张');
+    nextBtn.innerHTML = ICON_NEXT;
+    nextBtn.addEventListener('click', event => {
+      event.preventDefault(); event.stopPropagation();
+      const step = Math.max(160, Math.round((strip.clientWidth || 300) * 0.78));
+      strip.scrollBy({left: step, behavior: 'smooth'});
+    });
+
+    const badge = document.createElement('span');
+    badge.className = ID + '-badge';
+
+    const likeButton = document.createElement('button');
+    likeButton.className = ID + '-like';
+    likeButton.type = 'button';
+    if (likedTweetIds.has(group.id)) {
+      likeButton.classList.add('active');
+      likeButton.textContent = '♥';
+      likeButton.title = '已喜欢';
+    } else {
+      likeButton.textContent = '♡';
+      likeButton.title = '喜欢';
+    }
+    likeButton.addEventListener('click', event => like(group, likeButton, event));
+
+    const tgButton = document.createElement('button');
+    tgButton.className = ID + '-tg';
+    tgButton.type = 'button';
+    tgButton.dataset.tweetId = group.id;
+    tgButton.setAttribute('aria-label', '发送到 Telegram Bot');
+    if (sentTweetIds.has(group.id)) applyTgDone(tgButton, canonicalTweetUrl(group.href));
+    else { tgButton.innerHTML = ICON_TG_PLANE; tgButton.title = '发送到 Telegram Bot'; }
+    tgButton.addEventListener('click', event => sendToTelegram(group, tgButton, event));
+
+    const tag = document.createElement('button');
+    tag.className = ID + '-tag';
+    tag.type = 'button';
+    tag.textContent = '🔗';
+    tag.title = '打开原推文';
+    tag.setAttribute('aria-label', '打开原推文');
+    tag.addEventListener('click', event => {
+      event.preventDefault(); event.stopPropagation();
+      GM_openInTab(group.href, {active: true, setParent: true});
+    });
+
+    const actions = document.createElement('div');
+    actions.className = ID + '-actions';
+    actions.append(tgButton, tag);
+
+    card.append(strip, prevBtn, nextBtn, badge, likeButton, actions);
+    group.cardEl = card;
+    group.stripEl = strip;
+    group.prevBtn = prevBtn;
+    group.nextBtn = nextBtn;
+    group.badgeEl = badge;
+    group.likeBtn = likeButton;
+    group.tgBtn = tgButton;
+    syncGroupTiles(group);
+    return card;
+  }
+  function packGroupsIntoRow(row, group, W, m) {
+    if (needsCarousel(group, W, m)) return false;
+    if (row.groups.length === 0) return true;
+    const curFillH = rowFillHeight(row.groups, W, m);
+    const nextFillH = rowFillHeight([...row.groups, group], W, m);
+    return nextFillH >= m.minH && (curFillH > m.targetH * 1.25 || Math.abs(nextFillH - m.targetH) <= Math.abs(curFillH - m.targetH));
+  }
+  function reconcileRow(row) {
+    if (!row || !row.groups.length) return;
+    const W = containerWidth();
+    const m = metricsForWidth(W);
+    if (row.groups.length === 1) {
+      layoutRow(row);
+      return;
+    }
+    const overcrowded = rowFillHeight(row.groups, W, m) < m.minH;
+    const hasCarousel = row.groups.some(g => needsCarousel(g, W, m));
+    if (!overcrowded && !hasCarousel) {
+      layoutRow(row);
+      return;
+    }
+    const rowIdx = rows.indexOf(row);
+    if (rowIdx === -1) return;
+    const wasFinalized = row.finalized;
+    const allGroups = [...row.groups];
+    const subRows = [];
+    let current = createRow();
+    for (const g of allGroups) {
+      if (needsCarousel(g, W, m)) {
+        if (current.groups.length) {
+          current.finalized = true;
+          subRows.push(current);
+          current = createRow();
+        }
+        const cRow = createRow();
+        cRow.finalized = true;
+        cRow.groups.push(g);
+        subRows.push(cRow);
+        continue;
+      }
+      if (!packGroupsIntoRow(current, g, W, m)) {
+        current.finalized = true;
+        subRows.push(current);
+        current = createRow();
+      }
+      current.groups.push(g);
+    }
+    if (current.groups.length) {
+      current.finalized = wasFinalized;
+      subRows.push(current);
+    }
+    const first = subRows[0];
+    first.el = row.el;
+    first.el.replaceChildren(...first.groups.map(g => g.cardEl));
+    for (const g of first.groups) g.row = first;
+    let anchor = first.el;
+    for (let i = 1; i < subRows.length; i++) {
+      const sr = subRows[i];
+      sr.el.replaceChildren(...sr.groups.map(g => g.cardEl));
+      for (const g of sr.groups) g.row = sr;
+      anchor.after(sr.el);
+      anchor = sr.el;
+    }
+    rows.splice(rowIdx, 1, ...subRows);
+    for (const sr of subRows) layoutRow(sr);
+  }
+  function syncMountedGroups() {
+    const affectedRows = new Set();
+    for (const group of groups.values()) {
+      if (!group.mounted || !group.dirty) continue;
+      syncGroupTiles(group);
+      if (group.row) affectedRows.add(group.row);
+    }
+    for (const row of affectedRows) reconcileRow(row);
+  }
+  function mountNew() {
+    const W = containerWidth();
+    const m = metricsForWidth(W);
+    lastGridWidth = W;
+    let current = null;
+    for (let i = rows.length - 1; i >= 0; i--) {
+      if (!rows[i].finalized) { current = rows[i]; break; }
+    }
+    const touchedRows = new Set();
+    for (const group of groups.values()) {
+      if (group.mounted) continue;
+      const card = createCard(group);
+      if (needsCarousel(group, W, m)) {
+        if (current && current.groups.length && rowFillHeight(current.groups, W, m) <= m.maxH) {
+          current.finalized = true;
+          touchedRows.add(current);
+          current = null;
+        }
+        const cRow = createRow();
+        cRow.finalized = true;
+        cRow.groups.push(group);
+        cRow.el.append(card);
+        grid.append(cRow.el);
+        rows.push(cRow);
+        group.row = cRow;
+        group.mounted = true;
+        touchedRows.add(cRow);
+        continue;
+      }
+      if (!current) {
+        current = createRow();
+        grid.append(current.el);
+        rows.push(current);
+      } else if (!packGroupsIntoRow(current, group, W, m)) {
+        current.finalized = true;
+        touchedRows.add(current);
+        current = createRow();
+        grid.append(current.el);
+        rows.push(current);
+      }
+      current.groups.push(group);
+      current.el.append(card);
+      group.row = current;
+      group.mounted = true;
+      touchedRows.add(current);
+    }
+    for (const row of touchedRows) layoutRow(row);
+  }
+  function rebuildLayout() {
+    grid.replaceChildren();
+    rows = [];
+    for (const group of groups.values()) {
+      group.mounted = false;
+      group.dirty = false;
+      group.row = null;
+      group.cardEl = null;
+      group.stripEl = null;
+      group.prevBtn = null;
+      group.nextBtn = null;
+      group.badgeEl = null;
+      group.likeBtn = null;
+      group.tgBtn = null;
+      for (const p of group.photos) p.tileEl = null;
+    }
+    mountNew();
   }
   function scan() {
     let added = 0;
@@ -357,12 +755,41 @@ html.${ID}-locked,body.${ID}-locked{overscroll-behavior:none!important}
         const href = source.href;
         const key = src.replace(/([?&])name=[^&]*/i, '');
         if (items.size < maxItems && !items.has(key)) {
-          const ratio = image.naturalWidth && image.naturalHeight ? image.naturalWidth / image.naturalHeight : 0;
-          items.set(key, {src: mediaURL(src), href, article, ratio, mounted: false}); added++;
+          const ratio = detectImageRatio(image, article);
+          const photo = {key, src: mediaURL(src), href, id: source.id, photoIndex: source.photoIndex, seq: ++photoSeq, ratio, tileEl: null};
+          items.set(key, photo);
+          let group = groups.get(source.id);
+          if (group) {
+            group.photos.push(photo);
+            group.photos.sort((a, b) => (a.photoIndex || 99) - (b.photoIndex || 99) || a.seq - b.seq);
+            group.href = group.photos[0].href;
+            group.dirty = true;
+          } else {
+            group = {
+              id: source.id,
+              href,
+              photos: [photo],
+              mounted: false,
+              dirty: false,
+              row: null,
+              cardEl: null,
+              stripEl: null,
+              prevBtn: null,
+              nextBtn: null,
+              badgeEl: null,
+              likeBtn: null,
+              tgBtn: null
+            };
+            groups.set(source.id, group);
+          }
+          added++;
         }
       });
     });
-    if (opened && added) mountNew();
+    if (opened && added) {
+      syncMountedGroups();
+      mountNew();
+    }
     setCount();
     return added;
   }
@@ -381,7 +808,8 @@ html.${ID}-locked,body.${ID}-locked{overscroll-behavior:none!important}
     if (next === opened) return;
     opened = next;
     panel.classList.toggle('open', opened);
-    if (opened) { lockBackground(); ensureColumns(true); scan(); mountNew(); setCount(); }
+    launch.style.display = opened ? 'none' : '';
+    if (opened) { lockBackground(); scan(); rebuildLayout(); setCount(); }
     else { stopAuto(); unlockBackground(); }
   }
   function scrollTimeline() {
@@ -425,13 +853,23 @@ html.${ID}-locked,body.${ID}-locked{overscroll-behavior:none!important}
   });
   launch.onclick = () => openGallery(); panel.querySelector('.close').onclick = () => openGallery(false); autoButton.onclick = toggleAuto;
   addEventListener('keydown', e => { if (e.key === 'Escape') openGallery(false); });
-  addEventListener('resize', () => { if (opened && columnsForWidth() !== columnCount) { ensureColumns(true); mountNew(); } });
+  addEventListener('resize', () => {
+    if (!opened) return;
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      if (opened && Math.abs(containerWidth() - lastGridWidth) >= 20) rebuildLayout();
+    }, 100);
+  });
   const timelineRoot = document.body;
-  new MutationObserver(() => { clearTimeout(mutationTimer); mutationTimer = setTimeout(scan, 180); }).observe(timelineRoot, {childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'srcset']});
+  new MutationObserver(records => {
+    if (records.every(r => panel.contains(r.target))) return;
+    clearTimeout(mutationTimer);
+    mutationTimer = setTimeout(scan, 180);
+  }).observe(timelineRoot, {childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'srcset']});
   // 捕获懒加载图片只更新 currentSrc/src 的情况，MutationObserver 不一定收到属性变化。
   document.addEventListener('load', event => {
     const image = event.target;
-    if (image && image.tagName === 'IMG' && /^https:\/\/pbs\.twimg\.com\/media\//.test(image.currentSrc || image.src || '')) {
+    if (image && image.tagName === 'IMG' && !panel.contains(image) && /^https:\/\/pbs\.twimg\.com\/media\//.test(image.currentSrc || image.src || '')) {
       clearTimeout(mutationTimer); mutationTimer = setTimeout(scan, 60);
     }
   }, true);

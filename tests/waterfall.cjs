@@ -196,13 +196,14 @@ const adapterTests = [
   }
 ];
 
-async function setupWaterfallTg(html, {gmStore = {}, xhrHandler = null} = {}) {
+async function setupWaterfallTg(html, {gmStore = {}, xhrHandler = null, innerWidth = null, adapter = null} = {}) {
   const dom = new JSDOM(`<!doctype html><html><head></head><body>${html}</body></html>`, {
     url: 'https://x.com/home', runScripts: 'outside-only', pretendToBeVisual: true
   });
   const w = dom.window;
+  if (innerWidth) Object.defineProperty(w, 'innerWidth', {configurable: true, value: innerWidth});
   const store = new Map(Object.entries(gmStore));
-  const xhrCalls = [];
+  const xhrCalls = [], calls = [];
   w.GM_getValue = (key, fallback) => (store.has(key) ? store.get(key) : fallback);
   w.GM_setValue = (key, value) => store.set(key, value);
   w.GM_registerMenuCommand = () => {};
@@ -211,11 +212,12 @@ async function setupWaterfallTg(html, {gmStore = {}, xhrHandler = null} = {}) {
     xhrCalls.push(opts);
     if (xhrHandler) xhrHandler(opts);
   };
+  if (adapter) w.__X_IMAGE_WATERFALL_ACTION__ = {like: async id => { calls.push(id); return adapter(id); }};
   const source = fs.readFileSync(path.join(root, 'X Image Waterfall.user.js'), 'utf8');
   w.eval(source);
   await tick();
   w.document.querySelector('#minis-x-waterfall-button').click();
-  return {w, store, xhrCalls, close: () => w.close()};
+  return {w, store, xhrCalls, calls, close: () => w.close()};
 }
 
 const tgTests = [
@@ -232,7 +234,7 @@ const tgTests = [
     }
   },
   {
-    name: 'bridge path dispatches canonical tweet url, syncs multi-photo cards, and persists done state across reopen',
+    name: 'bridge path dispatches canonical tweet url, stitches multi-photo tweet into one card, and persists done state across reopen',
     html: article('bob', '22222', photo('bob', '22222', 'IMG1') + `<a href="/bob/status/22222/photo/2"><div data-testid="tweetPhoto">${media('IMG2')}</div></a>`),
     async check(e) {
       const pushedUrls = [];
@@ -246,21 +248,23 @@ const tgTests = [
           }));
         }, 5);
       });
+      const cards = [...e.w.document.querySelectorAll('.minis-x-waterfall-card')];
+      assert.equal(cards.length, 1);
+      const tiles = [...cards[0].querySelectorAll('.minis-x-waterfall-strip .minis-x-waterfall-tile')];
+      assert.equal(tiles.length, 2);
       const tgBtns = [...e.w.document.querySelectorAll('.minis-x-waterfall-tg')];
-      assert.equal(tgBtns.length, 2);
+      assert.equal(tgBtns.length, 1);
       tgBtns[0].click();
       await new Promise(resolve => setTimeout(resolve, 25));
       assert.deepEqual(pushedUrls, ['https://x.com/bob/status/22222']);
       assert.equal(tgBtns[0].classList.contains('done'), true);
-      assert.equal(tgBtns[1].classList.contains('done'), true);
       assert.equal(e.xhrCalls.length, 0);
 
       e.w.document.querySelector('#minis-x-waterfall-bar .close').click();
       e.w.document.querySelector('#minis-x-waterfall-button').click();
       const reopenedBtns = [...e.w.document.querySelectorAll('.minis-x-waterfall-tg')];
-      assert.equal(reopenedBtns.length, 2);
+      assert.equal(reopenedBtns.length, 1);
       assert.equal(reopenedBtns[0].classList.contains('done'), true);
-      assert.equal(reopenedBtns[1].classList.contains('done'), true);
     }
   },
   {
@@ -310,6 +314,173 @@ const tgTests = [
   }
 ];
 
+const firefoxTriptychSlide = (idx, ratio, imgId) => `<div role="presentation"><div style="aspect-ratio: ${ratio} / 1;"><div><div><a href="/Nos_V_FF14/status/2128232745222717918/photo/${idx}" role="link"><div><div data-testid="tweetPhoto"><img alt="图像" src="https://pbs.twimg.com/media/${imgId}?format=jpg&name=900x900"></div></div></a></div></div></div></div>`;
+
+const stitchTests = [
+  {
+    name: 'Firefox ScrollSnap 3-photo triptych stitches into one row card with native aspect ratios',
+    html: `<article id="nos">${permalink('Nos_V_FF14', '2128232745222717918')}<div data-testid="ScrollSnap-List">${firefoxTriptychSlide(1, '0.623083', 'HYiYWsZaUAAwExT')}${firefoxTriptychSlide(2, '0.623813', 'HYiYWsSaoAAscPu')}${firefoxTriptychSlide(3, '0.623083', 'HYiYWsNbAAAbIsR')}</div></article>`,
+    opts: {innerWidth: 1440},
+    async check(e) {
+      const rows = [...e.w.document.querySelectorAll('.minis-x-waterfall-row')];
+      assert.equal(rows.length, 1);
+      const cards = [...rows[0].querySelectorAll('.minis-x-waterfall-card')];
+      assert.equal(cards.length, 1);
+      assert.equal(cards[0].classList.contains('is-carousel'), false);
+      const tiles = [...cards[0].querySelectorAll('.minis-x-waterfall-tile')];
+      assert.equal(tiles.length, 3);
+      assert.deepEqual(
+        tiles.map(t => new URL(t.querySelector('img').src).pathname),
+        ['/media/HYiYWsZaUAAwExT', '/media/HYiYWsSaoAAscPu', '/media/HYiYWsNbAAAbIsR']
+      );
+      const flexValues = tiles.map(t => parseFloat(t.style.flexGrow || t.style.flex));
+      assert.deepEqual(flexValues, [623, 624, 623]);
+    }
+  },
+  {
+    name: 'out-of-order and late-arriving photos merge into the same card in photo index order',
+    html: article('bob', '22222', `<a href="/bob/status/22222/photo/3"><div data-testid="tweetPhoto">${media('IMG3')}</div></a>` + photo('bob', '22222', 'IMG1')),
+    opts: {innerWidth: 1200},
+    async check(e) {
+      let cards = [...e.w.document.querySelectorAll('.minis-x-waterfall-card')];
+      assert.equal(cards.length, 1);
+      let imgs = [...cards[0].querySelectorAll('.minis-x-waterfall-tile img')].map(img => new URL(img.src).pathname);
+      assert.deepEqual(imgs, ['/media/IMG1', '/media/IMG3']);
+
+      const lateLink = e.w.document.createElement('a');
+      lateLink.href = '/bob/status/22222/photo/2';
+      lateLink.innerHTML = `<div data-testid="tweetPhoto">${media('IMG2')}</div>`;
+      e.w.document.querySelector('#bob').append(lateLink);
+      await new Promise(resolve => setTimeout(resolve, 260));
+
+      cards = [...e.w.document.querySelectorAll('.minis-x-waterfall-card')];
+      assert.equal(cards.length, 1);
+      imgs = [...cards[0].querySelectorAll('.minis-x-waterfall-tile img')].map(img => new URL(img.src).pathname);
+      assert.deepEqual(imgs, ['/media/IMG1', '/media/IMG2', '/media/IMG3']);
+    }
+  },
+  {
+    name: 'outer tweet photo and quoted multi-photo tweet stay in separate cards with independent ownership',
+    html: article(
+      'alice',
+      '11111',
+      photo('alice', '11111', 'ALICE1') + quote(permalink('bob', '22222') + photo('bob', '22222', 'BOB1') + `<a href="/bob/status/22222/photo/2"><div data-testid="tweetPhoto">${media('BOB2')}</div></a>`)
+    ),
+    opts: {innerWidth: 1400, adapter: () => ({ok: true})},
+    async check(e) {
+      const cards = [...e.w.document.querySelectorAll('.minis-x-waterfall-card')];
+      assert.equal(cards.length, 2);
+      assert.equal(cards[0].dataset.tweetId, '11111');
+      assert.equal(cards[0].querySelectorAll('.minis-x-waterfall-tile').length, 1);
+      assert.equal(cards[1].dataset.tweetId, '22222');
+      assert.equal(cards[1].querySelectorAll('.minis-x-waterfall-tile').length, 2);
+
+      cards[0].querySelector('.minis-x-waterfall-like').click();
+      cards[1].querySelector('.minis-x-waterfall-like').click();
+      await tick();
+      assert.deepEqual(e.calls, ['11111', '22222']);
+    }
+  },
+  {
+    name: 'narrow viewport enables native ScrollSnap carousel mode when stitched photos would be too short',
+    html: `<article id="wide">${permalink('bob', '22222')}${[1, 2, 3, 4].map(i => `<div style="aspect-ratio: 16 / 9;"><a href="/bob/status/22222/photo/${i}">${media('W' + i)}</a></div>`).join('')}</article>`,
+    opts: {innerWidth: 390},
+    async check(e) {
+      const c = card(e);
+      assert.ok(c);
+      assert.equal(c.classList.contains('is-carousel'), true);
+      assert.equal(c.querySelectorAll('.minis-x-waterfall-tile').length, 4);
+      assert.ok(c.querySelector('.minis-x-waterfall-nav-prev'));
+      assert.ok(c.querySelector('.minis-x-waterfall-nav-next'));
+      assert.equal(c.querySelector('.minis-x-waterfall-badge').textContent, '1 / 4');
+    }
+  },
+  {
+    name: 'liked state persists across gallery close and reopen',
+    html: article('bob', '22222', photo('bob', '22222', 'IMG1') + `<a href="/bob/status/22222/photo/2"><div data-testid="tweetPhoto">${media('IMG2')}</div></a>`),
+    opts: {adapter: () => ({ok: true})},
+    async check(e) {
+      await like(e);
+      assert.equal(active(e), true);
+      assert.equal(card(e).querySelector('.minis-x-waterfall-like').textContent, '♥');
+      assert.deepEqual(e.calls, ['22222']);
+
+      e.w.document.querySelector('#minis-x-waterfall-bar .close').click();
+      e.w.document.querySelector('#minis-x-waterfall-button').click();
+      assert.equal(active(e), true);
+      assert.equal(card(e).querySelector('.minis-x-waterfall-like').textContent, '♥');
+      await like(e);
+      assert.deepEqual(e.calls, ['22222']);
+    }
+  },
+  {
+    name: 'single portrait photo never uses flex-grow < 1 on tile or card',
+    html: `<article id="a">${permalink('a', '11111')}<div style="aspect-ratio: 0.5625 / 1;"><a href="/a/status/11111/photo/1">${media('P1')}</a></div></article>`
+      + `<article id="b">${permalink('b', '22222')}<div style="aspect-ratio: 0.5625 / 1;"><a href="/b/status/22222/photo/1">${media('P2')}</a></div></article>`
+      + `<article id="c">${permalink('c', '33333')}<div style="aspect-ratio: 2.5 / 1;"><a href="/c/status/33333/photo/1">${media('P3')}</a></div></article>`,
+    opts: {innerWidth: 1440},
+    async check(e) {
+      const cards = [...e.w.document.querySelectorAll('.minis-x-waterfall-card')];
+      assert.equal(cards.length, 3);
+      for (const c of cards) {
+        const tile = c.querySelector('.minis-x-waterfall-tile');
+        const tileGrow = parseFloat(tile.style.flexGrow || tile.style.flex);
+        assert.ok(tileGrow >= 1, `expected tile flex-grow >= 1, got ${tileGrow}`);
+        const cardGrow = parseFloat(c.style.flexGrow || c.style.flex);
+        assert.ok(cardGrow === 0 || cardGrow >= 1, `expected card flex-grow === 0 or >= 1, got ${cardGrow}`);
+      }
+    }
+  },
+  {
+    name: 'narrow portrait card receives is-compact and is-narrow classes while wide card does not',
+    html: `<article id="w1">${permalink('w1', '11111')}<div style="aspect-ratio: 3 / 1;"><a href="/w1/status/11111/photo/1">${media('W1')}</a></div></article>`
+      + `<article id="n1">${permalink('n1', '22222')}<div style="aspect-ratio: 0.35 / 1;"><a href="/n1/status/22222/photo/1">${media('N1')}</a></div></article>`
+      + `<article id="w2">${permalink('w2', '33333')}<div style="aspect-ratio: 1.5 / 1;"><a href="/w2/status/33333/photo/1">${media('W2')}</a></div></article>`,
+    opts: {innerWidth: 1440},
+    async check(e) {
+      const cards = [...e.w.document.querySelectorAll('.minis-x-waterfall-card')];
+      assert.equal(cards.length, 3);
+      assert.equal(cards[0].classList.contains('is-compact'), false);
+      assert.equal(cards[0].classList.contains('is-narrow'), false);
+      assert.equal(cards[1].classList.contains('is-compact'), true);
+      assert.equal(cards[1].classList.contains('is-narrow'), true);
+      assert.equal(cards[2].classList.contains('is-compact'), false);
+      assert.equal(cards[2].classList.contains('is-narrow'), false);
+    }
+  },
+  {
+    name: 'floating launch button is hidden while gallery is open and restored on close',
+    html: article('bob', '22222', photo('bob', '22222')),
+    async check(e) {
+      const launch = e.w.document.querySelector('#minis-x-waterfall-button');
+      assert.equal(launch.style.display, 'none');
+      assert.equal(e.w.document.body.classList.contains('minis-x-waterfall-locked'), true);
+      e.w.document.querySelector('#minis-x-waterfall-bar .close').click();
+      assert.equal(launch.style.display, '');
+      assert.equal(e.w.document.body.classList.contains('minis-x-waterfall-locked'), false);
+    }
+  },
+  {
+    name: '5+ photo tweet enters carousel mode without abandoning sparse preceding open row',
+    html: `<article id="a">${permalink('a', '11111')}<div style="aspect-ratio: 0.5625 / 1;"><a href="/a/status/11111/photo/1">${media('A1')}</a></div></article>`
+      + `<article id="b">${permalink('b', '22222')}${[1, 2, 3, 4, 5, 6].map(i => `<div style="aspect-ratio: 1.5 / 1;"><a href="/b/status/22222/photo/${i}">${media('B' + i)}</a></div>`).join('')}</article>`
+      + `<article id="c">${permalink('c', '33333')}<div style="aspect-ratio: 3 / 1;"><a href="/c/status/33333/photo/1">${media('C1')}</a></div></article>`,
+    opts: {innerWidth: 1440},
+    async check(e) {
+      const rows = [...e.w.document.querySelectorAll('.minis-x-waterfall-row')];
+      assert.equal(rows.length, 2);
+      assert.deepEqual(
+        [...rows[0].querySelectorAll('.minis-x-waterfall-card')].map(c => c.dataset.tweetId),
+        ['11111', '33333']
+      );
+      const carouselCard = rows[1].querySelector('.minis-x-waterfall-card');
+      assert.equal(carouselCard.dataset.tweetId, '22222');
+      assert.equal(carouselCard.classList.contains('is-carousel'), true);
+      assert.equal(carouselCard.querySelector('.minis-x-waterfall-badge').textContent, '1 / 6');
+    }
+  }
+];
+
 (async () => {
   let passed = 0, failed = 0;
   for (const file of files) for (const t of tests) {
@@ -319,7 +490,7 @@ const tgTests = [
     finally { e?.close(); }
   }
   if (!baseline) {
-    for (const t of tgTests) {
+    for (const t of [...tgTests, ...stitchTests]) {
       let e;
       try { e = await setupWaterfallTg(t.html, t.opts); await t.check(e); passed++; console.log(`PASS X Image Waterfall.user.js: ${t.name}`); }
       catch (error) { failed++; console.log(`FAIL X Image Waterfall.user.js: ${t.name}\n${error.stack}`); }
