@@ -854,7 +854,7 @@ function renderDashboard(baseUrl) {
       <a class="btn disabled" id="inspect-bundle-btn" href="#" target="_blank">Inspect /bundle.js</a>
     </div>
     <div class="bundle-warn" id="bundle-xray-warn">
-      提示：检测到同时勾选了 <code>X Grok Visible Translator Patch.user.js</code>（依赖 <code>@grant none</code> 直接 hook 页面 <code>fetch</code>/<code>XHR</code>）与需要 <code>@grant GM_*</code> 沙箱权限的脚本。合并为同一 Bundle 后会升级为沙箱模式并开启 <code>unsafeWindow</code>，在 Firefox Xray 下可能影响 <code>window.fetch</code> 拦截；建议将 <code>X Grok Visible Translator Patch</code> 单独安装为独立 <code>[DEV]</code> 脚本（仍会自动汇总到 <code>mygmjs()</code>）。
+      提示：检测到同时勾选了依赖 <code>@grant none</code> 主世界运行（直接 hook 页面 <code>fetch</code>/<code>XHR</code> 或 <code>Element.prototype.setAttribute</code>）的脚本（如 <code>X Grok Visible Translator Patch.user.js</code>、<code>X Minimal Reading Mode.user.js</code>）与需要 <code>@grant GM_*</code> 沙箱权限的脚本。合并为同一 Bundle 后会升级为沙箱模式并开启 <code>unsafeWindow</code>，在 Firefox Xray 下可能导致主世界 hook 失效；建议将这些 <code>@grant none</code> 脚本单独安装为独立 <code>[DEV]</code> 脚本（仍会自动汇总到 <code>mygmjs()</code>）。
     </div>
   </div>
 
@@ -903,12 +903,14 @@ function renderDashboard(baseUrl) {
         checkAllBox.checked = checks.length > 0 && selected.length === checks.length;
         checkAllBox.indeterminate = selected.length > 0 && selected.length < checks.length;
 
-        const hasGrokPatch = selected.includes('X Grok Visible Translator Patch.user.js');
+        const hasMainWorldHookScript =
+          selected.includes('X Grok Visible Translator Patch.user.js') ||
+          selected.includes('X Minimal Reading Mode.user.js');
         const hasGmScript = selected.some((rel) => {
           const m = SCRIPT_METAS.find((item) => item.relPath === rel);
           return m && m.hasGmGrant;
         });
-        warnBox.classList.toggle('visible', hasGrokPatch && hasGmScript);
+        warnBox.classList.toggle('visible', hasMainWorldHookScript && hasGmScript);
 
         if (selected.length === 0) {
           installBtn.classList.add('disabled');

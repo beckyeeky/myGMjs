@@ -3,7 +3,7 @@
 // @namespace    https://github.com/beckyeeky/myGMjs
 // @author       beckyeeky
 // @license      MIT
-// @version      0.9.1
+// @version      0.10.0
 // @description  面向 Tampermonkey 的 X 图片瀑布流；同推文多图同行仿原生拼接，恢复按需 GraphQL Like，支持一键推送至 Telegram Bot，不拦截 X 启动请求。
 // @downloadURL  https://raw.githubusercontent.com/beckyeeky/myGMjs/main/X%20Image%20Waterfall.user.js
 // @updateURL    https://raw.githubusercontent.com/beckyeeky/myGMjs/main/X%20Image%20Waterfall.user.js
@@ -42,11 +42,24 @@
   const ICON_PREV = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" aria-hidden="true"><path d="M7.414 13l5.043 5.04-1.414 1.42L3.586 12l7.457-7.46 1.414 1.42L7.414 11H21v2H7.414z" fill="currentColor"/></svg>';
   const ICON_NEXT = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" aria-hidden="true"><path d="M12.957 4.54L20.414 12l-7.457 7.46-1.414-1.42L16.586 13H3v-2h13.586l-5.043-5.04 1.414-1.42z" fill="currentColor"/></svg>';
 
+  let lockStyle = document.getElementById(ID + '-lock-style');
+  if (!lockStyle) {
+    lockStyle = document.createElement('style');
+    lockStyle.id = ID + '-lock-style';
+    lockStyle.textContent = `html.${ID}-locked,body.${ID}-locked{overscroll-behavior:none!important}`;
+    document.head.append(lockStyle);
+  }
+
+  const host = document.createElement('div');
+  host.id = ID + '-host';
+  host.setAttribute('data-rx-ignore', '1');
+  host.style.cssText = 'all:initial!important;position:fixed!important;inset:0!important;z-index:2147483645!important;pointer-events:none!important;';
+  const shadowRoot = host.attachShadow({mode: 'open'});
+
   const style = document.createElement('style');
   style.textContent = `
-#${ID}-button{position:fixed;right:20px;bottom:88px;z-index:2147483646;border:0;border-radius:999px;padding:11px 16px;background:#1d9bf0;color:#fff;font:600 14px system-ui,-apple-system,sans-serif;box-shadow:0 3px 14px #0008;cursor:pointer}
-body.${ID}-locked #${ID}-button{display:none}
-html.${ID}-locked,body.${ID}-locked{overscroll-behavior:none!important}
+#${ID}-button{position:fixed;right:20px;bottom:88px;z-index:2147483646;pointer-events:auto;border:0;border-radius:999px;padding:11px 16px;background:#1d9bf0;color:#fff;font:600 14px system-ui,-apple-system,sans-serif;box-shadow:0 3px 14px #0008;cursor:pointer}
+:host(.open) #${ID}-button{display:none}
 #${ID}-panel{position:fixed;inset:0;z-index:2147483645;display:none;overflow:hidden;isolation:isolate;background:#000;color:#e7e9ea;box-sizing:border-box;pointer-events:auto;touch-action:none}#${ID}-panel.open{display:flex;flex-direction:column}
 #${ID}-bar{position:sticky;top:0;flex:0 0 54px;width:100%;z-index:10;display:flex;align-items:center;gap:10px;padding:0 14px;box-sizing:border-box;background:#16181c;color:#e7e9ea;font:14px system-ui,-apple-system,sans-serif;border-bottom:1px solid #2f3336;box-shadow:0 2px 8px #0008}#${ID}-bar strong{white-space:nowrap}#${ID}-bar .auto{margin-left:auto;background:#1d9bf0;color:#fff}#${ID}-bar .close{background:#2f3336;color:#e7e9ea}#${ID}-bar button{border:0;border-radius:18px;padding:7px 10px;font-weight:700;cursor:pointer}#${ID}-bar button:active{transform:scale(.96)}
 #${ID}-viewport{position:relative;flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;background:#000;padding:10px 14px 30px;box-sizing:border-box}
@@ -86,12 +99,12 @@ html.${ID}-locked,body.${ID}-locked{overscroll-behavior:none!important}
 #${ID}-toast{position:absolute;left:50%;bottom:22px;z-index:20;transform:translate(-50%,12px);max-width:min(90vw,420px);padding:9px 16px;border-radius:999px;background:rgba(22,24,28,.94);border:1px solid rgba(255,255,255,.14);color:#e7e9ea;font:600 13px/1.35 system-ui,-apple-system,sans-serif;text-align:center;box-shadow:0 6px 22px rgba(0,0,0,.55);opacity:0;pointer-events:none;transition:opacity .18s ease,transform .18s ease}#${ID}-toast.show{opacity:1;transform:translate(-50%,0)}#${ID}-toast.ok{border-color:rgba(0,186,124,.55);color:#6ee7b7}#${ID}-toast.err{border-color:rgba(244,33,46,.55);color:#fda4af}
 @media (max-width:600px){#${ID}-bar{flex-basis:52px;padding:0 10px;gap:7px}#${ID}-viewport{padding:8px 8px 20px}#${ID}-grid,.${ID}-row{gap:8px}#${ID}-count{font-size:12px}#${ID}-bar button{padding:7px 9px}.${ID}-like,.${ID}-tg,.${ID}-tag{width:32px;height:32px}.${ID}-card.is-compact .${ID}-like,.${ID}-card.is-compact .${ID}-tg,.${ID}-card.is-compact .${ID}-tag,.${ID}-card.is-narrow .${ID}-like,.${ID}-card.is-narrow .${ID}-tg,.${ID}-card.is-narrow .${ID}-tag{width:26px;height:26px}.${ID}-actions{gap:4px}}
 `;
-  document.head.append(style);
 
   const launch = document.createElement('button'); launch.id = ID + '-button'; launch.textContent = '图片瀑布流';
   const panel = document.createElement('section'); panel.id = ID + '-panel';
   panel.innerHTML = `<div id="${ID}-bar"><strong>图片瀑布流</strong><span id="${ID}-count">0 张</span><button class="auto" type="button">自动加载</button><button class="close" type="button">关闭</button></div><div id="${ID}-viewport"><main id="${ID}-grid"></main></div><div id="${ID}-toast" role="status" aria-live="polite"></div>`;
-  document.body.append(launch, panel);
+  shadowRoot.append(style, launch, panel);
+  document.body.append(host);
   const grid = panel.querySelector('#' + ID + '-grid');
   const counter = panel.querySelector('#' + ID + '-count');
   const autoButton = panel.querySelector('.auto');
@@ -796,10 +809,12 @@ html.${ID}-locked,body.${ID}-locked{overscroll-behavior:none!important}
   let pageScrollY = 0;
   function lockBackground() {
     pageScrollY = window.scrollY || window.pageYOffset || 0;
+    document.documentElement.dataset.xWaterfallOpen = '1';
     document.documentElement.classList.add(ID + '-locked');
     document.body.classList.add(ID + '-locked');
   }
   function unlockBackground() {
+    delete document.documentElement.dataset.xWaterfallOpen;
     document.documentElement.classList.remove(ID + '-locked');
     document.body.classList.remove(ID + '-locked');
   }
@@ -807,6 +822,7 @@ html.${ID}-locked,body.${ID}-locked{overscroll-behavior:none!important}
     const next = value ?? !opened;
     if (next === opened) return;
     opened = next;
+    host.classList.toggle('open', opened);
     panel.classList.toggle('open', opened);
     launch.style.display = opened ? 'none' : '';
     if (opened) { lockBackground(); scan(); rebuildLayout(); setCount(); }
@@ -862,14 +878,14 @@ html.${ID}-locked,body.${ID}-locked{overscroll-behavior:none!important}
   });
   const timelineRoot = document.body;
   new MutationObserver(records => {
-    if (records.every(r => panel.contains(r.target))) return;
+    if (records.every(r => r.target === host || host.contains(r.target) || panel.contains(r.target))) return;
     clearTimeout(mutationTimer);
     mutationTimer = setTimeout(scan, 180);
   }).observe(timelineRoot, {childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'srcset']});
   // 捕获懒加载图片只更新 currentSrc/src 的情况，MutationObserver 不一定收到属性变化。
   document.addEventListener('load', event => {
     const image = event.target;
-    if (image && image.tagName === 'IMG' && !panel.contains(image) && /^https:\/\/pbs\.twimg\.com\/media\//.test(image.currentSrc || image.src || '')) {
+    if (image !== host && image && image.tagName === 'IMG' && !host.contains(image) && !panel.contains(image) && /^https:\/\/pbs\.twimg\.com\/media\//.test(image.currentSrc || image.src || '')) {
       clearTimeout(mutationTimer); mutationTimer = setTimeout(scan, 60);
     }
   }, true);

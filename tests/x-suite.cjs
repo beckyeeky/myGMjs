@@ -791,7 +791,7 @@ test('X Enhancement Suite hides bottom-right floating drawer buttons by default 
   try {
     const css = defaultBoot.w.document.querySelector('#x-suite-style').textContent;
     const ruleMatches = css.match(
-      /\[data-testid="GrokDrawer"\],\s*\[data-testid="chat-drawer-root"\],\s*\[data-testid="DMDrawer"\]\s*\{\s*display:\s*none !important;\s*\}/g,
+      /:root:not\(\[data-rx\]\):not\(\[data-x-minimal-active="1"\]\)\s+\[data-testid="GrokDrawer"\],\s*:root:not\(\[data-rx\]\):not\(\[data-x-minimal-active="1"\]\)\s+\[data-testid="chat-drawer-root"\],\s*:root:not\(\[data-rx\]\):not\(\[data-x-minimal-active="1"\]\)\s+\[data-testid="DMDrawer"\]\s*\{\s*display:\s*none !important;\s*\}/g,
     );
     assert.equal(ruleMatches?.length, 1);
     assert.doesNotMatch(css, /#layers\b/);
@@ -866,6 +866,85 @@ test('X Enhancement Suite bridges x-suite:tg-push CustomEvent to Jingyu Bot and 
     assert.deepEqual(ackIds, ['req-1', 'req-2']);
     assert.equal(xhrCalls.length, 1);
     assert.deepEqual(results[1], { requestId: 'req-2', ok: false, error: '无效的推文链接' });
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('X Enhancement Suite gates layout rules behind non-minimal selector and marks custom UI with data-rx-ignore', () => {
+  const { dom, w } = bootSuite('<article><div role="group"></div></article>', {
+    widenTimeline: true,
+    forceLeft: true,
+    hideSidebar: true,
+    hideBanner: true,
+    hideFloatingDrawers: true,
+    mediaFilterButtonStyle: true,
+    hoverPreview: true,
+    screenshotButton: true,
+    telegramBotButton: true,
+    telegramOnlyWithPhoto: false,
+  });
+  try {
+    const css = w.document.querySelector('#x-suite-style').textContent;
+    const prefix = ':root:not\\(\\[data-rx\\]\\):not\\(\\[data-x-minimal-active="1"\\]\\)';
+    assert.match(css, new RegExp(`${prefix}\\s+\\[data-testid="primaryColumn"\\]`));
+    assert.match(css, new RegExp(`${prefix}\\s+\\[data-testid="sidebarColumn"\\]`));
+    assert.match(css, new RegExp(`${prefix}\\s+\\[role="banner"\\]`));
+    assert.match(css, new RegExp(`${prefix}\\s+#react-root > div`));
+    assert.match(css, new RegExp(`${prefix}\\s+nav\\[role="navigation"\\] > button:first-child`));
+    assert.match(css, /:root:is\(\[data-rx\], \[data-x-minimal-active="1"\]\)\s+\.tm-screenshot-btn/);
+    assert.match(css, /:root:is\(\[data-rx\], \[data-x-minimal-active="1"\]\)\s+\.jy-tg-btn/);
+    assert.match(css, /#tm-preview-container[\s\S]*z-index:\s*2147483638/);
+    assert.match(css, /#x-suite-settings-overlay[\s\S]*z-index:\s*2147483640/);
+    assert.match(css, /#x-suite-toast[\s\S]*z-index:\s*2147483641/);
+
+    const shotWrap = w.document.querySelector('.tm-screenshot-btn-container');
+    const tgWrap = w.document.querySelector('.jy-tg-btn-wrap');
+    assert.equal(shotWrap.dataset.rxIgnore, '1');
+    assert.equal(shotWrap.dataset.xCustomUi, '1');
+    assert.equal(tgWrap.dataset.rxIgnore, '1');
+    assert.equal(tgWrap.dataset.xCustomUi, '1');
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('X Enhancement Suite bridges minimal reading mode toggle/settings and toasts when absent', () => {
+  const { dom, w, menus } = bootSuite('<main></main>');
+  try {
+    const toggleMenu = menus.get('📖 切换极简阅读模式 (Alt+Shift+R)');
+    const tuneMenu = menus.get('🎛️ 打开极简阅读设置 (Ctrl+K)');
+    assert.equal(typeof toggleMenu, 'function');
+    assert.equal(typeof tuneMenu, 'function');
+
+    // Absent: shows toast without throwing
+    toggleMenu();
+    assert.match(w.document.querySelector('#x-suite-toast')?.textContent || '', /未检测到 X Minimal Reading Mode/);
+
+    // Present: dispatches CustomEvents from both modal buttons and GM menus
+    w.document.documentElement.dataset.xMinimalReady = '1';
+    w.document.documentElement.dataset.xMinimalActive = '1';
+    let toggleEvents = 0;
+    let openSettingsEvents = 0;
+    w.addEventListener('x-minimal:toggle', () => { toggleEvents += 1; });
+    w.addEventListener('x-minimal:open-settings', () => { openSettingsEvents += 1; });
+
+    toggleMenu();
+    tuneMenu();
+    assert.equal(toggleEvents, 1);
+    assert.equal(openSettingsEvents, 1);
+
+    menus.get('⚙️ X 综合增强套件设置')();
+    const overlay = w.document.querySelector('#x-suite-settings-overlay');
+    assert.equal(overlay.getAttribute('data-rx-ignore'), '1');
+    const toggleBtn = overlay.querySelector('button[data-action="minimal-toggle"]');
+    assert.match(toggleBtn.textContent, /关闭极简阅读/);
+    toggleBtn.click();
+    assert.equal(toggleEvents, 2);
+
+    menus.get('⚙️ X 综合增强套件设置')();
+    w.document.querySelector('#x-suite-settings-dialog button[data-action="minimal-tune"]').click();
+    assert.equal(openSettingsEvents, 2);
   } finally {
     dom.window.close();
   }

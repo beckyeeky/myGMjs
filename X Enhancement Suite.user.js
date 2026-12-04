@@ -2,7 +2,7 @@
 // @name         X Enhancement Suite
 // @name:zh-CN   X (Twitter) 综合增强套件
 // @namespace    https://github.com/beckyeeky/myGMjs
-// @version      1.1.2
+// @version      1.2.0
 // @description  Unified, conflict-free X/Twitter enhancements: layout controls, media filter patch, right-side hover preview, tweet screenshot button, and Jingyu Telegram Bot button (individually toggleable).
 // @author       beckyeeky (incorporating X Preview by @pueka_3 and Telegram Bot button by jingyu)
 // @license      MIT
@@ -95,34 +95,36 @@
     const rules = [];
     const primaryMax = sanitizeCssLength(cfg.primaryColumnMaxWidth, DEFAULT_CONFIG.primaryColumnMaxWidth);
     const leftWidth = sanitizeCssLength(cfg.forceLeftWidth, DEFAULT_CONFIG.forceLeftWidth);
+    const NOT_MINIMAL = ':root:not([data-rx]):not([data-x-minimal-active="1"])';
+    const IN_MINIMAL = ':root:is([data-rx], [data-x-minimal-active="1"])';
 
     if (cfg.hideBanner) {
-      rules.push('[role="banner"] { display: none !important; }');
+      rules.push(`${NOT_MINIMAL} [role="banner"] { display: none !important; }`);
     }
     if (cfg.hideSidebar) {
-      rules.push('[data-testid="sidebarColumn"] { display: none !important; }');
+      rules.push(`${NOT_MINIMAL} [data-testid="sidebarColumn"] { display: none !important; }`);
     }
     if (cfg.hideTweetText) {
-      rules.push('[data-testid="tweetText"] { display: none !important; }');
+      rules.push(`${NOT_MINIMAL} [data-testid="tweetText"] { display: none !important; }`);
     }
     if (cfg.hideFloatingDrawers) {
       rules.push(
-        '[data-testid="GrokDrawer"], [data-testid="chat-drawer-root"], [data-testid="DMDrawer"] { display: none !important; }',
+        `${NOT_MINIMAL} [data-testid="GrokDrawer"], ${NOT_MINIMAL} [data-testid="chat-drawer-root"], ${NOT_MINIMAL} [data-testid="DMDrawer"] { display: none !important; }`,
       );
     }
     if (cfg.widenTimeline) {
-      rules.push(`[data-testid="primaryColumn"] { max-width: ${primaryMax} !important; }`);
+      rules.push(`${NOT_MINIMAL} [data-testid="primaryColumn"] { max-width: ${primaryMax} !important; }`);
     }
     if (cfg.forceLeft) {
       rules.push(`
-        #react-root > div,
-        #react-root > div > div,
-        #react-root > div > div > div {
+        ${NOT_MINIMAL} #react-root > div,
+        ${NOT_MINIMAL} #react-root > div > div,
+        ${NOT_MINIMAL} #react-root > div > div > div {
           justify-content: flex-start !important;
           align-items: flex-start !important;
           margin-left: 0 !important;
         }
-        #react-root > div > div > div > div {
+        ${NOT_MINIMAL} #react-root > div > div > div > div {
           max-width: ${leftWidth} !important;
           width: ${leftWidth} !important;
           flex-shrink: 0 !important;
@@ -132,7 +134,7 @@
     }
     if (cfg.mediaFilterButtonStyle) {
       rules.push(`
-        nav[role="navigation"] > button:first-child {
+        ${NOT_MINIMAL} nav[role="navigation"] > button:first-child {
           font-size: 12px !important;
           padding: 5px 10px !important;
           background-color: #1DA1F2 !important;
@@ -143,7 +145,7 @@
           margin-right: 10px !important;
           transition: background-color 0.3s !important;
         }
-        nav[role="navigation"] > button:first-child:hover {
+        ${NOT_MINIMAL} nav[role="navigation"] > button:first-child:hover {
           background-color: #1a91da !important;
         }
       `);
@@ -181,6 +183,26 @@
           -webkit-font-smoothing: antialiased !important;
           -moz-osx-font-smoothing: grayscale !important;
           text-rendering: optimizeLegibility !important;
+        }
+        ${IN_MINIMAL} .${SCREENSHOT_WRAP_CLASS} {
+          display: inline-flex !important;
+          align-items: center !important;
+          margin-left: 4px !important;
+        }
+        ${IN_MINIMAL} .${SCREENSHOT_BTN_CLASS} {
+          display: inline-flex !important;
+          align-items: center !important;
+          justify-content: center !important;
+          width: 24px !important;
+          height: 24px !important;
+          margin: 0 !important;
+          padding: 0 !important;
+          color: var(--rx-ink-3, rgb(113, 118, 123)) !important;
+        }
+        ${IN_MINIMAL} .${SCREENSHOT_BTN_CLASS} svg {
+          display: block !important;
+          width: 15px !important;
+          height: 15px !important;
         }
       `);
     }
@@ -236,6 +258,26 @@
           from { transform: rotate(0deg); }
           to { transform: rotate(360deg); }
         }
+        ${IN_MINIMAL} .${TG_WRAP_CLASS} {
+          display: inline-flex !important;
+          align-items: center !important;
+          margin-left: 2px !important;
+        }
+        ${IN_MINIMAL} .${TG_BTN_CLASS} {
+          display: inline-flex !important;
+          align-items: center !important;
+          justify-content: center !important;
+          width: 24px !important;
+          height: 24px !important;
+          margin: 0 !important;
+          padding: 0 !important;
+          color: var(--rx-ink-3, rgb(113, 118, 123)) !important;
+        }
+        ${IN_MINIMAL} .${TG_BTN_CLASS} svg {
+          display: block !important;
+          width: 15px !important;
+          height: 15px !important;
+        }
       `);
     }
     if (cfg.hoverPreview) {
@@ -250,7 +292,7 @@
           display: none;
           align-items: center;
           justify-content: center;
-          z-index: 999999;
+          z-index: 2147483638;
           pointer-events: none;
           opacity: 0;
           transition: opacity 0.15s ease-out;
@@ -275,7 +317,7 @@
       #x-suite-settings-overlay {
         position: fixed;
         inset: 0;
-        z-index: 9999999;
+        z-index: 2147483640;
         background: rgba(0, 0, 0, 0.55);
         display: flex;
         align-items: center;
@@ -490,7 +532,7 @@
         bottom: 32px;
         left: 50%;
         transform: translateX(-50%);
-        z-index: 10000000;
+        z-index: 2147483641;
         background: #1d9bf0;
         color: #fff;
         padding: 10px 18px;
@@ -522,6 +564,7 @@
     document.getElementById('x-suite-toast')?.remove();
     const toast = document.createElement('div');
     toast.id = 'x-suite-toast';
+    toast.setAttribute('data-rx-ignore', '1');
     toast.textContent = message;
     document.body.appendChild(toast);
     setTimeout(() => toast.remove(), 2500);
@@ -1631,6 +1674,7 @@
         layoutSandbox = document.createElement('div');
         layoutSandbox.className = 'tm-screenshot-capture';
         layoutSandbox.dataset.screenshotIgnore = '1';
+        layoutSandbox.dataset.rxIgnore = '1';
         layoutSandbox.style.cssText = `
           position: fixed;
           left: -99999px;
@@ -2072,6 +2116,7 @@
       captureContainer = document.createElement('div');
       captureContainer.className = 'tm-screenshot-capture';
       captureContainer.dataset.screenshotIgnore = '1';
+      captureContainer.dataset.rxIgnore = '1';
       captureContainer.style.cssText = `
         position: fixed;
         left: -99999px;
@@ -2194,6 +2239,8 @@
     const container = document.createElement('div');
     container.className = SCREENSHOT_WRAP_CLASS;
     container.dataset.screenshotIgnore = '1';
+    container.dataset.xCustomUi = '1';
+    container.dataset.rxIgnore = '1';
 
     const button = document.createElement('button');
     button.className = SCREENSHOT_BTN_CLASS;
@@ -2343,6 +2390,8 @@
     const wrap = document.createElement('div');
     wrap.className = `css-g5y9jx r-18u37iz r-1h0z5md ${TG_WRAP_CLASS}`;
     wrap.dataset.screenshotIgnore = '1';
+    wrap.dataset.xCustomUi = '1';
+    wrap.dataset.rxIgnore = '1';
 
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -2505,6 +2554,7 @@
     if (!container) {
       container = document.createElement('div');
       container.id = PREVIEW_CONTAINER_ID;
+      container.setAttribute('data-rx-ignore', '1');
       document.body.appendChild(container);
     }
     if (!img) {
@@ -2738,6 +2788,7 @@
 
     const overlay = document.createElement('div');
     overlay.id = 'x-suite-settings-overlay';
+    overlay.setAttribute('data-rx-ignore', '1');
 
     const dialog = document.createElement('div');
     dialog.id = 'x-suite-settings-dialog';
@@ -2891,6 +2942,8 @@
         <button type="button" class="primary" data-action="save">保存并应用</button>
         <button type="button" data-action="tg-cred">配置 TG Bot 凭据</button>
         <button type="button" data-action="grok">Grok 翻译设置</button>
+        <button type="button" data-action="minimal-toggle">${isMinimalReadingReady() ? (isMinimalReadingActive() ? '📖 关闭极简阅读' : '📖 开启极简阅读') : '📖 极简阅读（未安装）'}</button>
+        <button type="button" data-action="minimal-tune">🎛️ 极简阅读设置</button>
         <button type="button" data-action="reset">恢复默认</button>
         <button type="button" data-action="close">关闭</button>
       </div>
@@ -2918,6 +2971,16 @@
       if (action === 'grok') {
         overlay.remove();
         openGrokTranslatorSettings();
+        return;
+      }
+      if (action === 'minimal-toggle') {
+        overlay.remove();
+        toggleMinimalReadingMode();
+        return;
+      }
+      if (action === 'minimal-tune') {
+        overlay.remove();
+        openMinimalReadingSettings();
         return;
       }
       if (action === 'reset') {
@@ -2967,9 +3030,42 @@
     window.dispatchEvent(new CustomEvent('x-grok-translator:open-settings'));
   }
 
+  function isMinimalReadingReady() {
+    const html = document.documentElement;
+    return Boolean(
+      html &&
+        (html.dataset.xMinimalReady === '1' ||
+          html.hasAttribute('data-rx-userscript') ||
+          html.hasAttribute('data-rx')),
+    );
+  }
+
+  function isMinimalReadingActive() {
+    const html = document.documentElement;
+    return Boolean(html && (html.dataset.xMinimalActive === '1' || html.hasAttribute('data-rx')));
+  }
+
+  function toggleMinimalReadingMode() {
+    if (!isMinimalReadingReady()) {
+      showToast('未检测到 X Minimal Reading Mode 脚本');
+      return;
+    }
+    window.dispatchEvent(new CustomEvent('x-minimal:toggle'));
+  }
+
+  function openMinimalReadingSettings() {
+    if (!isMinimalReadingReady()) {
+      showToast('未检测到 X Minimal Reading Mode 脚本');
+      return;
+    }
+    window.dispatchEvent(new CustomEvent('x-minimal:open-settings'));
+  }
+
   gmMenu('⚙️ X 综合增强套件设置', openSettingsModal);
   gmMenu('✈️ 配置镜屿 TG Bot 参数', promptBotConfig);
   gmMenu('🌐 打开 Grok 翻译设置', openGrokTranslatorSettings);
+  gmMenu('📖 切换极简阅读模式 (Alt+Shift+R)', toggleMinimalReadingMode);
+  gmMenu('🎛️ 打开极简阅读设置 (Ctrl+K)', openMinimalReadingSettings);
 
   // ───────────────────────────────────────── Lifecycle
   let domInitialized = false;

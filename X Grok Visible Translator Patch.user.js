@@ -5,7 +5,7 @@
 // @name:ja      X Grok 自動翻訳（ネイティブ優先）
 // @name:ko      X Grok 자동 번역 (기본 번역 우선)
 // @namespace    ben/x-grok-visible-translator
-// @version      1.1.0
+// @version      1.1.1
 // @description  Translates visible posts into X's interface language (or a custom target language), preferring X's native control, and rewrites Grok translation dst_lang requests in one unified hook.
 // @description:zh-TW 僅翻譯可視貼文；可跟隨 X 介面語言或自訂目標語言，優先使用 X 原生翻譯，並統一改寫 Grok 翻譯請求語言。
 // @description:zh-CN 仅翻译可见帖子；可跟随 X 界面语言或自定义目标语言，优先使用 X 原生翻译，并统一改写 Grok 翻译请求目标语言。
@@ -730,13 +730,14 @@
     document.getElementById('grok-tl-toast')?.remove();
     const toast = document.createElement('div');
     toast.id = 'grok-tl-toast';
+    toast.setAttribute('data-rx-ignore', '1');
     toast.textContent = message;
     toast.style.cssText = [
       'position: fixed',
       'bottom: 40px',
       'left: 50%',
       'transform: translateX(-50%)',
-      'z-index: 99999999',
+      'z-index: 2147483641',
       'background: #1d9bf0',
       'color: #fff',
       'padding: 10px 20px',
@@ -758,10 +759,11 @@
 
     const overlay = document.createElement('div');
     overlay.id = 'grok-tl-picker-overlay';
+    overlay.setAttribute('data-rx-ignore', '1');
     overlay.style.cssText = [
       'position: fixed',
       'inset: 0',
-      'z-index: 9999999',
+      'z-index: 2147483640',
       'background: rgba(0,0,0,0.5)',
       'display: flex',
       'align-items: center',

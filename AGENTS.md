@@ -2,7 +2,7 @@
 
 ## Repository Structure
 
-- **Root `*.user.js`**: Standalone active single-file userscripts installed directly via GitHub raw URLs (4 consolidated X scripts + 4 non-X scripts).
+- **Root `*.user.js`**: Standalone active single-file userscripts installed directly via GitHub raw URLs (5 consolidated X scripts + 4 non-X scripts).
 - **`archive/`**: Superseded / frozen userscripts preserved for reference and git history (excluded from `scripts/dev-server.mjs`).
 - **`dist/`**: Shared helper scripts loaded via `@require` (e.g. `dist/x-like-adapter.js`).
 - **`AI-Chat-Export/`**: Merged subproject (`gemini-chat-copier.user.js`, `grok-chat-copier.user.js`) with preserved git history.
@@ -18,6 +18,7 @@
   - Continue feature and compatibility development in this repo freely.
   - **Always preserve** the original author's credit (`@author llpgf (original); beckyeeky (fork)`), upstream references (`@source`, `@homepageURL`), and `@license MIT`.
 - **`Twitter X Original Image Links.user.js`** is an `AGPL-3.0-or-later` compatibility fork based on `marp`'s GreasyFork script 376120 — keep `@author`, `@source`, and `@license` intact.
+- **`X Minimal Reading Mode.user.js`** is maintained as a `GPL-3.0-only` userscript fork of [`os6/x-minimal`](https://github.com/os6/x-minimal) (with full corresponding source patch preserved in [`patches/x-minimal-firefox-userscript.patch`](./patches/x-minimal-firefox-userscript.patch)) — keep `@author`, `@source`, and `@license GPL-3.0-only` intact, and keep `@grant none` for Firefox Xray safety.
 - **Never commit** personal credentials, bot tokens, or Tampermonkey backup `.storage.json` / `.options.json` files.
 
 ## Userscript Conventions (Firefox + Tampermonkey)
@@ -28,7 +29,7 @@
 - **CSP safety on `x.com` / `twitter.com`**: Do not inject inline `<script>` elements or inline `on*` event attributes. Inject CSS idempotently via `<style id="...">` or `GM_addStyle`.
 - **Cross-origin requests**: Use `GM_xmlhttpRequest` (or `GM.xmlHttpRequest`) and declare `@connect` explicitly instead of relying on page `fetch`.
 - **SPA DOM observation**: Prefer `MutationObserver` with idempotent `data-*` markers or element ID checks over brittle `setTimeout` polling.
-- **Hook conflict awareness on X**: `X Grok Visible Translator Patch.user.js` owns the single `@run-at document-start` `fetch` / `XMLHttpRequest` hook for `/2/grok/translation.json` (intentionally keeping `@grant none` for Firefox Xray wrapper safety). `X Enhancement Suite.user.js` owns the single shared CSS stylesheet (`#x-suite-style`) and tweet action-bar `MutationObserver`, while `Twitter X Original Image Links.user.js` owns the `pbs.twimg.com/media/` uncrop + `data-x-orig-image-url` resolver. Check existing hooks before adding another `document-start` network hook or image `MutationObserver`.
+- **Hook conflict awareness on X**: `X Grok Visible Translator Patch.user.js` owns the single `@run-at document-start` `fetch` / `XMLHttpRequest` hook for `/2/grok/translation.json` (intentionally keeping `@grant none` for Firefox Xray wrapper safety). `X Minimal Reading Mode.user.js` owns the single `@run-at document-start` `@grant none` `Element.prototype.setAttribute` stamper (skipping `[data-rx-ignore]` subtrees and deferring auto-translation when `html[data-x-grok-translator-ready="1"]` is set). `X Enhancement Suite.user.js` owns the single shared CSS stylesheet (`#x-suite-style`, yielding layout rules when `html[data-rx]` / `html[data-x-minimal-active="1"]` is active) and tweet action-bar `MutationObserver`, `Twitter X Original Image Links.user.js` owns the `pbs.twimg.com/media/` uncrop + `data-x-orig-image-url` resolver, and `X Image Waterfall.user.js` isolates its UI inside `#minis-x-waterfall-host` Shadow DOM (`data-rx-ignore="1"` + `html[data-x-waterfall-open="1"]`). Check existing hooks before adding another `document-start` network/DOM hook or image `MutationObserver`.
 
 ## Local Debugging & Verification
 

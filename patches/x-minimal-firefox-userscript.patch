@@ -1,0 +1,538 @@
+diff --git a/entrypoints/stamp.content.ts b/entrypoints/stamp.content.ts
+index 530ee89..238db57 100644
+--- a/entrypoints/stamp.content.ts
++++ b/entrypoints/stamp.content.ts
+@@ -76,6 +76,12 @@ export default defineContentScript({
+         return;
+       }
+       if (name === 'data-testid' || name === 'role' || name === 'aria-label' || name === 'aria-modal') {
++        if (
++          get.call(this, 'data-rx-ignore') !== null ||
++          this.closest?.('[data-rx-ignore], .tm-screenshot-capture, #minis-x-waterfall-host, #x-suite-settings-overlay, #grok-tl-picker-overlay')
++        ) {
++          return set.call(this, name, value);
++        }
+         load();
+         if (exact) {
+           try {
+diff --git a/entrypoints/x.content/capture.ts b/entrypoints/x.content/capture.ts
+index d27a343..7ea9b97 100644
+--- a/entrypoints/x.content/capture.ts
++++ b/entrypoints/x.content/capture.ts
+@@ -33,14 +33,14 @@ export function issueUrl(ctx: Ctx, kind: 'page' | 'popup'): string {
+   }
+   const page = kind === 'popup' ? 'a menu, hover card or popup' : (PAGE[ctx.route] ?? 'another page');
+   const where = `${page} (${ctx.app === 'classic' ? "X's classic app" : ctx.app === 'next' ? "X's new app" : "X's app not detected"})`;
+-  const browserName = /(Edg|OPR|Chrome)\/(\d+)/.exec(navigator.userAgent);
++  const browserName = /(Firefox|Edg|OPR|Chrome)\/(\d+)/.exec(navigator.userAgent);
+   const os = /Mac/.test(navigator.platform) ? 'macOS' : /Win/.test(navigator.platform) ? 'Windows' : /Linux/.test(navigator.platform) ? 'Linux' : navigator.platform;
+   const q = new URLSearchParams({
+     template: 'bug.yml',
+     title: `[${page}] `,
+     page: where,
+     version,
+-    browser: `${browserName ? `${{ Edg: 'Edge', OPR: 'Opera', Chrome: 'Chrome' }[browserName[1]!]} ${browserName[2]}` : 'unknown'} on ${os}`,
++    browser: `${browserName ? `${{ Firefox: 'Firefox', Edg: 'Edge', OPR: 'Opera', Chrome: 'Chrome' }[browserName[1]!]} ${browserName[2]}` : 'unknown'} on ${os}`,
+   });
+   return `${home}/issues/new?${q}`;
+ }
+@@ -67,7 +67,7 @@ export async function capture(ctx: Ctx, mode: 'copy' | 'send' | 'report' = 'copy
+     } catch {
+       // the extension was reloaded under this tab
+     }
+-    const ua = /(Edg|OPR|Chrome)\/[\d.]+/.exec(navigator.userAgent)?.[0] ?? 'browser';
++    const ua = /(Firefox|Edg|OPR|Chrome)\/[\d.]+/.exec(navigator.userAgent)?.[0] ?? 'browser';
+     lines.push(`x-minimal report · v${version} · ${ua} · ${navigator.platform} · names, text and links removed`, `settings ${JSON.stringify(ctx.settings)}`);
+   }
+   lines.push(
+diff --git a/entrypoints/x.content/index.ts b/entrypoints/x.content/index.ts
+index 515dadb..ac1dc52 100644
+--- a/entrypoints/x.content/index.ts
++++ b/entrypoints/x.content/index.ts
+@@ -235,6 +235,7 @@ export default defineContentScript({
+       if (!style.isConnected) html.append(style);
+       if (!sheets.isConnected) html.append(sheets);
+       toggleAttr('data-rx', s.enabled && !bare);
++      syncMinimalPublicState(s.enabled && !bare);
+       setEnabled(s.enabled);
+       document.querySelector('[data-testid="xchatEmbedRoute"]')?.shadowRoot?.querySelector('style#x-minimal-chat')?.toggleAttribute('media', false);
+       if (!s.enabled) document.querySelector('[data-testid="xchatEmbedRoute"]')?.shadowRoot?.querySelector('style#x-minimal-chat')?.setAttribute('media', 'not all');
+@@ -392,6 +393,12 @@ export default defineContentScript({
+       if (on) html.setAttribute(name, '');
+       else html.removeAttribute(name);
+     }
++    function syncMinimalPublicState(active: boolean) {
++      html.dataset.xMinimalReady = '1';
++      if (active) html.dataset.xMinimalActive = '1';
++      else delete html.dataset.xMinimalActive;
++      window.dispatchEvent(new CustomEvent('x-minimal:state', { detail: { active, enabled: s.enabled } }));
++    }
+ 
+     function detectApp() {
+       if (app) return;
+@@ -480,6 +487,10 @@ export default defineContentScript({
+       ui.update(s);
+       ui.route(location.pathname, route);
+     };
++    window.addEventListener('x-minimal:open-settings', () => {
++      startUi();
++      ui?.openTune();
++    });
+ 
+     // ── Routes ───────────────────────────────────────────────────────────────
+ 
+@@ -544,6 +555,7 @@ export default defineContentScript({
+       if (nowBare !== bare) {
+         bare = nowBare;
+         toggleAttr('data-rx', s.enabled && !bare);
++        syncMinimalPublicState(s.enabled && !bare);
+         syncSheets();
+       }
+       // Search results are posts (each with its own line); explore's tabs are modules.
+@@ -2255,7 +2267,7 @@ export default defineContentScript({
+     );
+ 
+     function watchTranslations() {
+-      if (!s.enabled || !s.translate) return;
++      if (!s.enabled || !s.translate || html.dataset.xGrokTranslatorReady === '1') return;
+       for (const art of document.querySelectorAll<HTMLElement>('main article, [aria-modal="true"] article')) {
+         const id = postId(art) ?? '';
+         if (art.dataset.rxTrId === id) continue;
+@@ -2318,7 +2330,7 @@ export default defineContentScript({
+     // X's own button: "Show translation" in feeds, "Translate post" on a
+     // post's page. It can render a beat after the post, so look a few times.
+     function translatePost(art: HTMLElement, tries = 4) {
+-      if (!art.isConnected) return;
++      if (html.dataset.xGrokTranslatorReady === '1' || !art.isConnected) return;
+       for (const el of art.querySelectorAll<HTMLElement>('span, button, [role="button"]')) {
+         // Only X's own control: never words inside a post, a quoted post, a name or a link, which anyone can
+         // write ("Show translation" as a display name or a reply would otherwise be clicked, and open it).
+@@ -2336,6 +2348,7 @@ export default defineContentScript({
+     // opens the post, where X's "Translate post" is clicked for you.
+     const myLang = (html.lang || navigator.language || 'en').slice(0, 2).toLowerCase();
+     function offerTranslate(art: Element): boolean {
++      if (html.dataset.xGrokTranslatorReady === '1') return true;
+       // (An opened post too: X does not offer its own translation for every
+       // language there. If X's line does turn up, this word is taken away.)
+       if (art.parentElement?.closest('article')) return true;
+@@ -3028,7 +3041,7 @@ export default defineContentScript({
+         if (inset > 0 && inset < 120) box.style.setProperty('--rx-inset', `${inset}px`);
+       }
+     }
+-    const QUIET = '[data-testid="videoPlayer"], [data-testid="videoComponent"], [role="tooltip"], [role="progressbar"]';
++    const QUIET = '[data-testid="videoPlayer"], [data-testid="videoComponent"], [role="tooltip"], [role="progressbar"], [data-rx-ignore], .tm-screenshot-capture, #minis-x-waterfall-host, #x-suite-settings-overlay, #x-suite-toast, #tm-preview-container, #grok-tl-picker-overlay, #grok-tl-toast';
+     const schedule = () => {
+       if (timer) return;
+       timer = window.setTimeout(() => requestAnimationFrame(run), Math.max(0, 120 - (performance.now() - last)));
+@@ -3603,6 +3616,12 @@ function stamp(el: Element, name?: string | null, old?: string | null) {
+   }
+ }
+ function stampTree(root: Element) {
++  if (
++    root.hasAttribute?.('data-rx-ignore') ||
++    root.closest?.('[data-rx-ignore], .tm-screenshot-capture, #minis-x-waterfall-host, #x-suite-settings-overlay, #grok-tl-picker-overlay')
++  ) {
++    return;
++  }
+   // Marks of our own that arrive already on a new element (things the script
+   // builds and inserts): marks put on X's elements are seen by the observer.
+   if (root !== document.documentElement) for (const a of root.attributes) if (a.name.startsWith('data-rx-')) seen(a.name);
+diff --git a/entrypoints/x.content/ui.ts b/entrypoints/x.content/ui.ts
+index 9cbac45..9595ba0 100644
+--- a/entrypoints/x.content/ui.ts
++++ b/entrypoints/x.content/ui.ts
+@@ -39,6 +39,7 @@ export type Ui = {
+   railRight: () => number;
+   toast: (msg: string, action?: { label: string; run: () => void }) => void;
+   scrolling: (on: boolean) => void;
++  openTune: () => void;
+ };
+ 
+ type Cmd = {
+@@ -506,6 +507,13 @@ export function mountUi(d: Deps): Ui {
+   addEventListener(
+     'keydown',
+     (e) => {
++      if (
++        document.documentElement.dataset.xWaterfallOpen === '1' ||
++        document.getElementById('x-suite-settings-overlay') ||
++        document.getElementById('grok-tl-picker-overlay')
++      ) {
++        return;
++      }
+       const k = e.key.toLowerCase();
+       if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && k === 'k') {
+         e.preventDefault();
+@@ -551,6 +559,9 @@ export function mountUi(d: Deps): Ui {
+       asideEl.hidden = !parts.length;
+       asideEl.innerHTML = `<span>set aside</span><span>${parts.join(' · ')}</span><button type="button">${isShown ? 'hide' : 'show'}</button>`;
+     },
++    openTune() {
++      open('', 'tune');
++    },
+   };
+ }
+ 
+diff --git a/env.d.ts b/env.d.ts
+index f0e8173..2e0bf74 100644
+--- a/env.d.ts
++++ b/env.d.ts
+@@ -2,4 +2,6 @@ declare const __E2E__: boolean;
+ declare const __DEV__: boolean;
+ declare const __RECEIVER__: string;
+ declare const __RECEIVER_TOKEN__: string;
++declare const __VERSION__: string;
++declare function __rxSetBrowser(shim: unknown): void;
+ declare module '*.css?inline' { const css: string; export default css; }
+diff --git a/package.json b/package.json
+index e1521bc..963a80a 100644
+--- a/package.json
++++ b/package.json
+@@ -14,6 +14,7 @@
+   "scripts": {
+     "dev": "wxt",
+     "build": "wxt build",
++    "build:userscript": "bun scripts/build-userscript.ts",
+     "zip": "wxt zip",
+     "check": "tsc --noEmit && bun tests/siblint.ts",
+     "postinstall": "wxt prepare",
+diff --git a/scripts/build-userscript.ts b/scripts/build-userscript.ts
+new file mode 100644
+index 0000000..56144bc
+--- /dev/null
++++ b/scripts/build-userscript.ts
+@@ -0,0 +1,132 @@
++// Builds a single-file Firefox / cross-browser userscript (.output/userscript/x-minimal.user.js)
++// using Bun.build with zero extra dependencies.
++import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
++import { dirname, resolve } from 'node:path';
++
++const root = resolve(import.meta.dirname, '..');
++const pkg = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')) as {
++  version: string;
++  description: string;
++  homepage?: string;
++  author?: string;
++  license?: string;
++};
++
++const minify = process.argv.includes('--minify');
++const outDir = resolve(root, '.output/userscript');
++const outFile = resolve(outDir, 'x-minimal.user.js');
++
++/**
++ * Strips CSS block comments outside quoted strings and drops empty lines without
++ * rewriting selectors or folding rules into CSS nesting (required by groupRules()
++ * in entrypoints/x.content/index.ts, matching wxt.config.ts cssTarget: 'chrome105').
++ */
++function stripCssComments(css: string): string {
++  let out = '';
++  let quote = '';
++  for (let i = 0; i < css.length; i++) {
++    const ch = css[i]!;
++    if (quote) {
++      out += ch;
++      if (ch === '\\' && i + 1 < css.length) {
++        out += css[++i]!;
++      } else if (ch === quote) {
++        quote = '';
++      }
++      continue;
++    }
++    if (ch === '"' || ch === "'") {
++      quote = ch;
++      out += ch;
++      continue;
++    }
++    if (ch === '/' && css[i + 1] === '*') {
++      const end = css.indexOf('*/', i + 2);
++      if (end === -1) break;
++      i = end + 1;
++      continue;
++    }
++    out += ch;
++  }
++  return out
++    .split('\n')
++    .map((line) => line.trim())
++    .filter(Boolean)
++    .join('\n');
++}
++
++const inlineCssPlugin: Bun.BunPlugin = {
++  name: 'inline-css',
++  setup(build) {
++    build.onResolve({ filter: /\.css\?inline$/ }, (args) => {
++      const cleanPath = args.path.replace(/\?inline$/, '');
++      return {
++        path: resolve(dirname(args.importer), cleanPath),
++        namespace: 'inline-css',
++      };
++    });
++    build.onLoad({ filter: /.*/, namespace: 'inline-css' }, (args) => {
++      const raw = readFileSync(args.path, 'utf8');
++      const css = stripCssComments(raw);
++      return {
++        contents: `export default ${JSON.stringify(css)};`,
++        loader: 'js',
++      };
++    });
++  },
++};
++
++const result = await Bun.build({
++  entrypoints: [resolve(root, 'userscript/entry.ts')],
++  target: 'browser',
++  format: 'iife',
++  minify,
++  define: {
++    __DEV__: 'false',
++    __E2E__: 'false',
++    __RECEIVER__: '""',
++    __RECEIVER_TOKEN__: '""',
++    __VERSION__: JSON.stringify(pkg.version),
++    'browser.storage': '__rxBrowser.storage',
++    'browser.runtime': '__rxBrowser.runtime',
++    defineContentScript: '__rxDefineContentScript',
++  },
++  plugins: [inlineCssPlugin],
++});
++
++if (!result.success) {
++  for (const log of result.logs) console.error(log);
++  process.exit(1);
++}
++
++const bundle = await result.outputs[0]!.text();
++const homepage = pkg.homepage ?? 'https://github.com/os6/x-minimal';
++const header = [
++  '// ==UserScript==',
++  '// @name         X Minimal Reading Mode (x–minimal)',
++  '// @name:zh-CN   X 极简阅读模式 (x–minimal)',
++  '// @namespace    https://github.com/beckyeeky/myGMjs',
++  `// @version      ${pkg.version}-mygmjs.1`,
++  '// @description  Restyles X (Twitter) as one quiet column in dark or light with words in place of icons; conflict-safe Firefox/Tampermonkey fork of os6/x-minimal.',
++  '// @description:zh-CN 将 X (Twitter) 重排为安静的单栏极简阅读视图（文字替代图标）；面向 Firefox + Tampermonkey 的 os6/x-minimal 防冲突适配版。',
++  '// @author       Cody Collier (original); beckyeeky (userscript fork)',
++  `// @source       ${homepage}`,
++  '// @homepageURL  https://github.com/beckyeeky/myGMjs',
++  `// @license      ${pkg.license ?? 'GPL-3.0-only'}`,
++  '// @updateURL    https://raw.githubusercontent.com/beckyeeky/myGMjs/main/X%20Minimal%20Reading%20Mode.user.js',
++  '// @downloadURL  https://raw.githubusercontent.com/beckyeeky/myGMjs/main/X%20Minimal%20Reading%20Mode.user.js',
++  '// @match        https://x.com/*',
++  '// @match        https://twitter.com/*',
++  '// @match        https://pro.x.com/*',
++  '// @match        https://pro.twitter.com/*',
++  '// @run-at       document-start',
++  '// @grant        none',
++  '// ==/UserScript==',
++  '',
++].join('\n');
++
++const wrapped = `${header}(() => {\n'use strict';\nlet __rxBrowser;\nconst __rxDefineContentScript = (config) => config;\nconst __rxSetBrowser = (shim) => { __rxBrowser = shim; };\n${bundle}\n})();\n`;
++
++mkdirSync(outDir, { recursive: true });
++writeFileSync(outFile, wrapped, 'utf8');
++console.log(`Built ${outFile} (${(Buffer.byteLength(wrapped, 'utf8') / 1024).toFixed(1)} KB)`);
+diff --git a/userscript/entry.ts b/userscript/entry.ts
+new file mode 100644
+index 0000000..c30b203
+--- /dev/null
++++ b/userscript/entry.ts
+@@ -0,0 +1,17 @@
++// Userscript entry point: initializes the browser.* shim, runs stamp.content.ts first
++// (so Element.prototype.setAttribute is hooked before X mounts), then starts x.content.
++import { createBrowserShim, installToggleShortcut } from './shim';
++import stamp from '../entrypoints/stamp.content';
++import xContent from '../entrypoints/x.content/index';
++
++const GUARD_ATTR = 'data-rx-userscript';
++const html = document.documentElement;
++
++if (html && !html.hasAttribute(GUARD_ATTR)) {
++  html.setAttribute(GUARD_ATTR, '');
++  const shim = createBrowserShim();
++  __rxSetBrowser(shim);
++  (stamp.main as () => void)();
++  (xContent.main as () => void)();
++  installToggleShortcut(shim);
++}
+diff --git a/userscript/shim.ts b/userscript/shim.ts
+new file mode 100644
+index 0000000..71abff3
+--- /dev/null
++++ b/userscript/shim.ts
+@@ -0,0 +1,173 @@
++// Lightweight browser.* shim for the standalone Firefox / cross-browser userscript build.
++// Runs inside the userscript IIFE with `@grant none` (page MAIN world) so Firefox's
++// XrayWrapper never blocks stamp.content.ts's Element.prototype.setAttribute hook or
++// __reactFiber* reads, and no globals are leaked onto window.
++import { KEY, sanitize } from '../lib/settings';
++
++const STORAGE_PREFIX = 'rx:us:';
++const REPO_HOME = 'https://github.com/os6/x-minimal';
++
++type StorageChange = { oldValue?: unknown; newValue?: unknown };
++type StorageListener = (changes: Record<string, StorageChange>, areaName: string) => void;
++
++export type BrowserShim = {
++  storage: {
++    local: {
++      get: (keys?: string | string[] | Record<string, unknown> | null) => Promise<Record<string, unknown>>;
++      set: (items: Record<string, unknown>) => Promise<void>;
++    };
++    onChanged: {
++      addListener: (fn: StorageListener) => void;
++      removeListener: (fn: StorageListener) => void;
++    };
++  };
++  runtime: {
++    getManifest: () => { version: string; homepage_url: string };
++    sendMessage: (msg: unknown) => Promise<unknown>;
++  };
++};
++
++function parseStored(raw: string | null): unknown {
++  if (raw === null) return undefined;
++  try {
++    return JSON.parse(raw);
++  } catch {
++    return undefined;
++  }
++}
++
++export function createBrowserShim(): BrowserShim {
++  const listeners = new Set<StorageListener>();
++
++  const notify = (changes: Record<string, StorageChange>) => {
++    if (!Object.keys(changes).length) return;
++    for (const fn of listeners) {
++      try {
++        fn(changes, 'local');
++      } catch {
++        // Keep other listeners isolated.
++      }
++    }
++  };
++
++  window.addEventListener('storage', (e) => {
++    if (e.storageArea !== localStorage || !e.key || !e.key.startsWith(STORAGE_PREFIX)) return;
++    const key = e.key.slice(STORAGE_PREFIX.length);
++    notify({
++      [key]: {
++        oldValue: parseStored(e.oldValue),
++        newValue: parseStored(e.newValue),
++      },
++    });
++  });
++
++  return {
++    storage: {
++      local: {
++        async get(keys) {
++          const out: Record<string, unknown> = {};
++          const readKey = (k: string, fallback?: unknown) => {
++            try {
++              const v = parseStored(localStorage.getItem(STORAGE_PREFIX + k));
++              if (v !== undefined) out[k] = v;
++              else if (fallback !== undefined) out[k] = fallback;
++            } catch {
++              if (fallback !== undefined) out[k] = fallback;
++            }
++          };
++
++          if (typeof keys === 'string') {
++            readKey(keys);
++          } else if (Array.isArray(keys)) {
++            for (const k of keys) readKey(k);
++          } else if (keys && typeof keys === 'object') {
++            for (const [k, fallback] of Object.entries(keys)) readKey(k, fallback);
++          } else {
++            try {
++              for (let i = 0; i < localStorage.length; i++) {
++                const full = localStorage.key(i);
++                if (full?.startsWith(STORAGE_PREFIX)) readKey(full.slice(STORAGE_PREFIX.length));
++              }
++            } catch {
++              // Storage unavailable.
++            }
++          }
++          return out;
++        },
++
++        async set(items) {
++          const changes: Record<string, StorageChange> = {};
++          for (const [k, newValue] of Object.entries(items)) {
++            let oldValue: unknown;
++            try {
++              oldValue = parseStored(localStorage.getItem(STORAGE_PREFIX + k));
++              localStorage.setItem(STORAGE_PREFIX + k, JSON.stringify(newValue));
++            } catch {
++              continue;
++            }
++            changes[k] = { oldValue, newValue };
++          }
++          notify(changes);
++        },
++      },
++
++      onChanged: {
++        addListener(fn) {
++          listeners.add(fn);
++        },
++        removeListener(fn) {
++          listeners.delete(fn);
++        },
++      },
++    },
++
++    runtime: {
++      getManifest() {
++        return {
++          version: typeof __VERSION__ === 'string' ? __VERSION__ : '0.0.0',
++          homepage_url: REPO_HOME,
++        };
++      },
++
++      async sendMessage(msg) {
++        const m = msg as { type?: string; url?: string } | null;
++        if (m?.type === 'rx:issue' && typeof m.url === 'string' && m.url.startsWith(`${REPO_HOME}/issues/new?`)) {
++          window.open(m.url, '_blank', 'noopener');
++          return true;
++        }
++        return undefined;
++      },
++    },
++  };
++}
++
++/** Replaces the extension's background command (Alt+Shift+R / ⌥⇧R) to toggle x–minimal across tabs. */
++export function installToggleShortcut(shim: BrowserShim): void {
++  if (document.documentElement) {
++    document.documentElement.dataset.xMinimalReady = '1';
++  }
++  const setEnabled = (next?: boolean) => {
++    void shim.storage.local.get(KEY).then((got) => {
++      const s = sanitize(got[KEY]);
++      s.enabled = typeof next === 'boolean' ? next : !s.enabled;
++      return shim.storage.local.set({ [KEY]: s });
++    });
++  };
++  window.addEventListener('x-minimal:toggle', () => {
++    setEnabled();
++  });
++  window.addEventListener('x-minimal:set-enabled', (ev) => {
++    const enabled = (ev as CustomEvent<{ enabled?: boolean }>).detail?.enabled;
++    if (typeof enabled === 'boolean') setEnabled(enabled);
++  });
++  window.addEventListener(
++    'keydown',
++    (e) => {
++      if (!e.altKey || !e.shiftKey || e.ctrlKey || e.metaKey || e.code !== 'KeyR') return;
++      e.preventDefault();
++      e.stopImmediatePropagation();
++      setEnabled();
++    },
++    true,
++  );
++}
