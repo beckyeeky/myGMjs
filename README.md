@@ -41,7 +41,6 @@
 | --- | --- | --- |
 | [B 站评论导出（iOS）](./bilibili-comment-export-markdown-ios.user.js) | 从视频页或播放列表页导出评论和楼中楼为 Markdown，可通过系统分享或存储 | [安装](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/bilibili-comment-export-markdown-ios.user.js) |
 | [FF14 装备术语翻译](./FF14%20Equipment%20Term%20Translator.user.js) | 在 `ff14-fc.com` 将日文装备术语翻译为中文 | [安装](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/FF14%20Equipment%20Term%20Translator.user.js) |
-| [Eorzea Collection 装备中文化](./Replace%20na.finalfantasyxiv.com%20with%20jp.finalfantasyxiv.com.user.js) | 装备名显示国服中文，悬停看装备资料，点击直达灰机 Wiki | [安装](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/Replace%20na.finalfantasyxiv.com%20with%20jp.finalfantasyxiv.com.user.js) |
 | [Google Sheets 文本选择](./Google%20Sheets%20HTML%20View%20Class%20Remover.user.js) | 在表格的 `htmlview` 页面恢复文本选择与复制 | [安装](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/Google%20Sheets%20HTML%20View%20Class%20Remover.user.js) |
 
 ### 子项目

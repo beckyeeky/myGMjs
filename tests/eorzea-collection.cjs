@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { JSDOM } = require('jsdom');
 
-const script = fs.readFileSync(path.join(__dirname, '..',
+const script = fs.readFileSync(path.join(__dirname, '..', 'archive',
     'Replace na.finalfantasyxiv.com with jp.finalfantasyxiv.com.user.js'), 'utf8');
 const settle = () => new Promise(resolve => setImmediate(resolve));
 

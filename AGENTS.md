@@ -2,7 +2,7 @@
 
 ## Repository Structure
 
-- **Root `*.user.js`**: Standalone active single-file userscripts installed directly via GitHub raw URLs (5 consolidated X scripts + 4 non-X scripts).
+- **Root `*.user.js`**: Standalone active single-file userscripts installed directly via GitHub raw URLs (5 consolidated X scripts + 3 non-X scripts).
 - **`archive/`**: Superseded / frozen userscripts preserved for reference and git history (excluded from `scripts/dev-server.mjs`).
 - **`dist/`**: Shared helper scripts loaded via `@require` (e.g. `dist/x-like-adapter.js`).
 - **`AI-Chat-Export/`**: Merged subproject (`gemini-chat-copier.user.js`, `grok-chat-copier.user.js`) with preserved git history.
