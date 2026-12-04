@@ -57,7 +57,49 @@ index 515dadb..ac1dc52 100644
        setEnabled(s.enabled);
        document.querySelector('[data-testid="xchatEmbedRoute"]')?.shadowRoot?.querySelector('style#x-minimal-chat')?.toggleAttribute('media', false);
        if (!s.enabled) document.querySelector('[data-testid="xchatEmbedRoute"]')?.shadowRoot?.querySelector('style#x-minimal-chat')?.setAttribute('media', 'not all');
-@@ -392,6 +393,12 @@ export default defineContentScript({
+@@ -278,4 +279,21 @@ export default defineContentScript({
++    const classicGroundKey = 'rx:classic-ground';
++    const nativeGround = () => document.cookie.match(/(?:^|;\s*)night_mode=([^;]*)/)?.[1] ?? null;
++    function writeNativeGround(value: string | null) {
++      const domain = location.hostname.replace(/^(www|pro)\./, '');
++      document.cookie = `night_mode=${value ?? ''}; domain=.${domain}; path=/; max-age=${value === null ? 0 : 31536000}; secure; samesite=lax`;
++    }
++    function restoreNativeGround() {
++      try {
++        const saved = JSON.parse(sessionStorage.getItem(classicGroundKey) ?? 'null');
++        sessionStorage.removeItem(classicGroundKey);
++        sessionStorage.removeItem('rx:ground');
++        if (!saved || saved.applied !== nativeGround()) return;
++        writeNativeGround(saved.original);
++        if (nativeGround() === saved.original) location.reload();
++      } catch {}
++    }
+     function applyGround() {
+       if (app === 'classic') {
++        if (!s.enabled) restoreNativeGround();
+         themeDirty = true; // the setting may have changed: look again
+         return classicTheme();
+@@ -337,3 +355,3 @@ export default defineContentScript({
+-      if (s.enabled && bg && bg !== 'rgba(0, 0, 0, 0)') {
++      if (s.enabled && !bare && bg && bg !== 'rgba(0, 0, 0, 0)') {
+         const [r0 = 0, g0 = 0, b0 = 0] = bg.match(/\d+/g)?.map(Number) ?? [];
+         const isDark = 0.2126 * r0 + 0.7152 * g0 + 0.0722 * b0 < 128;
+@@ -351,5 +369,13 @@ export default defineContentScript({
+           try {
++            const current = nativeGround();
++            const saved = JSON.parse(sessionStorage.getItem(classicGroundKey) ?? 'null');
++            const applied = wantDark ? '2' : '0';
++            if (current === applied) return;
++            sessionStorage.setItem(classicGroundKey, JSON.stringify({
++              original: saved && saved.applied === current ? saved.original : current,
++              applied,
++            }));
+             sessionStorage.setItem('rx:ground', want);
+-            document.cookie = `night_mode=${wantDark ? 2 : 0}; domain=.${location.hostname.replace(/^(www|pro)\./, '')}; path=/; max-age=31536000; secure; samesite=lax`;
++            writeNativeGround(applied);
+             location.reload();
+             return;
+@@ -392,6 +418,12 @@ export default defineContentScript({
        if (on) html.setAttribute(name, '');
        else html.removeAttribute(name);
      }
@@ -70,7 +112,7 @@ index 515dadb..ac1dc52 100644
  
      function detectApp() {
        if (app) return;
-@@ -480,6 +487,10 @@ export default defineContentScript({
+@@ -480,6 +512,10 @@ export default defineContentScript({
        ui.update(s);
        ui.route(location.pathname, route);
      };
@@ -81,7 +123,7 @@ index 515dadb..ac1dc52 100644
  
      // ── Routes ───────────────────────────────────────────────────────────────
  
-@@ -544,6 +555,7 @@ export default defineContentScript({
+@@ -544,6 +580,7 @@ export default defineContentScript({
        if (nowBare !== bare) {
          bare = nowBare;
          toggleAttr('data-rx', s.enabled && !bare);
@@ -89,7 +131,7 @@ index 515dadb..ac1dc52 100644
          syncSheets();
        }
        // Search results are posts (each with its own line); explore's tabs are modules.
-@@ -2255,7 +2267,7 @@ export default defineContentScript({
+@@ -2255,7 +2292,7 @@ export default defineContentScript({
      );
  
      function watchTranslations() {
@@ -98,7 +140,7 @@ index 515dadb..ac1dc52 100644
        for (const art of document.querySelectorAll<HTMLElement>('main article, [aria-modal="true"] article')) {
          const id = postId(art) ?? '';
          if (art.dataset.rxTrId === id) continue;
-@@ -2318,7 +2330,7 @@ export default defineContentScript({
+@@ -2318,7 +2355,7 @@ export default defineContentScript({
      // X's own button: "Show translation" in feeds, "Translate post" on a
      // post's page. It can render a beat after the post, so look a few times.
      function translatePost(art: HTMLElement, tries = 4) {
@@ -107,7 +149,7 @@ index 515dadb..ac1dc52 100644
        for (const el of art.querySelectorAll<HTMLElement>('span, button, [role="button"]')) {
          // Only X's own control: never words inside a post, a quoted post, a name or a link, which anyone can
          // write ("Show translation" as a display name or a reply would otherwise be clicked, and open it).
-@@ -2336,6 +2348,7 @@ export default defineContentScript({
+@@ -2336,6 +2373,7 @@ export default defineContentScript({
      // opens the post, where X's "Translate post" is clicked for you.
      const myLang = (html.lang || navigator.language || 'en').slice(0, 2).toLowerCase();
      function offerTranslate(art: Element): boolean {
@@ -115,7 +157,7 @@ index 515dadb..ac1dc52 100644
        // (An opened post too: X does not offer its own translation for every
        // language there. If X's line does turn up, this word is taken away.)
        if (art.parentElement?.closest('article')) return true;
-@@ -3028,7 +3041,7 @@ export default defineContentScript({
+@@ -3028,7 +3066,7 @@ export default defineContentScript({
          if (inset > 0 && inset < 120) box.style.setProperty('--rx-inset', `${inset}px`);
        }
      }
@@ -124,7 +166,7 @@ index 515dadb..ac1dc52 100644
      const schedule = () => {
        if (timer) return;
        timer = window.setTimeout(() => requestAnimationFrame(run), Math.max(0, 120 - (performance.now() - last)));
-@@ -3603,6 +3616,12 @@ function stamp(el: Element, name?: string | null, old?: string | null) {
+@@ -3603,6 +3641,12 @@ function stamp(el: Element, name?: string | null, old?: string | null) {
    }
  }
  function stampTree(root: Element) {
