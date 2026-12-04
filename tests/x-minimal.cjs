@@ -4,7 +4,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { JSDOM } = require('jsdom');
+const { JSDOM, VirtualConsole } = require('jsdom');
 
 const root = path.resolve(__dirname, '..');
 const minimalSource = fs.readFileSync(path.join(root, 'X Minimal Reading Mode.user.js'), 'utf8');
@@ -18,11 +18,13 @@ function bootMinimal(html = '<main><div data-testid="primaryColumn"></div></main
     url: options.url || 'https://x.com/home',
     runScripts: 'outside-only',
     pretendToBeVisual: true,
+    virtualConsole: options.virtualConsole,
   });
   const w = dom.window;
   if (options.cookie !== null) {
     w.document.cookie = options.cookie ?? 'twid=u%3D12345';
   }
+  options.prepare?.(w);
   if (options.grokReady) {
     w.document.documentElement.dataset.xGrokTranslatorReady = '1';
   }
@@ -147,6 +149,37 @@ test('X Minimal Reading Mode exposes ready/active markers and responds to events
     assert.equal(html.dataset.xMinimalActive, undefined);
   } finally {
     close();
+  }
+});
+
+test('X Minimal Reading Mode restores the classic display cookie when it is disabled', async () => {
+  for (const original of [null, '0']) {
+    const navigation = [];
+    const virtualConsole = new VirtualConsole();
+    virtualConsole.on('jsdomError', (error) => navigation.push(error.message));
+    const { w, close } = bootMinimal(undefined, {
+      virtualConsole,
+      prepare(win) {
+        win.document.body.style.backgroundColor = 'rgb(255, 255, 255)';
+        if (original !== null) {
+          win.document.cookie = `night_mode=${original}; domain=.x.com; path=/; secure`;
+        }
+      },
+    });
+    try {
+      await tick();
+      assert.match(w.document.cookie, /night_mode=2/);
+      assert.equal(navigation.length, 1);
+      w.document.body.style.backgroundColor = 'rgb(0, 0, 0)';
+      w.dispatchEvent(new w.CustomEvent('x-minimal:toggle'));
+      await tick();
+      assert.equal(w.document.cookie.match(/night_mode=([^;]*)/)?.[1] ?? null, original);
+      assert.equal(w.sessionStorage.getItem('rx:classic-ground'), null);
+      assert.equal(w.document.documentElement.hasAttribute('data-rx'), false);
+      assert.equal(navigation.length, 2);
+    } finally {
+      close();
+    }
   }
 });
 

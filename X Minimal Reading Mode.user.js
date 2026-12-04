@@ -2,7 +2,7 @@
 // @name         X Minimal Reading Mode (x–minimal)
 // @name:zh-CN   X 极简阅读模式 (x–minimal)
 // @namespace    https://github.com/beckyeeky/myGMjs
-// @version      1.0.4-mygmjs.1
+// @version      1.0.4-mygmjs.2
 // @description  Restyles X (Twitter) as one quiet column in dark or light with words in place of icons; conflict-safe Firefox/Tampermonkey fork of os6/x-minimal.
 // @description:zh-CN 将 X (Twitter) 重排为安静的单栏极简阅读视图（文字替代图标）；面向 Firefox + Tampermonkey 的 os6/x-minimal 防冲突适配版。
 // @author       Cody Collier (original); beckyeeky (userscript fork)
@@ -6985,8 +6985,26 @@ ${[...new Set(bad)].map((b) => `       ${b}`).join("\n")}` : `  ✓  ${p.name} (
         if (!s.enabled || app === "classic") return null;
         return ground() === "ink" ? "dark" : "light";
       }
+      const classicGroundKey = "rx:classic-ground";
+      const nativeGround = () => document.cookie.match(/(?:^|;\s*)night_mode=([^;]*)/)?.[1] ?? null;
+      function writeNativeGround(value) {
+        const domain = location.hostname.replace(/^(www|pro)\./, "");
+        document.cookie = `night_mode=${value ?? ""}; domain=.${domain}; path=/; max-age=${value === null ? 0 : 31536000}; secure; samesite=lax`;
+      }
+      function restoreNativeGround() {
+        try {
+          const saved = JSON.parse(sessionStorage.getItem(classicGroundKey) ?? "null");
+          sessionStorage.removeItem(classicGroundKey);
+          sessionStorage.removeItem("rx:ground");
+          if (!saved || saved.applied !== nativeGround()) return;
+          writeNativeGround(saved.original);
+          if (nativeGround() === saved.original) location.reload();
+        } catch {
+        }
+      }
       function applyGround() {
         if (app === "classic") {
+          if (!s.enabled) restoreNativeGround();
           themeDirty = true;
           return classicTheme();
         }
@@ -7024,7 +7042,7 @@ ${[...new Set(bad)].map((b) => `       ${b}`).join("\n")}` : `  ✓  ${p.name} (
           document.body.style.setProperty("--rx-bg", bg);
           document.body.style.setProperty("--rx-surface", bg);
         }
-        if (s.enabled && bg && bg !== "rgba(0, 0, 0, 0)") {
+        if (s.enabled && !bare && bg && bg !== "rgba(0, 0, 0, 0)") {
           const [r0 = 0, g0 = 0, b0 = 0] = bg.match(/\d+/g)?.map(Number) ?? [];
           const isDark = 0.2126 * r0 + 0.7152 * g0 + 0.0722 * b0 < 128;
           const want = ground();
@@ -7039,8 +7057,16 @@ ${[...new Set(bad)].map((b) => `       ${b}`).join("\n")}` : `  ✓  ${p.name} (
           if (isDark !== wantDark && tried !== want && typing) themeDirty = true;
           else if (isDark !== wantDark && tried !== want) {
             try {
+              const current = nativeGround();
+              const saved = JSON.parse(sessionStorage.getItem(classicGroundKey) ?? "null");
+              const applied = wantDark ? "2" : "0";
+              if (current === applied) return;
+              sessionStorage.setItem(classicGroundKey, JSON.stringify({
+                original: saved && saved.applied === current ? saved.original : current,
+                applied
+              }));
               sessionStorage.setItem("rx:ground", want);
-              document.cookie = `night_mode=${wantDark ? 2 : 0}; domain=.${location.hostname.replace(/^(www|pro)\./, "")}; path=/; max-age=31536000; secure; samesite=lax`;
+              writeNativeGround(applied);
               location.reload();
               return;
             } catch {
