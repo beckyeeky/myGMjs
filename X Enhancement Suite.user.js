@@ -2,7 +2,7 @@
 // @name         X Enhancement Suite
 // @name:zh-CN   X (Twitter) 综合增强套件
 // @namespace    https://github.com/beckyeeky/myGMjs
-// @version      1.2.0
+// @version      1.2.1
 // @description  Unified, conflict-free X/Twitter enhancements: layout controls, media filter patch, right-side hover preview, tweet screenshot button, and Jingyu Telegram Bot button (individually toggleable).
 // @author       beckyeeky (incorporating X Preview by @pueka_3 and Telegram Bot button by jingyu)
 // @license      MIT
@@ -355,6 +355,15 @@
         font-weight: 700;
         color: #1d9bf0;
         margin-bottom: 6px;
+      }
+      #x-suite-settings-dialog fieldset.x-suite-layout {
+        border: 0;
+        padding: 0;
+        margin: 0;
+        min-width: 0;
+      }
+      #x-suite-settings-dialog fieldset.x-suite-layout:disabled {
+        opacity: 0.65;
       }
       #x-suite-settings-dialog label.x-suite-row {
         display: flex;
@@ -2795,10 +2804,15 @@
 
     dialog.innerHTML = `
       <h2>X Enhancement Suite 设置</h2>
-      <div class="x-suite-sub">模块化开关即时生效 · 保存后持久记住</div>
 
       <div class="x-suite-group">
         <div class="x-suite-group-title">版面与样式</div>
+        <div class="x-suite-sub" data-minimal-status role="status"></div>
+        <div class="x-suite-actions">
+          <button type="button" data-action="minimal-toggle"></button>
+          <button type="button" data-action="minimal-tune">🎛️ 极简阅读设置</button>
+        </div>
+        <fieldset class="x-suite-layout" aria-label="套件版面设置">
         <label class="x-suite-row">
           <span>加宽时间线主列 (primaryColumn)</span>
           <input type="checkbox" data-key="widenTimeline">
@@ -2835,6 +2849,7 @@
           <span>美化第三方媒体过滤按钮</span>
           <input type="checkbox" data-key="mediaFilterButtonStyle">
         </label>
+        </fieldset>
       </div>
 
       <div class="x-suite-group">
@@ -2942,8 +2957,6 @@
         <button type="button" class="primary" data-action="save">保存并应用</button>
         <button type="button" data-action="tg-cred">配置 TG Bot 凭据</button>
         <button type="button" data-action="grok">Grok 翻译设置</button>
-        <button type="button" data-action="minimal-toggle">${isMinimalReadingReady() ? (isMinimalReadingActive() ? '📖 关闭极简阅读' : '📖 开启极简阅读') : '📖 极简阅读（未安装）'}</button>
-        <button type="button" data-action="minimal-tune">🎛️ 极简阅读设置</button>
         <button type="button" data-action="reset">恢复默认</button>
         <button type="button" data-action="close">关闭</button>
       </div>
@@ -2974,7 +2987,6 @@
         return;
       }
       if (action === 'minimal-toggle') {
-        overlay.remove();
         toggleMinimalReadingMode();
         return;
       }
@@ -3020,6 +3032,7 @@
 
     overlay.appendChild(dialog);
     document.body.appendChild(overlay);
+    syncMinimalSettings();
   }
 
   function openGrokTranslatorSettings() {
@@ -3043,6 +3056,23 @@
   function isMinimalReadingActive() {
     const html = document.documentElement;
     return Boolean(html && (html.dataset.xMinimalActive === '1' || html.hasAttribute('data-rx')));
+  }
+
+  function syncMinimalSettings() {
+    const dialog = document.getElementById('x-suite-settings-dialog');
+    if (!dialog) return;
+    const ready = isMinimalReadingReady();
+    const active = isMinimalReadingActive();
+    dialog.querySelector('.x-suite-layout').disabled = active;
+    dialog.querySelector('[data-minimal-status]').textContent = active
+      ? '当前由极简阅读管理版面。关闭极简阅读后，套件版面设置会自动恢复。'
+      : '当前使用套件版面设置，保存后立即应用。';
+    const toggle = dialog.querySelector('[data-action="minimal-toggle"]');
+    toggle.textContent = ready
+      ? (active ? '📖 关闭极简阅读' : '📖 开启极简阅读')
+      : '📖 极简阅读（未安装）';
+    toggle.disabled = !ready;
+    dialog.querySelector('[data-action="minimal-tune"]').disabled = !ready;
   }
 
   function toggleMinimalReadingMode() {
@@ -3081,6 +3111,11 @@
     domInitialized = true;
 
     applyAllModules();
+
+    new MutationObserver(syncMinimalSettings).observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-rx', 'data-rx-userscript', 'data-x-minimal-active', 'data-x-minimal-ready'],
+    });
 
     const observer = new MutationObserver((mutations) => {
       if (!config.screenshotButton && !config.telegramBotButton) return;

@@ -909,7 +909,7 @@ test('X Enhancement Suite gates layout rules behind non-minimal selector and mar
   }
 });
 
-test('X Enhancement Suite bridges minimal reading mode toggle/settings and toasts when absent', () => {
+test('X Enhancement Suite switches layout ownership without losing pending settings', async () => {
   const { dom, w, menus } = bootSuite('<main></main>');
   try {
     const toggleMenu = menus.get('📖 切换极简阅读模式 (Alt+Shift+R)');
@@ -938,9 +938,29 @@ test('X Enhancement Suite bridges minimal reading mode toggle/settings and toast
     const overlay = w.document.querySelector('#x-suite-settings-overlay');
     assert.equal(overlay.getAttribute('data-rx-ignore'), '1');
     const toggleBtn = overlay.querySelector('button[data-action="minimal-toggle"]');
+    const layout = overlay.querySelector('.x-suite-layout');
+    const width = layout.querySelector('[data-key="primaryColumnMaxWidth"]');
+    const screenshot = overlay.querySelector('[data-key="screenshotButton"]');
+    assert.equal(layout.disabled, true);
+    assert.equal(screenshot.matches(':disabled'), false);
     assert.match(toggleBtn.textContent, /关闭极简阅读/);
     toggleBtn.click();
     assert.equal(toggleEvents, 2);
+    delete w.document.documentElement.dataset.xMinimalActive;
+    await Promise.resolve();
+    assert.equal(layout.disabled, false);
+    assert.match(toggleBtn.textContent, /开启极简阅读/);
+    width.value = '820px';
+    w.document.documentElement.setAttribute('data-rx', '');
+    await Promise.resolve();
+    assert.equal(layout.disabled, true);
+    assert.equal(width.value, '820px');
+    assert.equal(overlay.isConnected, true);
+    w.document.documentElement.removeAttribute('data-rx');
+    await Promise.resolve();
+    assert.equal(layout.disabled, false);
+    overlay.querySelector('[data-action="save"]').click();
+    assert.match(w.document.querySelector('#x-suite-style').textContent, /max-width: 820px/);
 
     menus.get('⚙️ X 综合增强套件设置')();
     w.document.querySelector('#x-suite-settings-dialog button[data-action="minimal-tune"]').click();
