@@ -5,7 +5,7 @@
 // @license      MIT
 // @updateURL    https://raw.githubusercontent.com/beckyeeky/myGMjs/main/Replace%20na.finalfantasyxiv.com%20with%20jp.finalfantasyxiv.com.user.js
 // @downloadURL  https://raw.githubusercontent.com/beckyeeky/myGMjs/main/Replace%20na.finalfantasyxiv.com%20with%20jp.finalfantasyxiv.com.user.js
-// @version      2.0
+// @version      2.1
 // @description  显示国服装备名和悬浮资料，点击装备打开灰机 Wiki
 // @match        https://ffxiv.eorzeacollection.com/*
 // @grant        GM_xmlhttpRequest
@@ -23,6 +23,7 @@
     const matches = new Map();
     const wikiDetails = new Map();
     const translations = new WeakMap();
+    const plainItems = new WeakMap();
     const pending = [];
     let inFlight = 0;
     let activeLink;
@@ -139,20 +140,44 @@
         return matches.get(key);
     }
 
-    function loadWikiDetails(id, hash) {
-        if (!wikiDetails.has(hash)) {
+    function loadWikiDetails(item, hash) {
+        const key = hash || item.id;
+        if (!wikiDetails.has(key)) {
             const params = new URLSearchParams({
                 action: 'query', prop: 'revisions', rvprop: 'content', rvslots: 'main',
-                format: 'json', formatversion: '2', titles: `Data:Item/${id}.json`,
+                format: 'json', formatversion: '2', titles: `Data:Item/${item.id}.json`,
             });
             const details = requestJSON(wiki + '/api.php?' + params).then(response => {
                 const raw = response.query?.pages?.[0]?.revisions?.[0]?.slots?.main?.content;
                 const data = raw && JSON.parse(raw);
-                return data?.LodestoneID === hash ? data : null;
+                if (!data || (hash ? data.LodestoneID !== hash :
+                    data.ID !== item.id || data.中文名 !== (item.wikiName || item.name))) return null;
+                return data;
             }).catch(() => null);
-            wikiDetails.set(hash, details);
+            wikiDetails.set(key, details);
         }
-        return wikiDetails.get(hash);
+        return wikiDetails.get(key);
+    }
+
+    function applyTranslation(link, state, item) {
+        const { english } = state;
+        state.item = item;
+        translations.set(link, state);
+        const text = document.createTreeWalker(link, NodeFilter.SHOW_TEXT);
+        while (text.nextNode()) {
+            const node = text.currentNode;
+            if (english && node.data.replace(/\s+/g, ' ').trim() === english) {
+                node.data = node.data.replace(/\S(?:[\s\S]*\S)?/, item.name);
+            }
+        }
+        for (const img of link.querySelectorAll('img[alt]')) {
+            if (english && img.alt.trim() === english) img.alt = item.name;
+        }
+        link.setAttribute('aria-label', item.name);
+        link.removeAttribute('title');
+        link.classList.remove('eorzeadb_link');
+        link.href = wiki + '/wiki/物品:' + encodeURIComponent(item.wikiName || item.name);
+        if (hoveredLink === link || focusedLink === link) show(link);
     }
 
     function translateLink(link) {
@@ -172,22 +197,42 @@
         lookup(hash, english).then(item => {
             if (!item || translations.get(link) !== state || !link.isConnected ||
                 link.href !== url.href || itemName(link) !== english) return;
-            state.item = item;
-            const text = document.createTreeWalker(link, NodeFilter.SHOW_TEXT);
-            while (text.nextNode()) {
-                const node = text.currentNode;
-                if (node.data.replace(/\s+/g, ' ').trim() === english && english) {
-                    node.data = node.data.replace(/\S(?:[\s\S]*\S)?/, item.name);
-                }
+            applyTranslation(link, state, item);
+        });
+    }
+
+    function translatePlainItem(row) {
+        const title = row.querySelector('.list-item-title > span[class*="has-text-rarity-"]');
+        const icon = row.querySelector('.list-item-image > .gear-icon');
+        const image = icon?.querySelector('.gear-icon-image[alt]');
+        const english = title?.textContent.trim();
+        if (!english || image?.alt.trim() !== english || plainItems.get(title) === english) return;
+        plainItems.set(title, english);
+        const face = Boolean(icon.querySelector('.gear-icon-slot[src$="/slots/face.png"]'));
+        const searchName = face ? 'The Faces We Wear - ' + english : english;
+        lookup(null, searchName).then(result => {
+            if (!result || !title.isConnected || title.textContent.trim() !== english ||
+                title.closest('a') || icon.closest('a') || !row.contains(icon) || image.alt.trim() !== english) return;
+            const onlineStore = row.querySelector('.list-item-description img[alt="Mogstation exclusive"]');
+            const item = face ? {
+                ...result,
+                name: result.name.replace(/^面部配饰[：:]\s*/, ''),
+                wikiName: result.name,
+                category: '面部配饰',
+                equipLevel: null,
+                itemLevel: null,
+            } : {
+                ...result,
+                acquisition: onlineStore ? '获取方式：官方商城限定。' : result.acquisition,
+            };
+            for (const element of [title, icon]) {
+                const link = document.createElement('a');
+                link.target = '_blank';
+                link.rel = 'noopener';
+                element.replaceWith(link);
+                link.append(element);
+                applyTranslation(link, { english }, item);
             }
-            for (const img of link.querySelectorAll('img[alt]')) {
-                if (img.alt.trim() === english && english) img.alt = item.name;
-            }
-            link.setAttribute('aria-label', item.name);
-            link.removeAttribute('title');
-            link.classList.remove('eorzeadb_link');
-            link.href = wiki + '/wiki/物品:' + encodeURIComponent(item.name);
-            if (hoveredLink === link || focusedLink === link) show(link);
         });
     }
 
@@ -237,8 +282,8 @@
         tooltip.hidden = false;
         link.setAttribute('aria-describedby', [link.getAttribute('aria-describedby'), tooltipId].filter(Boolean).join(' '));
         positionTooltip();
-        if (item.id) {
-            loadWikiDetails(item.id, state.hash).then(data => {
+        if (item.id && !item.acquisition) {
+            loadWikiDetails(item, state.hash).then(data => {
                 if (activeLink !== link || !acquisition.isConnected || !data?.来源) return;
                 const source = data.来源;
                 const drops = Array.isArray(source.副本) ? source.副本 : [];
@@ -303,6 +348,7 @@
     function scan() {
         if (activeLink && !activeLink.isConnected) hide();
         root.querySelectorAll(lodestoneLinks).forEach(translateLink);
+        root.querySelectorAll('.list-item').forEach(translatePlainItem);
     }
 
     scan();
