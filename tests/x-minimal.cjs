@@ -435,3 +435,15 @@ test('Coexistence smoke test: Minimal Reading Mode + Suite + Waterfall run toget
     close();
   }
 });
+
+test('X Minimal Reading Mode keeps equal-width active labels and out-of-flow active dots', () => {
+  assert.match(minimalSource, /\[data-testid='unretweet'\]\s*\{\s*--rx-label:\s*'转帖';\s*\}/);
+  assert.match(minimalSource, /\[data-testid='unlike'\]\s*\{\s*--rx-label:\s*'喜欢';\s*\}/);
+  assert.match(minimalSource, /\[data-testid='removeBookmark'\]\s*\{\s*--rx-label:\s*'书签';\s*\}/);
+  assert.match(minimalSource, /html\[data-rx-keep\][\s\S]*?\[data-testid='removeBookmark'\]\s*\{\s*--rx-label:\s*'收藏';\s*\}/);
+  assert.match(minimalSource, /\[data-testid='unlike'\]\s*>\s*div:first-child::after\s*\{\s*content:\s*'喜欢';/);
+  assert.doesNotMatch(minimalSource, /--rx-label:\s*'(?:已转帖|已喜欢|已加书签|已收藏)'/);
+  assert.match(minimalSource, /:is\(\[data-testid='unlike'\],\s*\[data-testid='unretweet'\],\s*\[data-testid='removeBookmark'\]\)\s*>\s*div:first-child\s*\{[\s\S]*position:\s*relative\s*!important;/);
+  assert.match(minimalSource, /\[data-testid='unlike'\]\s*>\s*div:first-child::before,[\s\S]*\[data-testid='unretweet'\]\s*>\s*div:first-child::after\s*\{[\s\S]*position:\s*absolute\s*!important;[\s\S]*inset-inline-start:\s*-10px;/);
+  assert.match(minimalSource, /\[data-testid='removeBookmark'\]\s*>\s*div:first-child::after\s*\{[\s\S]*position:\s*absolute\s*!important;[\s\S]*inset-inline-start:\s*-10px;/);
+});

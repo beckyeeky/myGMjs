@@ -2,7 +2,7 @@
 // @name         X Enhancement Suite
 // @name:zh-CN   X (Twitter) 综合增强套件
 // @namespace    https://github.com/beckyeeky/myGMjs
-// @version      1.2.2
+// @version      1.2.3
 // @description  Unified, conflict-free X/Twitter enhancements: layout controls, media filter patch, right-side hover preview, tweet screenshot button, and Jingyu Telegram Bot button (individually toggleable).
 // @author       beckyeeky (incorporating X Preview by @pueka_3 and Telegram Bot button by jingyu)
 // @license      MIT
@@ -192,19 +192,35 @@
         }
         ${IN_MINIMAL} .${SCREENSHOT_BTN_CLASS} {
           display: inline-flex !important;
-          align-items: center !important;
-          justify-content: center !important;
+          align-items: baseline !important;
+          justify-content: flex-start !important;
           box-sizing: border-box !important;
-          width: 20px !important;
+          width: auto !important;
           height: 20px !important;
-          margin: 0 !important;
-          padding: 3px 0 0 !important;
+          min-height: 0 !important;
+          margin: 0 0 -2px 0 !important;
+          padding: 7px 0 0 !important;
+          border-radius: 0 !important;
+          background: transparent !important;
+          font-family: var(--rx-sys, system-ui, sans-serif) !important;
+          font-size: var(--rx-meta, 13px) !important;
+          line-height: 20px !important;
+          white-space: nowrap !important;
           color: var(--rx-ink-3, rgb(113, 118, 123)) !important;
+          transition: color var(--rx-fast, 120ms) var(--rx-ease, ease) !important;
+        }
+        ${IN_MINIMAL} article:hover .${SCREENSHOT_BTN_CLASS} {
+          color: var(--rx-ink-2, rgb(83, 100, 113)) !important;
+        }
+        ${IN_MINIMAL} .${SCREENSHOT_BTN_CLASS}:hover {
+          background: transparent !important;
+          color: var(--rx-ink, rgb(15, 20, 25)) !important;
         }
         ${IN_MINIMAL} .${SCREENSHOT_BTN_CLASS} svg {
-          display: block !important;
-          width: 13px !important;
-          height: 13px !important;
+          display: none !important;
+        }
+        ${IN_MINIMAL} .${SCREENSHOT_BTN_CLASS}::before {
+          content: '截图';
         }
       `);
     }
@@ -268,19 +284,48 @@
         }
         ${IN_MINIMAL} .${TG_BTN_CLASS} {
           display: inline-flex !important;
-          align-items: center !important;
-          justify-content: center !important;
+          align-items: baseline !important;
+          justify-content: flex-start !important;
           box-sizing: border-box !important;
-          width: 20px !important;
+          width: auto !important;
           height: 20px !important;
-          margin: 0 !important;
-          padding: 3px 0 0 !important;
+          min-height: 0 !important;
+          margin: 0 0 -2px 0 !important;
+          padding: 7px 0 0 !important;
+          border-radius: 0 !important;
+          background: transparent !important;
+          font-family: var(--rx-sys, system-ui, sans-serif) !important;
+          font-size: var(--rx-meta, 13px) !important;
+          line-height: 20px !important;
+          white-space: nowrap !important;
           color: var(--rx-ink-3, rgb(113, 118, 123)) !important;
+          transition: color var(--rx-fast, 120ms) var(--rx-ease, ease) !important;
+        }
+        ${IN_MINIMAL} article:hover .${TG_BTN_CLASS}:not([data-state="loading"]):not([data-state="done"]):not([data-state="error"]) {
+          color: var(--rx-ink-2, rgb(83, 100, 113)) !important;
+        }
+        ${IN_MINIMAL} .${TG_BTN_CLASS}:not([data-state="loading"]):not([data-state="done"]):not([data-state="error"]):hover {
+          background: transparent !important;
+          color: var(--rx-ink, rgb(15, 20, 25)) !important;
+        }
+        ${IN_MINIMAL} .${TG_BTN_CLASS}:hover {
+          background: transparent !important;
+        }
+        ${IN_MINIMAL} .${TG_BTN_CLASS}[data-state="loading"] {
+          color: rgb(29, 155, 240) !important;
+          opacity: 0.7;
+        }
+        ${IN_MINIMAL} .${TG_BTN_CLASS}[data-state="done"] {
+          color: rgb(0, 186, 124) !important;
+        }
+        ${IN_MINIMAL} .${TG_BTN_CLASS}[data-state="error"] {
+          color: rgb(244, 33, 46) !important;
         }
         ${IN_MINIMAL} .${TG_BTN_CLASS} svg {
-          display: block !important;
-          width: 13px !important;
-          height: 13px !important;
+          display: none !important;
+        }
+        ${IN_MINIMAL} .${TG_BTN_CLASS}::before {
+          content: '发到TG';
         }
       `);
     }

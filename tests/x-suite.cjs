@@ -894,10 +894,12 @@ test('X Enhancement Suite gates layout rules behind non-minimal selector and mar
     assert.match(css, new RegExp(`${prefix}\\s+nav\\[role="navigation"\\] > button:first-child`));
     assert.match(css, /:root:is\(\[data-rx\], \[data-x-minimal-active="1"\]\)\s+\.tm-screenshot-btn-container[\s\S]*height:\s*20px\s*!important/);
     assert.match(css, /:root:is\(\[data-rx\], \[data-x-minimal-active="1"\]\)\s+\.tm-screenshot-btn\s*\{[\s\S]*height:\s*20px\s*!important/);
-    assert.match(css, /:root:is\(\[data-rx\], \[data-x-minimal-active="1"\]\)\s+\.tm-screenshot-btn\s+svg[\s\S]*height:\s*13px\s*!important/);
+    assert.match(css, /:root:is\(\[data-rx\], \[data-x-minimal-active="1"\]\)\s+\.tm-screenshot-btn\s+svg\s*\{\s*display:\s*none\s*!important;/);
+    assert.match(css, /:root:is\(\[data-rx\], \[data-x-minimal-active="1"\]\)\s+\.tm-screenshot-btn::before\s*\{\s*content:\s*'截图';/);
     assert.match(css, /:root:is\(\[data-rx\], \[data-x-minimal-active="1"\]\)\s+\.jy-tg-btn-wrap[\s\S]*height:\s*20px\s*!important/);
     assert.match(css, /:root:is\(\[data-rx\], \[data-x-minimal-active="1"\]\)\s+\.jy-tg-btn\s*\{[\s\S]*height:\s*20px\s*!important/);
-    assert.match(css, /:root:is\(\[data-rx\], \[data-x-minimal-active="1"\]\)\s+\.jy-tg-btn\s+svg[\s\S]*height:\s*13px\s*!important/);
+    assert.match(css, /:root:is\(\[data-rx\], \[data-x-minimal-active="1"\]\)\s+\.jy-tg-btn\s+svg\s*\{\s*display:\s*none\s*!important;/);
+    assert.match(css, /:root:is\(\[data-rx\], \[data-x-minimal-active="1"\]\)\s+\.jy-tg-btn::before\s*\{\s*content:\s*'发到TG';/);
     assert.match(css, /#tm-preview-container[\s\S]*z-index:\s*2147483638/);
     assert.match(css, /#x-suite-settings-overlay[\s\S]*z-index:\s*2147483640/);
     assert.match(css, /#x-suite-toast[\s\S]*z-index:\s*2147483641/);
