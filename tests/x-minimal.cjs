@@ -13,6 +13,15 @@ const waterfallSource = fs.readFileSync(path.join(root, 'X Image Waterfall.user.
 
 const tick = (ms = 25) => new Promise((resolve) => setTimeout(resolve, ms));
 
+async function waitFor(read, attempts = 30) {
+  for (let i = 0; i < attempts; i += 1) {
+    const value = read();
+    if (value) return value;
+    await tick(50);
+  }
+  throw new Error('timed out waiting for the userscript UI');
+}
+
 function bootMinimal(html = '<main><div data-testid="primaryColumn"></div></main>', options = {}) {
   const dom = new JSDOM(`<!doctype html><html><head></head><body>${html}</body></html>`, {
     url: options.url || 'https://x.com/home',
@@ -152,6 +161,121 @@ test('X Minimal Reading Mode exposes ready/active markers and responds to events
   }
 });
 
+test('X Minimal Reading Mode clears page styling and keeps the palette usable after it is disabled', async () => {
+  const { w, shadowRoots, close } = bootMinimal();
+  try {
+    await tick();
+    const html = w.document.documentElement;
+    html.style.setProperty('--rx-bg', '#000000');
+    html.setAttribute('data-rx-face', 'mono');
+    const box = w.document.createElement('div');
+    box.setAttribute('data-rx-trbox', '');
+    w.document.body.appendChild(box);
+
+    w.dispatchEvent(new w.CustomEvent('x-minimal:toggle'));
+    await tick();
+
+    const style = w.document.querySelector('style#x-minimal');
+    assert.equal(style?.media, 'not all');
+    assert.equal(html.hasAttribute('data-rx'), false);
+    assert.equal(html.style.getPropertyValue('--rx-bg'), '');
+    assert.equal(html.hasAttribute('data-rx-face'), false);
+    assert.equal(w.document.querySelector('[data-rx-trbox]'), null);
+
+    w.dispatchEvent(
+      new w.KeyboardEvent('keydown', { ctrlKey: true, key: 'k', bubbles: true, cancelable: true }),
+    );
+    await tick();
+    const uiHost = w.document.querySelector('x-minimal-ui');
+    assert.equal(uiHost?.hasAttribute('data-off'), true);
+    assert.equal(shadowRoots.get(uiHost).querySelector('.scrim').hidden, false);
+  } finally {
+    close();
+  }
+});
+
+test('X Minimal Reading Mode restores a classic display saved before the tab was restarted', async () => {
+  const navigation = [];
+  const virtualConsole = new VirtualConsole();
+  virtualConsole.on('jsdomError', (error) => navigation.push(error.message));
+  const { w, close } = bootMinimal(undefined, {
+    virtualConsole,
+    prepare(win) {
+      win.document.body.style.backgroundColor = 'rgb(255, 255, 255)';
+      win.localStorage.setItem('rx:classic-ground', JSON.stringify({ original: null, applied: '2' }));
+    },
+  });
+  try {
+    await tick();
+    w.dispatchEvent(new w.CustomEvent('x-minimal:toggle'));
+    await tick();
+    assert.equal(w.document.cookie.match(/night_mode=([^;]*)/)?.[1] ?? null, null);
+    assert.equal(w.localStorage.getItem('rx:classic-ground'), null);
+    assert.equal(w.sessionStorage.getItem('rx:classic-ground'), null);
+    assert.equal(navigation.length, 2);
+  } finally {
+    close();
+  }
+});
+
+test('X Minimal Reading Mode lists signed-in accounts and switches with X’s own calls', async () => {
+  const calls = [];
+  const { w, shadowRoots, close } = bootMinimal(
+    '<header role="banner"><a data-testid="AppTabBar_Profile_Link" href="/alice">个人资料</a></header><main><div data-testid="primaryColumn"></div></main>',
+    {
+    prepare(win) {
+      win.document.cookie = 'ct0=csrf-token; domain=.x.com; path=/; secure';
+      win.fetch = async (url, init = {}) => {
+        calls.push({ url: String(url), init });
+        if (String(url).endsWith('/1.1/account/multi/list.json')) {
+          return {
+            ok: true,
+            async json() {
+              return {
+                users: [
+                  { user_id: '222', screen_name: 'other', name: 'Other', avatar_image_url: 'https://pbs.twimg.com/other.jpg', is_verified: false },
+                  { user_id: '111', screen_name: 'alice', name: 'Alice', avatar_image_url: 'https://pbs.twimg.com/alice.jpg', is_verified: true },
+                ],
+              };
+            },
+          };
+        }
+        return { ok: true, async json() { return {}; } };
+      };
+    },
+  });
+  try {
+    w.document.body.appendChild(w.document.createElement('article'));
+    const uiHost = await waitFor(() => w.document.querySelector('x-minimal-ui'));
+    const uiRoot = shadowRoots.get(uiHost);
+
+    w.dispatchEvent(
+      new w.KeyboardEvent('keydown', { ctrlKey: true, key: 'k', bubbles: true, cancelable: true }),
+    );
+    await tick();
+    const switchItem = [...uiRoot.querySelectorAll('.it')].find((el) => el.textContent.includes('切换账号'));
+    assert.ok(switchItem);
+    switchItem.click();
+    await tick();
+
+    const listCall = calls.find((call) => call.url.endsWith('/1.1/account/multi/list.json'));
+    assert.equal(listCall.init.headers.authorization.startsWith('Bearer '), true);
+    assert.equal(listCall.init.headers['x-csrf-token'], 'csrf-token');
+    assert.match(uiRoot.textContent, /当前账号/);
+    assert.match(uiRoot.textContent, /添加已有账号/);
+    assert.equal(uiRoot.querySelector('.it.still .who b').textContent, 'Alice');
+
+    const other = [...uiRoot.querySelectorAll('.it')].find((el) => el.textContent.includes('Other'));
+    other.click();
+    await tick();
+    const switchCall = calls.find((call) => call.url.endsWith('/1.1/account/multi/switch.json'));
+    assert.equal(switchCall.init.method, 'POST');
+    assert.equal(switchCall.init.body, 'user_id=222');
+  } finally {
+    close();
+  }
+});
+
 test('X Minimal Reading Mode restores the classic display cookie when it is disabled', async () => {
   for (const original of [null, '0']) {
     const navigation = [];
@@ -238,9 +362,8 @@ test('x-minimal defers auto-translation when X Grok Translator Patch is present'
 test('Ctrl+K palette shortcut does not open while X Image Waterfall gallery is open', async () => {
   const { w, shadowRoots, close } = bootMinimal();
   try {
-    await tick(180);
-    const uiHost = w.document.querySelector('x-minimal-ui');
-    assert.ok(uiHost);
+    w.document.body.appendChild(w.document.createElement('article'));
+    const uiHost = await waitFor(() => w.document.querySelector('x-minimal-ui'));
     const uiRoot = shadowRoots.get(uiHost);
     assert.ok(uiRoot);
     const scrim = uiRoot.querySelector('.scrim');

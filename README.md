@@ -21,7 +21,7 @@
 | [图片瀑布流](./X%20Image%20Waterfall.user.js) | 浏览当前时间线图片，自动滚动加载 | [安装](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/X%20Image%20Waterfall.user.js) |
 
 - **综合增强套件**支持时间线加宽与靠左、隐藏界面组件、媒体筛选按钮样式调整、悬停预览和镜屿 Telegram Bot 发送。截图支持 2× 与 3× 导出、高清媒体、互动数据、背景和作者角标。功能可在套件设置中单独开关。也匹配 `pro.twitter.com`。
-- **极简阅读模式**用 `Ctrl+K` 打开命令面板，用 `Alt+Shift+R` 切换，也可从综合增强套件的设置进入。另匹配 `pro.x.com` 和 `pro.twitter.com`。
+- **极简阅读模式**用 `Ctrl+K` 打开命令面板，用 `Alt+Shift+R` 切换，也可从综合增强套件的设置进入。命令面板提供「切换账号」，列出当前浏览器已登录的账号。关闭后恢复页面样式与浏览器滚动条风格；经典版 X 的原始明暗模式会保留到关闭时恢复。另匹配 `pro.x.com` 和 `pro.twitter.com`。
 - **原图直链**兼容 ScrollSnap 图片轮播，会探测 `4096x4096` 尺寸和 WebP 格式。另匹配 `pbs.twimg.com/media/*`，在 X 和 Twitter 上排除 `/settings*`。
 - **Grok 自动翻译**可用 `Alt+Shift+G` 打开设置，调整翻译目标语言。也匹配 `grok.com`。
 - **图片瀑布流**把同一条推文的多张图片排在同一行，支持设置图片上限和在画廊内快速点赞。

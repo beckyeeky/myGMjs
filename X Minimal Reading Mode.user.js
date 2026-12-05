@@ -2,7 +2,7 @@
 // @name         X Minimal Reading Mode (x–minimal)
 // @name:zh-CN   X 极简阅读模式 (x–minimal)
 // @namespace    https://github.com/beckyeeky/myGMjs
-// @version      1.0.4-mygmjs.2
+// @version      1.0.4-mygmjs.3
 // @description  Restyles X (Twitter) as one quiet column in dark or light with words in place of icons; conflict-safe Firefox/Tampermonkey fork of os6/x-minimal.
 // @description:zh-CN 将 X (Twitter) 重排为安静的单栏极简阅读视图（文字替代图标）；面向 Firefox + Tampermonkey 的 os6/x-minimal 防冲突适配版。
 // @author       Cody Collier (original); beckyeeky (userscript fork)
@@ -319,7 +319,7 @@ const __rxSetBrowser = (shim) => { __rxBrowser = shim; };
   });
 
   // inline-css:entrypoints/x.content/base.css
-  var base_default = "html:not(#rx)[data-theme='light'],\nhtml:not(#rx) [data-theme='light'],\nhtml:not(#rx) .light-theme {\n--rx-bg: #ffffff;\n--rx-surface: #ffffff;\n--rx-surface-2: #f2f2ef;\n--rx-ink: #151514;\n--rx-ink-2: #62615c;\n--rx-ink-3: #8a8983;\n--rx-line: #e9e8e4;\n--rx-line-2: #d9d8d3;\n--rx-hover: rgba(21, 21, 20, 0.045);\n--rx-hover-faint: transparent;\n--rx-accent: #f2541b;\n--rx-mark: #ffe94a;\n--rx-select: #ffe94a;\n--rx-mark-ink: var(--rx-ink);\n--rx-shadow: 0 18px 50px rgba(17, 17, 17, 0.12), 0 2px 8px rgba(17, 17, 17, 0.05);\ncolor-scheme: light;\n}\nhtml:not(#rx)[data-theme='dark'],\nhtml:not(#rx) [data-theme='dark'],\nhtml:not(#rx) .dark-theme {\n--rx-bg: #0d0d0d;\n--rx-surface: #151515;\n--rx-surface-2: #1c1c1c;\n--rx-ink: #ecebe8;\n--rx-ink-2: #9a9a96;\n--rx-ink-3: #74746f;\n--rx-line: #222222;\n--rx-line-2: #333333;\n--rx-hover: rgba(255, 255, 255, 0.04);\n--rx-hover-faint: rgba(255, 255, 255, 0.022);\n--rx-accent: #ff6b3d;\n--rx-mark: transparent;\n--rx-select: rgba(242, 217, 92, 0.34);\n--rx-mark-ink: #f2d95c;\n--rx-shadow: 0 18px 50px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.04);\ncolor-scheme: dark;\n}\nhtml[data-rx]:not(#rx),\nhtml[data-rx]:not(#rx) [data-theme],\nhtml[data-rx]:not(#rx) .light-theme,\nhtml[data-rx]:not(#rx) .dark-theme {\n--rx-map-start: 1;\n--x-font-sans: var(--rx-sans);\n--x-timeline-max-width: 640px;\n--x-bg-primary: var(--rx-bg);\n--x-bg-secondary: var(--rx-surface);\n--x-bg-tertiary: var(--rx-surface-2);\n--x-bg-modal: var(--rx-surface);\n--x-bg-sheets: var(--rx-surface);\n--x-bg-inputs: var(--rx-hover);\n--x-bg-subscribe: var(--rx-surface-2);\n--x-fg-primary: var(--rx-ink);\n--x-fg-secondary: var(--rx-ink-2);\n--x-fg-tertiary: var(--rx-ink-3);\n--x-fg-inverted: var(--rx-bg);\n--x-fg-brand: var(--rx-ink);\n--x-fg-on-brand: var(--rx-bg);\n--x-fg-subscribe: var(--rx-ink);\n--x-brand-subtle: var(--rx-hover);\n--x-brand-wash: color-mix(in srgb, var(--rx-ink) 30%, transparent);\n--x-border-normal: var(--rx-line);\n--x-border-divider: var(--rx-line);\n--x-border-hover: var(--rx-line-2);\n--x-border-active: var(--rx-ink-3);\n--x-border-media: var(--rx-line);\n--x-btn-primary: var(--rx-ink);\n--x-btn-primary-hover: color-mix(in srgb, var(--rx-ink) 86%, var(--rx-bg));\n--x-btn-primary-pressed: color-mix(in srgb, var(--rx-ink) 74%, var(--rx-bg));\n--x-btn-brand: var(--rx-ink);\n--x-btn-brand-hover: color-mix(in srgb, var(--rx-ink) 86%, var(--rx-bg));\n--x-btn-brand-pressed: color-mix(in srgb, var(--rx-ink) 74%, var(--rx-bg));\n--x-btn-secondary: var(--rx-surface-2);\n--x-btn-tertiary: var(--rx-hover);\n--x-btn-ghost-hover: var(--rx-hover);\n--x-btn-inverted: var(--rx-bg);\n--x-hover-subtle: var(--rx-hover);\n--x-hover-faint: var(--rx-hover-faint);\n--x-ring: var(--rx-ink-2);\n--x-tooltip-bg: var(--rx-ink);\n--x-tooltip-fg: var(--rx-bg);\n--x-shadow-popup: var(--rx-shadow);\n--x-segmented-control-thumb: var(--rx-surface);\n--x-blue-500: var(--rx-ink-2);\n--x-green-500: var(--rx-ink);\n--x-magenta-500: var(--rx-accent);\n--rx-map-end: 1;\n}\nhtml {\n--rx-sans: system-ui, sans-serif;\n--rx-mono: ui-monospace, monospace;\n--rx-read: var(--rx-sans);\n--rx-read-size: 14px;\n--rx-read-lh: 21px;\n--rx-read-track: -0.004em;\n--rx-row-py: 22px;\n--rx-row-px: 22px;\n--rx-gutter: 16px;\n--rx-sys: var(--rx-sans);\n--rx-meta: 13px;\n--rx-rail: 13.5px;\n--rx-ease: cubic-bezier(0.2, 0.8, 0.2, 1);\n--rx-fast: 120ms;\n--rx-slow: 240ms;\n--rx-glass: color-mix(in srgb, var(--rx-bg) 74%, transparent);\n--rx-glass-filter: blur(20px) saturate(1.4);\n--rx-glass-edge: inset 0 0 0 1px color-mix(in srgb, var(--rx-ink) 9%, transparent), inset 0 1px 0 color-mix(in srgb, var(--rx-ink) 6%, transparent);\n}\nhtml[data-rx-system='mono'] {\n--rx-sys: var(--rx-mono);\n--rx-meta: 11.5px;\n--rx-rail: 12px;\n}\nhtml[data-rx] {\nscrollbar-width: thin;\nscrollbar-color: var(--rx-line-2) transparent;\n}\nhtml[data-rx][data-rx-face='x'] {\n--rx-read: TwitterChirp, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;\n--rx-read-track: 0;\n}\nhtml[data-rx][data-rx-face='mono'] {\n--rx-read: var(--rx-mono);\n--rx-read-size: 13.5px;\n--rx-read-lh: 22px;\n--rx-read-track: -0.01em;\n}\nhtml[data-rx][data-rx-density='compact'] {\n--rx-row-py: 13px;\n--rx-row-px: 18px;\n}\nhtml[data-rx]:not(#rx) {\nbackground: var(--rx-bg) !important;\n}\nhtml[data-rx] body {\nfont-family: var(--rx-sans);\nbackground: var(--rx-bg);\n-webkit-font-smoothing: antialiased;\n-moz-osx-font-smoothing: grayscale;\ntext-rendering: optimizeLegibility;\nfont-synthesis-weight: none;\n}\nrx-gate {\ntop: 0;\n}\nhtml[data-rx]::selection {\nbackground: var(--rx-select, color-mix(in srgb, var(--rx-accent) 26%, transparent));\n}\nhtml[data-rx] :is(\narticle .x-middot-group .text-secondary,\narticle .x-middot-group a[href*='/status/'],\n[data-rx-focal] a[href^='/'] > span.text-secondary,\n[data-rx-focal] .text-secondary:has(a[href*='/status/']),\nmain .sticky .text-subtext2,\nmain div:has(> span > h1.text-headline1) > span .text-secondary,\nmain div:has(> div > svg[data-icon='icon-calendar']),\nmain a:is([href$='/following'], [href$='/followers'], [href$='/verified_followers'])\n) {\nfont-family: var(--rx-sys) !important;\nfont-size: var(--rx-meta) !important;\nline-height: 16px;\nletter-spacing: 0 !important;\n}\nhtml[data-rx] main a:is([href$='/following'], [href$='/followers'], [href$='/verified_followers']) > span,\nhtml[data-rx] main a:is([href$='/following'], [href$='/followers'], [href$='/verified_followers']) > span > span {\nfont-size: inherit !important;\nfont-weight: 400 !important;\n}\nhtml[data-rx] main a:is([href$='/following'], [href$='/followers'], [href$='/verified_followers']) .text-primary {\nfont-weight: 500 !important;\n}\n@media (min-width: 1000px) {\nhtml:not([data-rx-route='chat']) [data-rx-navcol] {\ndisplay: none !important;\n}\n}\nhtml[data-rx-grok='hide'] button[aria-label*='Grok' i] {\ndisplay: none !important;\n}\n:is(\na[aria-label*='Grok' i],\na[href='/i/grok'],\na[href^='https://grok.com'],\n[data-grok-composer],\n[data-subscription-welcome],\n[data-claim-plan-card],\n[data-spaces-dock],\n[data-engagement-action='generic'],\n[aria-label='Send money'],\nbody > button.shadow-popup,\n[data-rx-hide]\n) {\ndisplay: none !important;\n}\nhtml[data-rx-badges='hide'] [aria-label^='Verified'] {\ndisplay: none !important;\n}\n[data-rx-aside] {\ndisplay: none !important;\n}\nhtml[data-rx-reveal] [data-rx-aside] {\ndisplay: block !important;\nopacity: 0.5;\n}\n[data-navigation-stop] {\npadding: var(--rx-row-py) var(--rx-row-px) !important;\n}\n[data-rx-focal-row] {\npadding-top: calc(var(--rx-row-py) + 10px) !important;\npadding-bottom: calc(var(--rx-row-py) + 4px) !important;\n}\nhtml[data-rx-banner='slim'] main a[aria-label='Opens header photo'] > div {\naspect-ratio: 4 / 1 !important;\n}\nhtml[data-rx-banner='off'] main a[aria-label='Opens header photo'] {\npointer-events: none;\n}\nhtml[data-rx-banner='off'] main a[aria-label='Opens header photo'] > div {\naspect-ratio: 7 / 1 !important;\nbackground: transparent !important;\n}\nhtml[data-rx-banner='off'] main a[aria-label='Opens header photo'] img {\nvisibility: hidden;\n}\nhtml:not(#rx) [data-rx-meta] {\nfont-family: var(--rx-sys) !important;\nfont-size: var(--rx-meta) !important;\ncolor: var(--rx-ink-3) !important;\n}\nhtml:not(#rx) [data-rx-meta] * {\nfont-size: inherit !important;\n}\nhtml:not(#rx) [data-rx-meta] :is(a, span, button, div) {\ncolor: inherit !important;\nfont-family: inherit !important;\nfont-weight: 400 !important;\n}\nhtml:not(#rx) [data-rx-meta] a,\nhtml:not(#rx) [data-rx-meta] [role='button'],\nhtml:not(#rx) button[data-rx-meta] {\ntext-decoration: underline;\ntext-underline-offset: 3px;\ntext-decoration-color: var(--rx-line-2);\n}\nhtml:not(#rx) [data-rx-meta] svg {\ndisplay: none !important;\n}\nhtml:not(#rx) [data-rx-meta] {\nmargin-inline-start: 0 !important;\npadding-inline-start: 0 !important;\ncolumn-gap: 8px;\n}\nli[data-rx-mark]::before {\ncontent: attr(data-rx-mark);\ndisplay: block;\npadding: 16px var(--rx-row-px) 16px calc(var(--rx-row-px) + 16px);\nfont: 400 var(--rx-meta) / 16px var(--rx-sys);\ncolor: var(--rx-ink);\nbackground:\nradial-gradient(circle, var(--rx-accent) 3px, transparent 3.6px) var(--rx-row-px) 50% / 8px 8px no-repeat,\nlinear-gradient(var(--rx-ink), var(--rx-ink)) right var(--rx-row-px) top 50% / calc(100% - var(--rx-row-px) * 2 - 196px) 1px no-repeat;\nborder-bottom: 1px solid var(--rx-line);\n}\n:is(button, [role='button'], a):is([aria-label='Previous'], [aria-label='Next'], [aria-label^='Previous slide'], [aria-label^='Next slide']) {\nwidth: 32px !important;\nheight: 32px !important;\nmin-width: 32px !important;\nmin-height: 32px !important;\nborder-radius: 4px !important;\nborder: 0 !important;\nbackground-color: var(--rx-glass) !important;\nbackdrop-filter: var(--rx-glass-filter);\n-webkit-backdrop-filter: var(--rx-glass-filter);\nbox-shadow: var(--rx-glass-edge) !important;\nborder-radius: 999px !important;\ncolor: var(--rx-ink) !important;\ntransition: background-color var(--rx-fast) var(--rx-ease), opacity var(--rx-fast) var(--rx-ease);\n}\n:is(button, [role='button'], a):is([aria-label='Previous'], [aria-label='Next'], [aria-label^='Previous slide'], [aria-label^='Next slide']):hover {\nbackground-color: color-mix(in srgb, var(--rx-bg) 88%, transparent) !important;\n}\n:is(button, [role='button'], a):is([aria-label='Previous'], [aria-label='Next'], [aria-label^='Previous slide'], [aria-label^='Next slide']) > div,\n:is(button, [role='button'], a):is([aria-label='Previous'], [aria-label='Next'], [aria-label^='Previous slide'], [aria-label^='Next slide']) > div > div,\n:is(button, [role='button'], a):is([aria-label='Previous'], [aria-label='Next'], [aria-label^='Previous slide'], [aria-label^='Next slide']) > div > span {\nbackground-color: transparent !important;\nmin-width: 0 !important;\nmin-height: 0 !important;\n}\n:is(button, [role='button'], a):is([aria-label='Previous'], [aria-label='Next'], [aria-label^='Previous slide'], [aria-label^='Next slide']) svg {\nwidth: 14px !important;\nheight: 14px !important;\ncolor: var(--rx-ink) !important;\nfill: currentColor;\n}\nhtml:not(#rx) [data-testid='HoverCard'] {\nborder-radius: 6px !important;\noverflow: hidden;\n}\nhtml:not(#rx) [data-testid='HoverCard'] > div {\nborder-radius: 6px !important;\nborder: 1px solid var(--rx-line-2) !important;\nbox-shadow: var(--rx-shadow) !important;\n}\nhtml:not(#rx) [data-testid='HoverCard'] [data-rx-name] {\nfont-family: var(--rx-sans) !important;\nfont-weight: 620 !important;\nfont-size: 18px !important;\nline-height: 24px !important;\nletter-spacing: -0.02em;\n}\nhtml:not(#rx) [data-testid='HoverCard'] [data-rx-handle],\nhtml:not(#rx) [data-testid='HoverCard'] a:is([href$='/following'], [href$='/followers'], [href$='/verified_followers']) span {\nfont-family: var(--rx-sys) !important;\nfont-size: var(--rx-meta) !important;\nfont-weight: 400 !important;\n}\nhtml:not(#rx) [data-testid='HoverCard'] a:is([href$='/following'], [href$='/followers'], [href$='/verified_followers']) > span:first-child span {\ncolor: var(--rx-ink) !important;\nfont-weight: 500 !important;\n}\nhtml:not(#rx) [data-testid='HoverCard'] :is([data-testid$='-follow'], [data-testid$='-unfollow'], button[role='button']:not([aria-label])) {\nborder-radius: 4px !important;\nmin-height: 32px !important;\n}\nhtml:not(#rx) [data-testid='HoverCard'] :is([data-testid$='-follow'], [data-testid$='-unfollow']) span {\nfont-size: 13px !important;\n}\nhtml[data-rx-avatars='mono']:not(#rx) [data-testid='HoverCard'] img {\nfilter: grayscale(1) contrast(1.04);\n}\n[role='tooltip'] {\nbackground-color: var(--rx-ink) !important;\nborder-radius: 3px !important;\npadding: 4px 7px !important;\nbox-shadow: var(--rx-shadow) !important;\nborder: 0 !important;\n}\n[role='tooltip'] [dir] {\nbackground-color: transparent !important;\npadding: 0 !important;\nborder-radius: 0 !important;\nfont-family: var(--rx-sys) !important;\nfont-size: calc(var(--rx-meta) - 1px) !important;\nline-height: 15px !important;\nfont-weight: 400 !important;\nletter-spacing: 0 !important;\ncolor: var(--rx-bg) !important;\n}\n[data-rx-header] {\ntransition: transform var(--rx-slow) var(--rx-ease), opacity var(--rx-slow) var(--rx-ease) !important;\nwill-change: transform;\n}\nhtml[data-rx-scroll='down']:not([data-rx-route='chat']) [data-rx-header] {\ntransform: translateY(-110%);\nopacity: 0;\npointer-events: none;\n}\n:is(.x-engagement-button, [data-slot='xds-button'], [role='group'] :is(button, a)[data-testid], [data-testid$='-follow'], [data-testid$='-unfollow'], [data-testid='tweetButtonInline'], [data-testid='tweetButton']) {\ntransition: transform var(--rx-fast) var(--rx-ease), color var(--rx-fast) var(--rx-ease), background-color var(--rx-fast) var(--rx-ease), opacity var(--rx-fast) var(--rx-ease);\n}\n:is(.x-engagement-button, [data-slot='xds-button'], [role='group'] :is(button, a)[data-testid], [data-testid$='-follow'], [data-testid$='-unfollow'], [data-testid='tweetButtonInline'], [data-testid='tweetButton']):active {\ntransform: scale(0.96);\n}\n@keyframes rx-pop {\n0% { scale: 0; }\n60% { scale: 1.35; }\n100% { scale: 1; }\n}\n[data-rx-popnow] :is([data-testid='unlike'], [data-testid='removeBookmark']) > div:first-child::before,\n[data-rx-popnow] :is([data-testid='unlike'], [data-testid='removeBookmark']) > div:first-child::after {\nanimation: rx-pop 0.34s var(--rx-ease);\n}\n:is(article [dir='auto'].whitespace-pre-wrap, [data-testid='tweetText']) {\ntext-wrap: pretty;\n}\n:is(main h1, main h2, [data-testid='primaryColumn'] h2) {\ntext-wrap: balance;\n}\n@keyframes rx-fade {\nfrom { opacity: 0; transform: scale(0.985); }\n}\nhtml:not(#rx) :is([role='menu'], [data-testid='HoverCard'] > div) {\nbackground-color: var(--rx-glass) !important;\nbackdrop-filter: var(--rx-glass-filter) !important;\n-webkit-backdrop-filter: var(--rx-glass-filter) !important;\nbox-shadow: var(--rx-glass-edge), var(--rx-shadow) !important;\nborder: 0 !important;\nborder-radius: 12px !important;\n}\nhtml:not(#rx) [data-testid='HoverCard'] {\nborder-radius: 12px !important;\n}\n[role='menu'] [role^='menuitem'] {\nbackground-color: transparent !important;\ntransition: background-color var(--rx-fast) var(--rx-ease);\n}\n[role='menu'] [role^='menuitem']:hover {\nbackground-color: var(--rx-hover) !important;\n}\n@media (prefers-reduced-motion: reduce) {\n* { animation: none !important; transition: none !important; }\n}\n[role='menu'] {\nbackground-color: var(--rx-elev) !important;\nbackdrop-filter: none !important;\n-webkit-backdrop-filter: none !important;\npadding-block: 6px !important;\nmin-width: 240px;\n}\n[role='menu'] [role^='menuitem'] {\nmin-height: 0 !important;\npadding-block: 9px !important;\nborder-radius: 0 !important;\n}\n[role='menu'] [role^='menuitem'] [dir] {\nfont-family: var(--rx-sans) !important;\nfont-size: 14px !important;\nline-height: 20px !important;\nfont-weight: 450 !important;\nletter-spacing: -0.006em;\n}\n[role='menu'] [role^='menuitem'] svg {\nwidth: 17px !important;\nheight: 17px !important;\ncolor: var(--rx-ink-2) !important;\n}\n[role='menu'] [role^='menuitem']:hover svg {\ncolor: var(--rx-ink) !important;\n}\n[data-rx-popover] {\nbackground-color: var(--rx-elev) !important;\nbackdrop-filter: none !important;\n-webkit-backdrop-filter: none !important;\nbox-shadow: var(--rx-glass-edge), var(--rx-shadow) !important;\nborder: 0 !important;\nborder-radius: 12px !important;\n}\n[data-rx-popover] :is(span, div) {\nfont-family: var(--rx-sans) !important;\nfont-size: 13.5px !important;\nline-height: 19px !important;\nfont-weight: 400 !important;\ncolor: var(--rx-ink-2) !important;\ntext-transform: var(--rx-case, lowercase);\n}\n[data-rx-popover] [data-rx-pop-title] {\nfont-family: var(--rx-sys) !important;\nfont-size: 12px !important;\nfont-weight: 400 !important;\nletter-spacing: 0;\ncolor: var(--rx-ink-3) !important;\n}\n[data-rx-popover] svg {\nwidth: 15px !important;\nheight: 15px !important;\ncolor: var(--rx-ink-3) !important;\n}\n@keyframes rx-dots {\n0%, 100% { background: var(--rx-line-2); box-shadow: -11px 0 var(--rx-ink-2), 11px 0 var(--rx-line-2); }\n33% { background: var(--rx-ink-2); box-shadow: -11px 0 var(--rx-line-2), 11px 0 var(--rx-line-2); }\n66% { background: var(--rx-line-2); box-shadow: -11px 0 var(--rx-line-2), 11px 0 var(--rx-ink-2); }\n}\n[role='progressbar']:not([aria-valuenow]):has(svg circle) {\ndisplay: flex !important;\nalign-items: center !important;\njustify-content: center !important;\nmin-height: 26px;\n}\n[role='progressbar']:not([aria-valuenow]):has(svg circle) > * {\ndisplay: none !important;\n}\n[role='progressbar']:not([aria-valuenow]):has(svg circle)::after {\ncontent: '';\nwidth: 5px;\nheight: 5px;\nborder-radius: 50%;\nanimation: rx-dots 1.05s infinite var(--rx-ease);\n}\n[role='menu'] [role^='menuitem'][aria-checked='true'] svg,\n[role='menu'] [role^='menuitem'] [aria-checked='true'] svg {\ncolor: var(--rx-ink) !important;\n}\nhtml:not(#rx) {\n--rx-elev: color-mix(in srgb, var(--rx-ink) 5.5%, var(--rx-bg));\n}\nhtml:not(#rx)[data-theme='light'] {\n--rx-elev: var(--rx-surface);\n}\nhtml:not(#rx) :is([role='menu'], [data-rx-popover], [data-testid='HoverCard'] > div) {\nbackground-color: var(--rx-elev) !important;\nbackdrop-filter: none !important;\n-webkit-backdrop-filter: none !important;\nbox-shadow: inset 0 0 0 1px color-mix(in srgb, var(--rx-ink) 10%, transparent), var(--rx-shadow) !important;\n}\n[role='menu'] [role='separator'],\n[role='menu'] hr {\nbackground-color: var(--rx-line) !important;\nborder-color: var(--rx-line) !important;\n}\nhtml:not(#rx) :is([data-testid='tweetText'], article [dir='auto'].whitespace-pre-wrap) a[href^='https://t.co'] {\ncolor: var(--rx-ink) !important;\ntext-decoration: underline !important;\ntext-decoration-thickness: 1px !important;\ntext-underline-offset: 3px;\ntext-decoration-color: var(--rx-ink-3) !important;\ntransition: text-decoration-color var(--rx-fast) var(--rx-ease);\n}\n:is([data-testid='tweetText'], article [dir='auto'].whitespace-pre-wrap) a[href^='https://t.co']:hover {\ntext-decoration-color: var(--rx-ink) !important;\n}\n:is([data-testid='tweetText'], article [dir='auto'].whitespace-pre-wrap) a[href^='https://t.co']::after {\ncontent: '↗';\ndisplay: inline-block;\nmargin-inline-start: 3px;\nfont-size: 0.9em;\nline-height: 1;\ncolor: var(--rx-ink-3);\ntext-decoration: none;\ntransition: color var(--rx-fast) var(--rx-ease), transform var(--rx-slow) var(--rx-ease);\n}\n:is([data-testid='tweetText'], article [dir='auto'].whitespace-pre-wrap) a[href^='https://t.co']:hover {\ncolor: var(--rx-ink) !important;\n}\n:is([data-testid='tweetText'], article [dir='auto'].whitespace-pre-wrap) a[href^='https://t.co']:hover::after {\ncolor: var(--rx-ink);\ntransform: translate(1px, -1px);\n}\n:is([data-testid='tweetText'], article [dir='auto'].whitespace-pre-wrap) a[href^='/']:not([href^='/hashtag']):not([href^='/search']) {\ncolor: var(--rx-ink) !important;\nfont-weight: 500 !important;\ntext-decoration: none !important;\n}\n:is([data-testid='tweetText'], article [dir='auto'].whitespace-pre-wrap) a[href^='/']:not([href^='/hashtag']):not([href^='/search']):hover {\ntext-decoration: underline !important;\ntext-decoration-thickness: 1px !important;\ntext-underline-offset: 3px;\ntext-decoration-color: var(--rx-line-2) !important;\n}\n:is([data-testid='tweetText'], article [dir='auto'].whitespace-pre-wrap) a:is([href^='/hashtag'], [href^='/search']) {\ncolor: var(--rx-ink-2) !important;\ntext-decoration: none !important;\nfont-weight: inherit !important;\n}\n:is([data-testid='tweetText'], article [dir='auto'].whitespace-pre-wrap) a:is([href^='/hashtag'], [href^='/search']):hover {\ncolor: var(--rx-ink) !important;\n}\narticle:not([data-rx-focal]) [data-rx-un3] {\nposition: relative;\n}\narticle:not([data-rx-focal]) [data-rx-caret] {\nposition: absolute !important;\nright: -8px;\ntop: 50%;\ntransform: translateY(-50%);\nmargin: 0 !important;\n}\narticle[data-rx-signal] [data-rx-time]::before {\ncontent: '✦' !important;\ndisplay: inline-block;\nline-height: 1;\nmargin-inline-end: 6px;\nfont-size: 0.85em;\ncolor: var(--rx-accent);\ntransform: translateY(0.1em);\ntransition: none;\n}\narticle[data-rx-signal]:hover [data-rx-time][data-rx-why]::before {\ncontent: attr(data-rx-why) '  ✦' !important;\nwhite-space: pre;\ncolor: var(--rx-ink-3);\nfont-family: var(--rx-sys);\n}\n[data-rx-menu-head],\n[data-rx-menu-head] * {\nbackground-color: transparent !important;\nfont-family: var(--rx-sys) !important;\nfont-size: 12px !important;\nfont-weight: 400 !important;\ncolor: var(--rx-ink-3) !important;\n}\n[data-rx-menu-head] {\nborder-bottom: 1px solid var(--rx-line) !important;\npadding-block: 6px 8px !important;\nmin-height: 0 !important;\n}\nhtml:not(#rx) [data-rx-sort] {\ndisplay: inline-flex !important;\nalign-items: center !important;\ngap: 7px;\ntext-decoration: none !important;\nbackground: transparent !important;\n}\nhtml:not(#rx) [data-rx-sort]::before {\ncontent: 'sort  ·';\nwhite-space: pre;\nfont-family: var(--rx-sys);\nfont-size: var(--rx-meta);\ncolor: var(--rx-ink-3);\n}\nhtml:not(#rx) [data-rx-sort] span {\nfont-family: var(--rx-sys) !important;\nfont-size: var(--rx-meta) !important;\nfont-weight: 400 !important;\ncolor: var(--rx-ink-2) !important;\ntext-transform: var(--rx-case, lowercase);\ntext-decoration: none !important;\n}\nhtml:not(#rx) [data-rx-sort] svg {\ndisplay: inline-block !important;\nwidth: 12px !important;\nheight: 12px !important;\ncolor: var(--rx-ink-3) !important;\n}\nhtml:not(#rx) [data-rx-sort]:hover span,\nhtml:not(#rx) [data-rx-sort]:hover svg {\ncolor: var(--rx-ink) !important;\n}\nhtml:not(#rx) article[data-rx-hasmore] :is([data-testid='tweetText'], [dir='auto'].whitespace-pre-wrap):not([role='link'] *)::after {\ncontent: '\\2009…\\00a0more';\nwhite-space: nowrap;\ncolor: var(--rx-ink-2);\ncursor: pointer;\ntransition: color var(--rx-fast) var(--rx-ease);\n}\nhtml:not(#rx) article[data-rx-hasmore] :is([data-testid='tweetText'], [dir='auto'].whitespace-pre-wrap):not([role='link'] *):hover::after {\ncolor: var(--rx-ink);\n}\n:is([data-rx-more], [data-testid='tweet-text-show-more-link']) {\ndisplay: none !important;\n}\nhtml:not(#rx) [data-rx-date],\nhtml:not(#rx) [data-rx-date] * {\nfont-size: 0 !important;\n}\nhtml:not(#rx) [data-rx-date]::after {\ncontent: attr(data-rx-date);\nfont-family: var(--rx-sys);\nfont-size: var(--rx-meta);\ncolor: var(--rx-ink-3);\n}\nhtml[data-rx-app='classic'] article[data-rx-pinned] > div > div > div:first-child {\ndisplay: none !important;\n}\nhtml:not(#rx) article[data-rx-pinned] [data-rx-time]::before {\ncontent: 'pinned' !important;\ndisplay: inline-block;\nline-height: inherit;\nmargin-inline-start: 6px;\npadding-inline-start: 11px;\nmargin-inline-end: 10px;\nbackground: radial-gradient(circle at 3px 55%, var(--rx-accent) 2.5px, transparent 3px) no-repeat;\ncolor: var(--rx-ink-3);\nfont-family: var(--rx-sys);\nfont-size: 1em;\ntransform: none;\n}\nhtml:not([data-rx-ready]) :is(main, [data-testid='primaryColumn']) {\nopacity: 0 !important;\n}\nhtml[data-rx-in] :is(main, [data-testid='primaryColumn']) {\nanimation: rx-in 0.18s var(--rx-ease);\n}\n@keyframes rx-in {\nfrom { opacity: 0; }\n}\nhtml:not(#rx) {\n--rx-glass: var(--rx-elev);\n--rx-glass-filter: none;\n}\nhtml:not(#rx) article[data-rx-pinned] [data-rx-time]::before {\nvertical-align: baseline !important;\nline-height: 1 !important;\nfont-weight: 400 !important;\ncolor: var(--rx-ink-3) !important;\n}\nhtml:not(#rx) article[data-rx-signal] [data-rx-time]::before {\ncontent: '' !important;\ndisplay: inline-block;\nwidth: 8px;\nheight: 8px;\nmargin-inline-end: 7px;\nalign-self: center;\nvertical-align: middle;\nbackground: var(--rx-accent);\nclip-path: polygon(50% 0, 61% 39%, 100% 50%, 61% 61%, 50% 100%, 39% 61%, 0 50%, 39% 39%);\ntransform: none;\n}\nhtml:not(#rx) article[data-rx-signal]:hover [data-rx-time][data-rx-why]::before {\ncontent: attr(data-rx-why) !important;\nwidth: auto;\nheight: auto;\nbackground: none;\nclip-path: none;\ncolor: var(--rx-ink-3);\nfont-family: var(--rx-sys);\nfont-size: var(--rx-meta);\nmargin-inline-end: 10px;\n}\narticle[data-rx-unveil] :is([data-testid='tweetText'], [dir='auto'].whitespace-pre-wrap) {\n-webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 3em), transparent) !important;\nmask-image: linear-gradient(to bottom, #000 calc(100% - 3em), transparent) !important;\n-webkit-mask-repeat: no-repeat;\nmask-repeat: no-repeat;\nanimation: rx-unveil 0.7s var(--rx-ease) both;\n}\n@keyframes rx-unveil {\nfrom { -webkit-mask-size: 100% calc(var(--rx-h0, 0px) + 2.6em); mask-size: 100% calc(var(--rx-h0, 0px) + 2.6em); }\nto { -webkit-mask-size: 100% calc(100% + 3em); mask-size: 100% calc(100% + 3em); }\n}\n[role='menu'] {\nmin-width: 0 !important;\nwidth: auto !important;\nmax-width: 280px !important;\npadding: 5px !important;\nborder-radius: 12px !important;\n}\n[role='menu'] [role^='menuitem'] {\npadding: 7px 12px !important;\nborder-radius: 7px !important;\ngap: 0 !important;\n}\n[role='menu'] [role^='menuitem'] [dir] {\nfont-family: var(--rx-sys) !important;\nfont-size: 13.5px !important;\nline-height: 20px !important;\nfont-weight: 400 !important;\ncolor: var(--rx-ink) !important;\ntext-transform: var(--rx-case, lowercase);\n}\n[role='menu'] [role='menuitem'] > div:first-child:has(> svg) {\ndisplay: none !important;\n}\n[role='menu'] [role='menuitem']:has(> div:first-child > svg) > div:not(:first-child) {\nmargin-inline-start: 0 !important;\npadding-inline-start: 0 !important;\n}\n[role='menu'] [data-rx-danger-list] {\ndisplay: flex !important;\nflex-direction: column !important;\n}\n[role='menu'] [data-rx-danger] {\norder: 99;\nmargin-top: 6px !important;\nposition: relative;\n}\n[role='menu'] [data-rx-danger]::before {\ncontent: '';\nposition: absolute;\ninset: -4px 6px auto;\nheight: 1px;\nbackground: var(--rx-line);\n}\n[role='menu'] [data-rx-danger] [dir] {\ncolor: #e5484d !important;\n}\n[role='menu'] [data-rx-danger] ~ [data-rx-danger] {\nmargin-top: 0 !important;\n}\n[role='menu'] [data-rx-danger] ~ [data-rx-danger]::before {\ncontent: none;\n}\nhtml:not(#rx) :is(nav, [role='tablist']) [role='progressbar'] {\ndisplay: none !important;\n}\nhtml:not(#rx) article[data-rx-pinned][data-rx-signal] [data-rx-time]::before,\nhtml:not(#rx) article[data-rx-pinned][data-rx-signal]:hover [data-rx-time][data-rx-why]::before {\ncontent: 'pinned' !important;\nwidth: auto;\nheight: auto;\nclip-path: none;\nalign-self: auto;\nvertical-align: baseline;\nmargin-inline: 6px 10px;\npadding-inline-start: 11px;\nbackground: radial-gradient(circle at 3px 55%, var(--rx-accent) 2.5px, transparent 3px) no-repeat;\ncolor: var(--rx-ink-3);\nfont-family: var(--rx-sys);\nfont-size: 1em;\n}\n[data-rx-popover] svg[data-testid='icon-verified'],\n[data-rx-popover] svg {\ncolor: var(--rx-ink-3) !important;\nfill: currentColor;\n}\n[data-rx-popover] a,\n[data-rx-popover] a span {\ncolor: var(--rx-ink) !important;\n}\n[data-rx-popover] a[href*='premium_sign_up'] {\ndisplay: none !important;\n}";
+  var base_default = "html:not(#rx)[data-theme='light'],\nhtml:not(#rx) [data-theme='light'],\nhtml:not(#rx) .light-theme {\n--rx-bg: #ffffff;\n--rx-surface: #ffffff;\n--rx-surface-2: #f2f2ef;\n--rx-ink: #151514;\n--rx-ink-2: #62615c;\n--rx-ink-3: #8a8983;\n--rx-line: #e9e8e4;\n--rx-line-2: #d9d8d3;\n--rx-hover: rgba(21, 21, 20, 0.045);\n--rx-hover-faint: transparent;\n--rx-accent: #f2541b;\n--rx-mark: #ffe94a;\n--rx-select: #ffe94a;\n--rx-mark-ink: var(--rx-ink);\n--rx-shadow: 0 18px 50px rgba(17, 17, 17, 0.12), 0 2px 8px rgba(17, 17, 17, 0.05);\ncolor-scheme: light;\n}\nhtml:not(#rx)[data-theme='dark'],\nhtml:not(#rx) [data-theme='dark'],\nhtml:not(#rx) .dark-theme {\n--rx-bg: #0d0d0d;\n--rx-surface: #151515;\n--rx-surface-2: #1c1c1c;\n--rx-ink: #ecebe8;\n--rx-ink-2: #9a9a96;\n--rx-ink-3: #74746f;\n--rx-line: #222222;\n--rx-line-2: #333333;\n--rx-hover: rgba(255, 255, 255, 0.04);\n--rx-hover-faint: rgba(255, 255, 255, 0.022);\n--rx-accent: #ff6b3d;\n--rx-mark: transparent;\n--rx-select: rgba(242, 217, 92, 0.34);\n--rx-mark-ink: #f2d95c;\n--rx-shadow: 0 18px 50px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.04);\ncolor-scheme: dark;\n}\nhtml[data-rx]:not(#rx),\nhtml[data-rx]:not(#rx) [data-theme],\nhtml[data-rx]:not(#rx) .light-theme,\nhtml[data-rx]:not(#rx) .dark-theme {\n--rx-map-start: 1;\n--x-font-sans: var(--rx-sans);\n--x-timeline-max-width: 640px;\n--x-bg-primary: var(--rx-bg);\n--x-bg-secondary: var(--rx-surface);\n--x-bg-tertiary: var(--rx-surface-2);\n--x-bg-modal: var(--rx-surface);\n--x-bg-sheets: var(--rx-surface);\n--x-bg-inputs: var(--rx-hover);\n--x-bg-subscribe: var(--rx-surface-2);\n--x-fg-primary: var(--rx-ink);\n--x-fg-secondary: var(--rx-ink-2);\n--x-fg-tertiary: var(--rx-ink-3);\n--x-fg-inverted: var(--rx-bg);\n--x-fg-brand: var(--rx-ink);\n--x-fg-on-brand: var(--rx-bg);\n--x-fg-subscribe: var(--rx-ink);\n--x-brand-subtle: var(--rx-hover);\n--x-brand-wash: color-mix(in srgb, var(--rx-ink) 30%, transparent);\n--x-border-normal: var(--rx-line);\n--x-border-divider: var(--rx-line);\n--x-border-hover: var(--rx-line-2);\n--x-border-active: var(--rx-ink-3);\n--x-border-media: var(--rx-line);\n--x-btn-primary: var(--rx-ink);\n--x-btn-primary-hover: color-mix(in srgb, var(--rx-ink) 86%, var(--rx-bg));\n--x-btn-primary-pressed: color-mix(in srgb, var(--rx-ink) 74%, var(--rx-bg));\n--x-btn-brand: var(--rx-ink);\n--x-btn-brand-hover: color-mix(in srgb, var(--rx-ink) 86%, var(--rx-bg));\n--x-btn-brand-pressed: color-mix(in srgb, var(--rx-ink) 74%, var(--rx-bg));\n--x-btn-secondary: var(--rx-surface-2);\n--x-btn-tertiary: var(--rx-hover);\n--x-btn-ghost-hover: var(--rx-hover);\n--x-btn-inverted: var(--rx-bg);\n--x-hover-subtle: var(--rx-hover);\n--x-hover-faint: var(--rx-hover-faint);\n--x-ring: var(--rx-ink-2);\n--x-tooltip-bg: var(--rx-ink);\n--x-tooltip-fg: var(--rx-bg);\n--x-shadow-popup: var(--rx-shadow);\n--x-segmented-control-thumb: var(--rx-surface);\n--x-blue-500: var(--rx-ink-2);\n--x-green-500: var(--rx-ink);\n--x-magenta-500: var(--rx-accent);\n--rx-map-end: 1;\n}\nhtml {\n--rx-sans: system-ui, sans-serif;\n--rx-mono: ui-monospace, monospace;\n--rx-read: var(--rx-sans);\n--rx-read-size: 14px;\n--rx-read-lh: 21px;\n--rx-read-track: -0.004em;\n--rx-row-py: 22px;\n--rx-row-px: 22px;\n--rx-gutter: 16px;\n--rx-sys: var(--rx-sans);\n--rx-meta: 13px;\n--rx-rail: 13.5px;\n--rx-ease: cubic-bezier(0.2, 0.8, 0.2, 1);\n--rx-fast: 120ms;\n--rx-slow: 240ms;\n--rx-glass: color-mix(in srgb, var(--rx-bg) 74%, transparent);\n--rx-glass-filter: blur(20px) saturate(1.4);\n--rx-glass-edge: inset 0 0 0 1px color-mix(in srgb, var(--rx-ink) 9%, transparent), inset 0 1px 0 color-mix(in srgb, var(--rx-ink) 6%, transparent);\n}\nhtml[data-rx-system='mono'] {\n--rx-sys: var(--rx-mono);\n--rx-meta: 11.5px;\n--rx-rail: 12px;\n}\nhtml[data-rx] {\nscrollbar-width: thin;\nscrollbar-color: var(--rx-line-2) transparent;\n}\nhtml[data-rx][data-rx-face='x'] {\n--rx-read: TwitterChirp, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;\n--rx-read-track: 0;\n}\nhtml[data-rx][data-rx-face='mono'] {\n--rx-read: var(--rx-mono);\n--rx-read-size: 13.5px;\n--rx-read-lh: 22px;\n--rx-read-track: -0.01em;\n}\nhtml[data-rx][data-rx-density='compact'] {\n--rx-row-py: 13px;\n--rx-row-px: 18px;\n}\nhtml[data-rx]:not(#rx) {\nbackground: var(--rx-bg) !important;\n}\nhtml[data-rx] body {\nfont-family: var(--rx-sans);\nbackground: var(--rx-bg);\n-webkit-font-smoothing: antialiased;\n-moz-osx-font-smoothing: grayscale;\ntext-rendering: optimizeLegibility;\nfont-synthesis-weight: none;\n}\nrx-gate {\ntop: 0;\n}\nhtml[data-rx]::selection {\nbackground: var(--rx-select, color-mix(in srgb, var(--rx-accent) 26%, transparent));\n}\nhtml[data-rx] :is(\narticle .x-middot-group .text-secondary,\narticle .x-middot-group a[href*='/status/'],\n[data-rx-focal] a[href^='/'] > span.text-secondary,\n[data-rx-focal] .text-secondary:has(a[href*='/status/']),\nmain .sticky .text-subtext2,\nmain div:has(> span > h1.text-headline1) > span .text-secondary,\nmain div:has(> div > svg[data-icon='icon-calendar']),\nmain a:is([href$='/following'], [href$='/followers'], [href$='/verified_followers'])\n) {\nfont-family: var(--rx-sys) !important;\nfont-size: var(--rx-meta) !important;\nline-height: 16px;\nletter-spacing: 0 !important;\n}\nhtml[data-rx] main a:is([href$='/following'], [href$='/followers'], [href$='/verified_followers']) > span,\nhtml[data-rx] main a:is([href$='/following'], [href$='/followers'], [href$='/verified_followers']) > span > span {\nfont-size: inherit !important;\nfont-weight: 400 !important;\n}\nhtml[data-rx] main a:is([href$='/following'], [href$='/followers'], [href$='/verified_followers']) .text-primary {\nfont-weight: 500 !important;\n}\n@media (min-width: 1000px) {\nhtml:not([data-rx-route='chat']) [data-rx-navcol] {\ndisplay: none !important;\n}\n}\nhtml[data-rx-grok='hide'] button[aria-label*='Grok' i] {\ndisplay: none !important;\n}\n:is(\na[aria-label*='Grok' i],\na[href='/i/grok'],\na[href^='https://grok.com'],\n[data-grok-composer],\n[data-subscription-welcome],\n[data-claim-plan-card],\n[data-spaces-dock],\n[data-engagement-action='generic'],\n[aria-label='Send money'],\nbody > button.shadow-popup,\n[data-rx-hide]\n) {\ndisplay: none !important;\n}\nhtml[data-rx-badges='hide'] [aria-label^='Verified'] {\ndisplay: none !important;\n}\n[data-rx-aside] {\ndisplay: none !important;\n}\nhtml[data-rx-reveal] [data-rx-aside] {\ndisplay: block !important;\nopacity: 0.5;\n}\n[data-navigation-stop] {\npadding: var(--rx-row-py) var(--rx-row-px) !important;\n}\n[data-rx-focal-row] {\npadding-top: calc(var(--rx-row-py) + 10px) !important;\npadding-bottom: calc(var(--rx-row-py) + 4px) !important;\n}\nhtml[data-rx-banner='slim'] main a[aria-label='Opens header photo'] > div {\naspect-ratio: 4 / 1 !important;\n}\nhtml[data-rx-banner='off'] main a[aria-label='Opens header photo'] {\npointer-events: none;\n}\nhtml[data-rx-banner='off'] main a[aria-label='Opens header photo'] > div {\naspect-ratio: 7 / 1 !important;\nbackground: transparent !important;\n}\nhtml[data-rx-banner='off'] main a[aria-label='Opens header photo'] img {\nvisibility: hidden;\n}\nhtml:not(#rx) [data-rx-meta] {\nfont-family: var(--rx-sys) !important;\nfont-size: var(--rx-meta) !important;\ncolor: var(--rx-ink-3) !important;\n}\nhtml:not(#rx) [data-rx-meta] * {\nfont-size: inherit !important;\n}\nhtml:not(#rx) [data-rx-meta] :is(a, span, button, div) {\ncolor: inherit !important;\nfont-family: inherit !important;\nfont-weight: 400 !important;\n}\nhtml:not(#rx) [data-rx-meta] a,\nhtml:not(#rx) [data-rx-meta] [role='button'],\nhtml:not(#rx) button[data-rx-meta] {\ntext-decoration: underline;\ntext-underline-offset: 3px;\ntext-decoration-color: var(--rx-line-2);\n}\nhtml:not(#rx) [data-rx-meta] svg {\ndisplay: none !important;\n}\nhtml:not(#rx) [data-rx-meta] {\nmargin-inline-start: 0 !important;\npadding-inline-start: 0 !important;\ncolumn-gap: 8px;\n}\nli[data-rx-mark]::before {\ncontent: attr(data-rx-mark);\ndisplay: block;\npadding: 16px var(--rx-row-px) 16px calc(var(--rx-row-px) + 16px);\nfont: 400 var(--rx-meta) / 16px var(--rx-sys);\ncolor: var(--rx-ink);\nbackground:\nradial-gradient(circle, var(--rx-accent) 3px, transparent 3.6px) var(--rx-row-px) 50% / 8px 8px no-repeat,\nlinear-gradient(var(--rx-ink), var(--rx-ink)) right var(--rx-row-px) top 50% / calc(100% - var(--rx-row-px) * 2 - 196px) 1px no-repeat;\nborder-bottom: 1px solid var(--rx-line);\n}\n:is(button, [role='button'], a):is([aria-label='Previous'], [aria-label='Next'], [aria-label^='Previous slide'], [aria-label^='Next slide']) {\nwidth: 32px !important;\nheight: 32px !important;\nmin-width: 32px !important;\nmin-height: 32px !important;\nborder-radius: 4px !important;\nborder: 0 !important;\nbackground-color: var(--rx-glass) !important;\nbackdrop-filter: var(--rx-glass-filter);\n-webkit-backdrop-filter: var(--rx-glass-filter);\nbox-shadow: var(--rx-glass-edge) !important;\nborder-radius: 999px !important;\ncolor: var(--rx-ink) !important;\ntransition: background-color var(--rx-fast) var(--rx-ease), opacity var(--rx-fast) var(--rx-ease);\n}\n:is(button, [role='button'], a):is([aria-label='Previous'], [aria-label='Next'], [aria-label^='Previous slide'], [aria-label^='Next slide']):hover {\nbackground-color: color-mix(in srgb, var(--rx-bg) 88%, transparent) !important;\n}\n:is(button, [role='button'], a):is([aria-label='Previous'], [aria-label='Next'], [aria-label^='Previous slide'], [aria-label^='Next slide']) > div,\n:is(button, [role='button'], a):is([aria-label='Previous'], [aria-label='Next'], [aria-label^='Previous slide'], [aria-label^='Next slide']) > div > div,\n:is(button, [role='button'], a):is([aria-label='Previous'], [aria-label='Next'], [aria-label^='Previous slide'], [aria-label^='Next slide']) > div > span {\nbackground-color: transparent !important;\nmin-width: 0 !important;\nmin-height: 0 !important;\n}\n:is(button, [role='button'], a):is([aria-label='Previous'], [aria-label='Next'], [aria-label^='Previous slide'], [aria-label^='Next slide']) svg {\nwidth: 14px !important;\nheight: 14px !important;\ncolor: var(--rx-ink) !important;\nfill: currentColor;\n}\nhtml:not(#rx) [data-testid='HoverCard'] {\nborder-radius: 6px !important;\noverflow: hidden;\n}\nhtml:not(#rx) [data-testid='HoverCard'] > div {\nborder-radius: 6px !important;\nborder: 1px solid var(--rx-line-2) !important;\nbox-shadow: var(--rx-shadow) !important;\n}\nhtml:not(#rx) [data-testid='HoverCard'] [data-rx-name] {\nfont-family: var(--rx-sans) !important;\nfont-weight: 620 !important;\nfont-size: 18px !important;\nline-height: 24px !important;\nletter-spacing: -0.02em;\n}\nhtml:not(#rx) [data-testid='HoverCard'] [data-rx-handle],\nhtml:not(#rx) [data-testid='HoverCard'] a:is([href$='/following'], [href$='/followers'], [href$='/verified_followers']) span {\nfont-family: var(--rx-sys) !important;\nfont-size: var(--rx-meta) !important;\nfont-weight: 400 !important;\n}\nhtml:not(#rx) [data-testid='HoverCard'] a:is([href$='/following'], [href$='/followers'], [href$='/verified_followers']) > span:first-child span {\ncolor: var(--rx-ink) !important;\nfont-weight: 500 !important;\n}\nhtml:not(#rx) [data-testid='HoverCard'] :is([data-testid$='-follow'], [data-testid$='-unfollow'], button[role='button']:not([aria-label])) {\nborder-radius: 4px !important;\nmin-height: 32px !important;\n}\nhtml:not(#rx) [data-testid='HoverCard'] :is([data-testid$='-follow'], [data-testid$='-unfollow']) span {\nfont-size: 13px !important;\n}\nhtml[data-rx-avatars='mono']:not(#rx) [data-testid='HoverCard'] img {\nfilter: grayscale(1) contrast(1.04);\n}\n[role='tooltip'] {\nbackground-color: var(--rx-ink) !important;\nborder-radius: 3px !important;\npadding: 4px 7px !important;\nbox-shadow: var(--rx-shadow) !important;\nborder: 0 !important;\n}\n[role='tooltip'] [dir] {\nbackground-color: transparent !important;\npadding: 0 !important;\nborder-radius: 0 !important;\nfont-family: var(--rx-sys) !important;\nfont-size: calc(var(--rx-meta) - 1px) !important;\nline-height: 15px !important;\nfont-weight: 400 !important;\nletter-spacing: 0 !important;\ncolor: var(--rx-bg) !important;\n}\n[data-rx-header] {\ntransition: transform var(--rx-slow) var(--rx-ease), opacity var(--rx-slow) var(--rx-ease) !important;\nwill-change: transform;\n}\nhtml[data-rx-scroll='down']:not([data-rx-route='chat']) [data-rx-header] {\ntransform: translateY(-110%);\nopacity: 0;\npointer-events: none;\n}\n:is(.x-engagement-button, [data-slot='xds-button'], [role='group'] :is(button, a)[data-testid], [data-testid$='-follow'], [data-testid$='-unfollow'], [data-testid='tweetButtonInline'], [data-testid='tweetButton']) {\ntransition: transform var(--rx-fast) var(--rx-ease), color var(--rx-fast) var(--rx-ease), background-color var(--rx-fast) var(--rx-ease), opacity var(--rx-fast) var(--rx-ease);\n}\n:is(.x-engagement-button, [data-slot='xds-button'], [role='group'] :is(button, a)[data-testid], [data-testid$='-follow'], [data-testid$='-unfollow'], [data-testid='tweetButtonInline'], [data-testid='tweetButton']):active {\ntransform: scale(0.96);\n}\n@keyframes rx-pop {\n0% { scale: 0; }\n60% { scale: 1.35; }\n100% { scale: 1; }\n}\n[data-rx-popnow] :is([data-testid='unlike'], [data-testid='removeBookmark']) > div:first-child::before,\n[data-rx-popnow] :is([data-testid='unlike'], [data-testid='removeBookmark']) > div:first-child::after {\nanimation: rx-pop 0.34s var(--rx-ease);\n}\n:is(article [dir='auto'].whitespace-pre-wrap, [data-testid='tweetText']) {\ntext-wrap: pretty;\n}\n:is(main h1, main h2, [data-testid='primaryColumn'] h2) {\ntext-wrap: balance;\n}\n@keyframes rx-fade {\nfrom { opacity: 0; transform: scale(0.985); }\n}\nhtml:not(#rx) :is([role='menu'], [data-testid='HoverCard'] > div) {\nbackground-color: var(--rx-glass) !important;\nbackdrop-filter: var(--rx-glass-filter) !important;\n-webkit-backdrop-filter: var(--rx-glass-filter) !important;\nbox-shadow: var(--rx-glass-edge), var(--rx-shadow) !important;\nborder: 0 !important;\nborder-radius: 12px !important;\n}\nhtml:not(#rx) [data-testid='HoverCard'] {\nborder-radius: 12px !important;\n}\n[role='menu'] [role^='menuitem'] {\nbackground-color: transparent !important;\ntransition: background-color var(--rx-fast) var(--rx-ease);\n}\n[role='menu'] [role^='menuitem']:hover {\nbackground-color: var(--rx-hover) !important;\n}\n@media (prefers-reduced-motion: reduce) {\n* { animation: none !important; transition: none !important; }\n}\n[role='menu'] {\nbackground-color: var(--rx-elev) !important;\nbackdrop-filter: none !important;\n-webkit-backdrop-filter: none !important;\npadding-block: 6px !important;\nmin-width: 240px;\n}\n[role='menu'] [role^='menuitem'] {\nmin-height: 0 !important;\npadding-block: 9px !important;\nborder-radius: 0 !important;\n}\n[role='menu'] [role^='menuitem'] [dir] {\nfont-family: var(--rx-sans) !important;\nfont-size: 14px !important;\nline-height: 20px !important;\nfont-weight: 450 !important;\nletter-spacing: -0.006em;\n}\n[role='menu'] [role^='menuitem'] svg {\nwidth: 17px !important;\nheight: 17px !important;\ncolor: var(--rx-ink-2) !important;\n}\n[role='menu'] [role^='menuitem']:hover svg {\ncolor: var(--rx-ink) !important;\n}\n[data-rx-popover] {\nbackground-color: var(--rx-elev) !important;\nbackdrop-filter: none !important;\n-webkit-backdrop-filter: none !important;\nbox-shadow: var(--rx-glass-edge), var(--rx-shadow) !important;\nborder: 0 !important;\nborder-radius: 12px !important;\n}\n[data-rx-popover] :is(span, div) {\nfont-family: var(--rx-sans) !important;\nfont-size: 13.5px !important;\nline-height: 19px !important;\nfont-weight: 400 !important;\ncolor: var(--rx-ink-2) !important;\ntext-transform: var(--rx-case, lowercase);\n}\n[data-rx-popover] [data-rx-pop-title] {\nfont-family: var(--rx-sys) !important;\nfont-size: 12px !important;\nfont-weight: 400 !important;\nletter-spacing: 0;\ncolor: var(--rx-ink-3) !important;\n}\n[data-rx-popover] svg {\nwidth: 15px !important;\nheight: 15px !important;\ncolor: var(--rx-ink-3) !important;\n}\n@keyframes rx-dots {\n0%, 100% { background: var(--rx-line-2); box-shadow: -11px 0 var(--rx-ink-2), 11px 0 var(--rx-line-2); }\n33% { background: var(--rx-ink-2); box-shadow: -11px 0 var(--rx-line-2), 11px 0 var(--rx-line-2); }\n66% { background: var(--rx-line-2); box-shadow: -11px 0 var(--rx-line-2), 11px 0 var(--rx-ink-2); }\n}\n[role='progressbar']:not([aria-valuenow]):has(svg circle) {\ndisplay: flex !important;\nalign-items: center !important;\njustify-content: center !important;\nmin-height: 26px;\n}\n[role='progressbar']:not([aria-valuenow]):has(svg circle) > * {\ndisplay: none !important;\n}\n[role='progressbar']:not([aria-valuenow]):has(svg circle)::after {\ncontent: '';\nwidth: 5px;\nheight: 5px;\nborder-radius: 50%;\nanimation: rx-dots 1.05s infinite var(--rx-ease);\n}\n[role='menu'] [role^='menuitem'][aria-checked='true'] svg,\n[role='menu'] [role^='menuitem'] [aria-checked='true'] svg {\ncolor: var(--rx-ink) !important;\n}\nhtml:not(#rx) {\n--rx-elev: color-mix(in srgb, var(--rx-ink) 5.5%, var(--rx-bg));\n}\nhtml:not(#rx)[data-theme='light'] {\n--rx-elev: var(--rx-surface);\n}\nhtml:not(#rx) :is([role='menu'], [data-rx-popover], [data-testid='HoverCard'] > div) {\nbackground-color: var(--rx-elev) !important;\nbackdrop-filter: none !important;\n-webkit-backdrop-filter: none !important;\nbox-shadow: inset 0 0 0 1px color-mix(in srgb, var(--rx-ink) 10%, transparent), var(--rx-shadow) !important;\n}\n[role='menu'] [role='separator'],\n[role='menu'] hr {\nbackground-color: var(--rx-line) !important;\nborder-color: var(--rx-line) !important;\n}\nhtml:not(#rx) :is([data-testid='tweetText'], article [dir='auto'].whitespace-pre-wrap) a[href^='https://t.co'] {\ncolor: var(--rx-ink) !important;\ntext-decoration: underline !important;\ntext-decoration-thickness: 1px !important;\ntext-underline-offset: 3px;\ntext-decoration-color: var(--rx-ink-3) !important;\ntransition: text-decoration-color var(--rx-fast) var(--rx-ease);\n}\n:is([data-testid='tweetText'], article [dir='auto'].whitespace-pre-wrap) a[href^='https://t.co']:hover {\ntext-decoration-color: var(--rx-ink) !important;\n}\n:is([data-testid='tweetText'], article [dir='auto'].whitespace-pre-wrap) a[href^='https://t.co']::after {\ncontent: '↗';\ndisplay: inline-block;\nmargin-inline-start: 3px;\nfont-size: 0.9em;\nline-height: 1;\ncolor: var(--rx-ink-3);\ntext-decoration: none;\ntransition: color var(--rx-fast) var(--rx-ease), transform var(--rx-slow) var(--rx-ease);\n}\n:is([data-testid='tweetText'], article [dir='auto'].whitespace-pre-wrap) a[href^='https://t.co']:hover {\ncolor: var(--rx-ink) !important;\n}\n:is([data-testid='tweetText'], article [dir='auto'].whitespace-pre-wrap) a[href^='https://t.co']:hover::after {\ncolor: var(--rx-ink);\ntransform: translate(1px, -1px);\n}\n:is([data-testid='tweetText'], article [dir='auto'].whitespace-pre-wrap) a[href^='/']:not([href^='/hashtag']):not([href^='/search']) {\ncolor: var(--rx-ink) !important;\nfont-weight: 500 !important;\ntext-decoration: none !important;\n}\n:is([data-testid='tweetText'], article [dir='auto'].whitespace-pre-wrap) a[href^='/']:not([href^='/hashtag']):not([href^='/search']):hover {\ntext-decoration: underline !important;\ntext-decoration-thickness: 1px !important;\ntext-underline-offset: 3px;\ntext-decoration-color: var(--rx-line-2) !important;\n}\n:is([data-testid='tweetText'], article [dir='auto'].whitespace-pre-wrap) a:is([href^='/hashtag'], [href^='/search']) {\ncolor: var(--rx-ink-2) !important;\ntext-decoration: none !important;\nfont-weight: inherit !important;\n}\n:is([data-testid='tweetText'], article [dir='auto'].whitespace-pre-wrap) a:is([href^='/hashtag'], [href^='/search']):hover {\ncolor: var(--rx-ink) !important;\n}\narticle:not([data-rx-focal]) [data-rx-un3] {\nposition: relative;\n}\narticle:not([data-rx-focal]) [data-rx-caret] {\nposition: absolute !important;\nright: -8px;\ntop: 50%;\ntransform: translateY(-50%);\nmargin: 0 !important;\n}\narticle[data-rx-signal] [data-rx-time]::before {\ncontent: '✦' !important;\ndisplay: inline-block;\nline-height: 1;\nmargin-inline-end: 6px;\nfont-size: 0.85em;\ncolor: var(--rx-accent);\ntransform: translateY(0.1em);\ntransition: none;\n}\narticle[data-rx-signal]:hover [data-rx-time][data-rx-why]::before {\ncontent: attr(data-rx-why) '  ✦' !important;\nwhite-space: pre;\ncolor: var(--rx-ink-3);\nfont-family: var(--rx-sys);\n}\n[data-rx-menu-head],\n[data-rx-menu-head] * {\nbackground-color: transparent !important;\nfont-family: var(--rx-sys) !important;\nfont-size: 12px !important;\nfont-weight: 400 !important;\ncolor: var(--rx-ink-3) !important;\n}\n[data-rx-menu-head] {\nborder-bottom: 1px solid var(--rx-line) !important;\npadding-block: 6px 8px !important;\nmin-height: 0 !important;\n}\nhtml:not(#rx) [data-rx-sort] {\ndisplay: inline-flex !important;\nalign-items: center !important;\ngap: 7px;\ntext-decoration: none !important;\nbackground: transparent !important;\n}\nhtml:not(#rx) [data-rx-sort]::before {\ncontent: '排序 ·';\nwhite-space: pre;\nfont-family: var(--rx-sys);\nfont-size: var(--rx-meta);\ncolor: var(--rx-ink-3);\n}\nhtml:not(#rx) [data-rx-sort] span {\nfont-family: var(--rx-sys) !important;\nfont-size: var(--rx-meta) !important;\nfont-weight: 400 !important;\ncolor: var(--rx-ink-2) !important;\ntext-transform: var(--rx-case, lowercase);\ntext-decoration: none !important;\n}\nhtml:not(#rx) [data-rx-sort] svg {\ndisplay: inline-block !important;\nwidth: 12px !important;\nheight: 12px !important;\ncolor: var(--rx-ink-3) !important;\n}\nhtml:not(#rx) [data-rx-sort]:hover span,\nhtml:not(#rx) [data-rx-sort]:hover svg {\ncolor: var(--rx-ink) !important;\n}\nhtml:not(#rx) article[data-rx-hasmore] :is([data-testid='tweetText'], [dir='auto'].whitespace-pre-wrap):not([role='link'] *)::after {\ncontent: '\\2009…\\00a0展开';\nwhite-space: nowrap;\ncolor: var(--rx-ink-2);\ncursor: pointer;\ntransition: color var(--rx-fast) var(--rx-ease);\n}\nhtml:not(#rx) article[data-rx-hasmore] :is([data-testid='tweetText'], [dir='auto'].whitespace-pre-wrap):not([role='link'] *):hover::after {\ncolor: var(--rx-ink);\n}\n:is([data-rx-more], [data-testid='tweet-text-show-more-link']) {\ndisplay: none !important;\n}\nhtml:not(#rx) [data-rx-date],\nhtml:not(#rx) [data-rx-date] * {\nfont-size: 0 !important;\n}\nhtml:not(#rx) [data-rx-date]::after {\ncontent: attr(data-rx-date);\nfont-family: var(--rx-sys);\nfont-size: var(--rx-meta);\ncolor: var(--rx-ink-3);\n}\nhtml[data-rx-app='classic'] article[data-rx-pinned] > div > div > div:first-child {\ndisplay: none !important;\n}\nhtml:not(#rx) article[data-rx-pinned] [data-rx-time]::before {\ncontent: '已置顶' !important;\ndisplay: inline-block;\nline-height: inherit;\nmargin-inline-start: 6px;\npadding-inline-start: 11px;\nmargin-inline-end: 10px;\nbackground: radial-gradient(circle at 3px 55%, var(--rx-accent) 2.5px, transparent 3px) no-repeat;\ncolor: var(--rx-ink-3);\nfont-family: var(--rx-sys);\nfont-size: 1em;\ntransform: none;\n}\nhtml:not([data-rx-ready]) :is(main, [data-testid='primaryColumn']) {\nopacity: 0 !important;\n}\nhtml[data-rx-in] :is(main, [data-testid='primaryColumn']) {\nanimation: rx-in 0.18s var(--rx-ease);\n}\n@keyframes rx-in {\nfrom { opacity: 0; }\n}\nhtml:not(#rx) {\n--rx-glass: var(--rx-elev);\n--rx-glass-filter: none;\n}\nhtml:not(#rx) article[data-rx-pinned] [data-rx-time]::before {\nvertical-align: baseline !important;\nline-height: 1 !important;\nfont-weight: 400 !important;\ncolor: var(--rx-ink-3) !important;\n}\nhtml:not(#rx) article[data-rx-signal] [data-rx-time]::before {\ncontent: '' !important;\ndisplay: inline-block;\nwidth: 8px;\nheight: 8px;\nmargin-inline-end: 7px;\nalign-self: center;\nvertical-align: middle;\nbackground: var(--rx-accent);\nclip-path: polygon(50% 0, 61% 39%, 100% 50%, 61% 61%, 50% 100%, 39% 61%, 0 50%, 39% 39%);\ntransform: none;\n}\nhtml:not(#rx) article[data-rx-signal]:hover [data-rx-time][data-rx-why]::before {\ncontent: attr(data-rx-why) !important;\nwidth: auto;\nheight: auto;\nbackground: none;\nclip-path: none;\ncolor: var(--rx-ink-3);\nfont-family: var(--rx-sys);\nfont-size: var(--rx-meta);\nmargin-inline-end: 10px;\n}\narticle[data-rx-unveil] :is([data-testid='tweetText'], [dir='auto'].whitespace-pre-wrap) {\n-webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 3em), transparent) !important;\nmask-image: linear-gradient(to bottom, #000 calc(100% - 3em), transparent) !important;\n-webkit-mask-repeat: no-repeat;\nmask-repeat: no-repeat;\nanimation: rx-unveil 0.7s var(--rx-ease) both;\n}\n@keyframes rx-unveil {\nfrom { -webkit-mask-size: 100% calc(var(--rx-h0, 0px) + 2.6em); mask-size: 100% calc(var(--rx-h0, 0px) + 2.6em); }\nto { -webkit-mask-size: 100% calc(100% + 3em); mask-size: 100% calc(100% + 3em); }\n}\n[role='menu'] {\nmin-width: 0 !important;\nwidth: auto !important;\nmax-width: 280px !important;\npadding: 5px !important;\nborder-radius: 12px !important;\n}\n[role='menu'] [role^='menuitem'] {\npadding: 7px 12px !important;\nborder-radius: 7px !important;\ngap: 0 !important;\n}\n[role='menu'] [role^='menuitem'] [dir] {\nfont-family: var(--rx-sys) !important;\nfont-size: 13.5px !important;\nline-height: 20px !important;\nfont-weight: 400 !important;\ncolor: var(--rx-ink) !important;\ntext-transform: var(--rx-case, lowercase);\n}\n[role='menu'] [role='menuitem'] > div:first-child:has(> svg) {\ndisplay: none !important;\n}\n[role='menu'] [role='menuitem']:has(> div:first-child > svg) > div:not(:first-child) {\nmargin-inline-start: 0 !important;\npadding-inline-start: 0 !important;\n}\n[role='menu'] [data-rx-danger-list] {\ndisplay: flex !important;\nflex-direction: column !important;\n}\n[role='menu'] [data-rx-danger] {\norder: 99;\nmargin-top: 6px !important;\nposition: relative;\n}\n[role='menu'] [data-rx-danger]::before {\ncontent: '';\nposition: absolute;\ninset: -4px 6px auto;\nheight: 1px;\nbackground: var(--rx-line);\n}\n[role='menu'] [data-rx-danger] [dir] {\ncolor: #e5484d !important;\n}\n[role='menu'] [data-rx-danger] ~ [data-rx-danger] {\nmargin-top: 0 !important;\n}\n[role='menu'] [data-rx-danger] ~ [data-rx-danger]::before {\ncontent: none;\n}\nhtml:not(#rx) :is(nav, [role='tablist']) [role='progressbar'] {\ndisplay: none !important;\n}\nhtml:not(#rx) article[data-rx-pinned][data-rx-signal] [data-rx-time]::before,\nhtml:not(#rx) article[data-rx-pinned][data-rx-signal]:hover [data-rx-time][data-rx-why]::before {\ncontent: '已置顶' !important;\nwidth: auto;\nheight: auto;\nclip-path: none;\nalign-self: auto;\nvertical-align: baseline;\nmargin-inline: 6px 10px;\npadding-inline-start: 11px;\nbackground: radial-gradient(circle at 3px 55%, var(--rx-accent) 2.5px, transparent 3px) no-repeat;\ncolor: var(--rx-ink-3);\nfont-family: var(--rx-sys);\nfont-size: 1em;\n}\n[data-rx-popover] svg[data-testid='icon-verified'],\n[data-rx-popover] svg {\ncolor: var(--rx-ink-3) !important;\nfill: currentColor;\n}\n[data-rx-popover] a,\n[data-rx-popover] a span {\ncolor: var(--rx-ink) !important;\n}\n[data-rx-popover] a[href*='premium_sign_up'] {\ndisplay: none !important;\n}";
 
   // inline-css:entrypoints/x.content/classic.css
   var classic_default = `#react-root,
@@ -483,7 +483,7 @@ font-size: var(--rx-meta) !important;
 color: var(--rx-ink-3) !important;
 }
 article[data-rx-op] [data-testid='User-Name'] > div:first-child::after {
-content: 'op';
+content: '楼主';
 align-self: center;
 margin-inline-start: 7px;
 padding: 2px 5px 1px;
@@ -552,16 +552,16 @@ padding: 0 !important;
 overflow: hidden !important;
 opacity: 0 !important;
 }
-:is(article, [aria-modal='true']) [role='group']:not([aria-roledescription]) [data-testid='reply'] { --rx-label: 'reply'; }
-:is(article, [aria-modal='true']) [role='group']:not([aria-roledescription]) [data-testid='retweet'] { --rx-label: 'repost'; }
-:is(article, [aria-modal='true']) [role='group']:not([aria-roledescription]) [data-testid='unretweet'] { --rx-label: 'reposted'; }
-:is(article, [aria-modal='true']) [role='group']:not([aria-roledescription]) [data-testid='like'] { --rx-label: 'like'; }
-:is(article, [aria-modal='true']) [role='group']:not([aria-roledescription]) [data-testid='unlike'] { --rx-label: 'liked'; }
-:is(article, [aria-modal='true']) [role='group']:not([aria-roledescription]) [data-testid='bookmark'] { --rx-label: 'save'; }
-:is(article, [aria-modal='true']) [role='group']:not([aria-roledescription]) [data-testid='removeBookmark'] { --rx-label: 'saved'; }
-:is(article, [aria-modal='true']) [role='group']:not([aria-roledescription]) button[aria-label='Share post'] { --rx-label: 'share'; }
-html[data-rx-keep] :is(article, [aria-modal='true']) [role='group']:not([aria-roledescription]) [data-testid='bookmark'] { --rx-label: 'keep'; }
-html[data-rx-keep] :is(article, [aria-modal='true']) [role='group']:not([aria-roledescription]) [data-testid='removeBookmark'] { --rx-label: 'kept'; }
+:is(article, [aria-modal='true']) [role='group']:not([aria-roledescription]) [data-testid='reply'] { --rx-label: '回复'; }
+:is(article, [aria-modal='true']) [role='group']:not([aria-roledescription]) [data-testid='retweet'] { --rx-label: '转帖'; }
+:is(article, [aria-modal='true']) [role='group']:not([aria-roledescription]) [data-testid='unretweet'] { --rx-label: '已转帖'; }
+:is(article, [aria-modal='true']) [role='group']:not([aria-roledescription]) [data-testid='like'] { --rx-label: '喜欢'; }
+:is(article, [aria-modal='true']) [role='group']:not([aria-roledescription]) [data-testid='unlike'] { --rx-label: '已喜欢'; }
+:is(article, [aria-modal='true']) [role='group']:not([aria-roledescription]) [data-testid='bookmark'] { --rx-label: '书签'; }
+:is(article, [aria-modal='true']) [role='group']:not([aria-roledescription]) [data-testid='removeBookmark'] { --rx-label: '已加书签'; }
+:is(article, [aria-modal='true']) [role='group']:not([aria-roledescription]) button[aria-label='Share post'] { --rx-label: '分享'; }
+html[data-rx-keep] :is(article, [aria-modal='true']) [role='group']:not([aria-roledescription]) [data-testid='bookmark'] { --rx-label: '收藏'; }
+html[data-rx-keep] :is(article, [aria-modal='true']) [role='group']:not([aria-roledescription]) [data-testid='removeBookmark'] { --rx-label: '已收藏'; }
 :is(article, [aria-modal='true']) [role='group']:not([aria-roledescription]) :is(button, a) > div {
 align-items: baseline !important;
 font-family: var(--rx-sys) !important;
@@ -596,7 +596,7 @@ background: var(--rx-accent);
 align-self: center;
 }
 :is(article, [aria-modal='true']) [role='group']:not([aria-roledescription]) [data-testid='unlike'] > div:first-child::after {
-content: 'liked';
+content: '已喜欢';
 order: -1;
 }
 :is(article, [aria-modal='true']) [role='group']:not([aria-roledescription]) [data-testid='unlike'] > div:first-child::before {
@@ -1649,7 +1649,7 @@ border-radius: 50%;
 background: var(--rx-accent);
 }
 html:not(#rx) button[data-rx-pillbtn]::after {
-content: 'new posts';
+content: '新帖子';
 font: 450 12.5px/16px var(--rx-sys);
 color: var(--rx-ink);
 }
@@ -2154,13 +2154,13 @@ border-radius: 50%;
 background: var(--rx-accent);
 }
 html:not(#rx) button[data-rx-newposts]::after {
-content: attr(data-rx-newposts) ' new posts';
+content: attr(data-rx-newposts) ' 条新帖子';
 font: 400 14px/20px var(--rx-sans);
 color: var(--rx-ink-2);
 transition: color var(--rx-fast) var(--rx-ease);
 }
 html:not(#rx) button[data-rx-newposts='1']::after {
-content: '1 new post';
+content: '1 条新帖子';
 }
 html:not(#rx) button[data-rx-newposts]:hover::after {
 color: var(--rx-ink);
@@ -2747,7 +2747,7 @@ line-height: calc(var(--rx-read-lh) - 2px) !important;
 color: var(--rx-ink-2) !important;
 }
 html:not(#rx) [data-rx-xart]::after {
-content: 'x article ↗';
+content: 'X 文章 ↗';
 display: block;
 margin-top: 6px;
 font: 400 var(--rx-meta) / 18px var(--rx-sys);
@@ -2796,7 +2796,7 @@ html:not(#rx) [data-rx-sortrow] :is(a, button, [role='button'], span, div) {
 font-size: var(--rx-meta) !important;
 }
 html:not(#rx) [data-rx-sortrow] [data-rx-sort]::before {
-content: 'sort';
+content: '排序';
 margin-inline-end: 2px;
 }
 html:not(#rx) [data-rx-sortrow] [data-rx-meta]::before {
@@ -4960,7 +4960,7 @@ html[data-rx-compose]:not(#rx):not(#q) #layers [aria-modal='true'][role='dialog'
 color: var(--rx-ink) !important;
 }
 html:not(#rx) [data-rx-quote] [data-testid='tweetText'][data-rx-longq]::after {
-content: ' … more';
+content: ' … 展开';
 color: var(--rx-ink-3);
 }
 html:not(#rx) [data-rx-loadbox] {
@@ -5774,13 +5774,61 @@ color: var(--rx-ink-3);
 }`;
 
   // inline-css:entrypoints/x.content/next.css
-  var next_default = "html[data-rx-app='next']:not([data-rx-route='chat']) main ~ aside,\nhtml[data-rx-app='next'] main > aside.fixed {\ndisplay: none !important;\n}\nhtml[data-rx-app='next']:not([data-rx-route='chat']) [data-rx-wrap] {\nwidth: 100% !important;\ngrid-template-columns: minmax(0, 1fr) !important;\n}\nhtml[data-rx-app='next']:not([data-rx-route='chat']) main {\nmax-width: 640px !important;\nborder-inline: 0 !important;\npadding-bottom: 30vh;\n}\nhtml[data-rx-app='next'] main [role='tablist'] {\njustify-content: flex-start !important;\ngap: 24px;\npadding-inline: var(--rx-row-px);\n}\nhtml[data-rx-app='next'] main [role='tablist'] > [role='tab'] {\nflex: none !important;\npadding-block: 15px !important;\npadding-inline: 0 !important;\nfont-family: var(--rx-sys) !important;\nfont-size: var(--rx-meta) !important;\ntext-transform: var(--rx-case, lowercase);\ncolor: var(--rx-ink-3) !important;\ntransition: color var(--rx-fast) var(--rx-ease);\n}\nhtml[data-rx-app='next'] main [role='tablist'] > [role='tab'] * {\nfont-weight: 400 !important;\n}\nhtml[data-rx-app='next'] main [role='tablist'] > [role='tab'],\nhtml[data-rx-app='next'] main [role='tablist'] > [role='tab'] * {\nbackground-color: transparent !important;\n}\nhtml[data-rx-app='next'] main [role='tablist'] > [role='tab']:hover,\nhtml[data-rx-app='next'] main [role='tablist'] > [role='tab'][aria-selected='true'] {\ncolor: var(--rx-ink) !important;\n}\nhtml[data-rx-app='next'] main [role='tablist'] > [role='tab'][aria-selected='true'] * {\nfont-weight: 500 !important;\n}\nhtml[data-rx-app='next'] main [role='tablist'] > [role='presentation'] {\nheight: 1px !important;\nborder-radius: 0 !important;\nbackground: var(--rx-ink) !important;\n}\nhtml[data-rx-app='next'] :is(button, a)[data-slot='xds-button']:not([aria-label]),\nhtml[data-rx-app='next'] a.x-button:not([aria-label]) {\nborder-radius: 4px !important;\nfont-weight: 500;\nletter-spacing: -0.003em;\n}\nhtml[data-rx-app='next'] [data-navigation-stop].border-b {\nborder-bottom-color: transparent !important;\nposition: relative;\n}\nhtml[data-rx-app='next'] [data-navigation-stop].border-b::after {\ncontent: '';\nposition: absolute;\nleft: calc(var(--rx-row-px) + 40px);\nright: var(--rx-row-px);\nbottom: 0;\nheight: 1px;\nbackground: var(--rx-line);\npointer-events: none;\n}\nhtml[data-rx-app='next'][data-rx-avatars='off'] [data-navigation-stop].border-b::after {\nleft: var(--rx-row-px);\n}\nhtml[data-rx-app='next'] article[data-rx-pinned] > .text-subtext2.text-secondary:first-child span:last-child::before {\ncontent: '';\ndisplay: inline-block;\nwidth: 5px;\nheight: 5px;\nborder-radius: 50%;\nbackground: var(--rx-accent);\nmargin-inline-end: 7px;\nvertical-align: 2px;\n}\nhtml[data-rx-app='next'] article[data-rx-pinned] > .text-subtext2.text-secondary:first-child {\ntext-transform: var(--rx-case, lowercase);\ncolor: var(--rx-ink-2) !important;\n}\nhtml[data-rx-app='next'] [role='group']:has(> [data-engagement-action]) {\nwidth: 100% !important;\n}\nhtml[data-rx-app='next'] [role='group']:has(> [data-engagement-action]) > .flex.shrink-0 {\nmargin-inline-start: auto !important;\n}\nhtml[data-rx-app='next'][data-rx-route='home'][data-rx-hometabs='hide'] main div:has(> [role='tablist'] [data-pinned-timeline]) {\ndisplay: none !important;\n}\nhtml[data-rx-app='next'][data-rx-route='status'] main .sticky h2.text-headline2 {\nfont-size: 14px !important;\nfont-weight: 500 !important;\nletter-spacing: 0;\ncolor: var(--rx-ink-2) !important;\ntext-transform: var(--rx-case, lowercase);\n}\nhtml[data-rx-app='next'] main .sticky :has(> button[aria-label='Back']) + div {\nalign-items: flex-start !important;\ntext-align: start !important;\n}\nhtml[data-rx-app='next'] main [role='tablist'] > [role='presentation'] {\ndisplay: none !important;\n}\nhtml[data-rx-app='next'][data-rx-route='home'][data-rx-hometabs='hide'] main {\npadding-top: 40px !important;\n}\nmain [class*='bg-primary/80'] {\nbackground: var(--rx-glass) !important;\nbackdrop-filter: var(--rx-glass-filter);\n-webkit-backdrop-filter: var(--rx-glass-filter);\n}\nmain .sticky :is(h2.text-headline2, .text-headline2.font-extrabold) {\nfont-family: var(--rx-sans) !important;\nfont-weight: 600 !important;\nfont-size: 18px !important;\nline-height: 24px !important;\nletter-spacing: -0.018em;\n}\nhtml[data-rx-app='next'] :is(\nbutton:has(svg[data-icon^='icon-logo-grok']),\na:has(svg[data-icon^='icon-logo-grok']),\nli:has([data-who-to-follow]),\nli:has([data-ad-disclosure]),\nbutton:has(svg:is([data-icon^='icon-xmoney'], [data-icon^='icon-payments'], [data-icon^='icon-money'])),\ndiv.fixed.bottom-0:has(> button.shadow-popup)\n) {\ndisplay: none !important;\n}\narticle .w-10.shrink-0:has([data-post-avatar]) {\nwidth: 32px !important;\n}\narticle [data-post-avatar] .x-avatar {\nwidth: 32px !important;\nheight: 32px !important;\n}\narticle [data-post-avatar] img {\ntransition: filter var(--rx-slow) var(--rx-ease);\n}\nhtml[data-rx-avatars='mono'] article [data-post-avatar] img {\nfilter: grayscale(1) contrast(1.04);\n}\nhtml[data-rx-avatars='mono'] article:hover [data-post-avatar] img {\nfilter: none;\n}\nhtml[data-rx-avatars='off'] article .w-10.shrink-0:has([data-post-avatar]) {\ndisplay: none !important;\n}\narticle :is(.x-middot-group, [id^='base-ui']) .font-bold.text-primary {\nfont-weight: 560 !important;\nletter-spacing: -0.006em;\n}\narticle .x-middot-group,\narticle .x-middot-group :is(div, span) {\nalign-items: baseline !important;\n}\narticle .x-middot-group :is(.text-secondary, a[href*='/status/']) {\nline-height: 20px !important;\n}\narticle .x-middot-group > :not(:first-child)::before {\ncolor: var(--rx-ink-3);\npadding-inline: 6px;\n}\narticle .x-middot-group,\narticle .x-middot-group .text-secondary,\narticle .x-middot-group a[href*='/status/'] {\ncolor: var(--rx-ink-3) !important;\n}\narticle[data-rx-op] .x-middot-group > :first-child::after {\ncontent: 'op';\nalign-self: center;\nmargin-inline-start: 7px;\npadding: 2px 5px 1px;\nborder-radius: 3px;\nbackground: var(--rx-ink);\ncolor: var(--rx-bg);\nfont: 600 9.5px/12px var(--rx-sys);\nletter-spacing: 0.08em;\ntext-transform: uppercase;\n}\narticle > .text-subtext2.text-secondary:first-child {\nfont-family: var(--rx-sys) !important;\nfont-size: var(--rx-meta) !important;\nfont-weight: 400 !important;\ncolor: var(--rx-ink-3) !important;\nmargin-bottom: 3px;\n}\narticle > .text-subtext2.text-secondary:first-child svg {\ndisplay: none;\n}\narticle > .text-subtext2.text-secondary:first-child > span:first-child {\nwidth: 32px !important;\n}\nhtml[data-rx-avatars='off'] article > .text-subtext2.text-secondary:first-child > span:first-child {\ndisplay: none;\n}\narticle [dir='auto'].whitespace-pre-wrap {\nfont-family: var(--rx-read);\nfont-size: var(--rx-read-size) !important;\nline-height: var(--rx-read-lh) !important;\nletter-spacing: var(--rx-read-track);\ncolor: var(--rx-ink);\nmargin-top: 2px;\n}\narticle :is(.rounded-md, .rounded-lg, .rounded-xl, .rounded-2xl) {\nborder-radius: 10px !important;\n}\narticle button[aria-label='More'][data-slot='xds-menu-trigger'] {\nopacity: 0;\ntransition: opacity var(--rx-fast) var(--rx-ease);\n}\narticle:hover button[aria-label='More'][data-slot='xds-menu-trigger'],\narticle button[aria-label='More'][data-slot='xds-menu-trigger']:focus-visible,\narticle button[aria-label='More'][data-slot='xds-menu-trigger'][aria-expanded='true'] {\nopacity: 1;\n}\n[role='group']:has(> [data-engagement-action]) {\njustify-content: flex-start !important;\ngap: 22px;\nwidth: auto !important;\nmargin: 12px 0 0 !important;\nheight: auto !important;\nmin-height: 0 !important;\n}\n[role='group']:has(> [data-engagement-action]) > *,\n[role='group']:has(> [data-engagement-action]) > * > * {\nflex: none !important;\nmin-width: 0;\n}\n[role='group']:has(> [data-engagement-action]) > .flex.shrink-0 {\ngap: 22px;\n}\n[data-engagement-action='reply'] { --rx-label: 'reply'; }\n[data-engagement-action='retweet'] { --rx-label: 'repost'; }\n[data-engagement-action='retweet'] [aria-pressed='true'] { --rx-label: 'reposted'; }\n[data-engagement-action='like'] { --rx-label: 'like'; }\n[data-engagement-action='like'] [aria-pressed='true'] { --rx-label: 'liked'; }\n[data-engagement-action='bookmark'] { --rx-label: 'save'; }\n[data-engagement-action='bookmark'] [aria-pressed='true'] { --rx-label: 'saved'; }\n[data-engagement-action='share'] { --rx-label: 'share'; }\nhtml[data-rx-keep] [data-engagement-action='bookmark'] { --rx-label: 'keep'; }\nhtml[data-rx-keep] [data-engagement-action='bookmark'] [aria-pressed='true'] { --rx-label: 'kept'; }\n.x-engagement-button {\ncolor: var(--rx-ink-3) !important;\nborder-radius: 3px;\ntransition: color var(--rx-fast) var(--rx-ease);\n}\narticle:hover .x-engagement-button {\ncolor: var(--rx-ink-2) !important;\n}\narticle .x-engagement-button:hover,\narticle .x-engagement-button[aria-pressed='true'],\narticle .x-engagement-button[aria-expanded='true'] {\ncolor: var(--rx-ink) !important;\n}\n.x-engagement-pill {\nheight: auto !important;\npadding: 0 !important;\nfont-family: var(--rx-sys);\nfont-size: var(--rx-meta);\nline-height: 18px;\nletter-spacing: 0;\nisolation: auto;\n}\n.x-engagement-pill > svg {\ndisplay: none !important;\n}\n.x-engagement-pill::before {\ncontent: var(--rx-label) !important;\nposition: static !important;\ninset: auto !important;\nopacity: 1 !important;\nscale: none !important;\nbackground: none !important;\nz-index: auto !important;\nborder-radius: 0 !important;\ntransition: none !important;\n}\n[aria-pressed='true'] > .x-engagement-pill::after,\n[aria-pressed='true'] .x-engagement-pill::after {\ncontent: '';\norder: -1;\nwidth: 5px;\nheight: 5px;\nmargin-inline-end: 6px;\nborder-radius: 50%;\nbackground: var(--rx-accent);\n}\n[data-engagement-action='retweet'] [aria-pressed='true'] .x-engagement-pill::after,\nhtml:not([data-rx-keep]) [data-engagement-action='bookmark'] [aria-pressed='true'] .x-engagement-pill::after {\nbackground: var(--rx-ink);\n}\n.x-engagement-pill .tabular-nums {\npadding-inline-start: 5px !important;\nfont-size: inherit !important;\ncolor: inherit !important;\n}\n.x-engagement-pill > span {\ntransition: max-width var(--rx-slow) var(--rx-ease), opacity var(--rx-slow) var(--rx-ease);\nmax-width: 8ch;\n}\nhtml[data-rx-counts='off'] article:not([data-rx-focal]) .x-engagement-pill > span {\ndisplay: none !important;\n}\nhtml[data-rx-counts='hover'] article:not([data-rx-focal]) .x-engagement-pill > span {\nmax-width: 0;\nopacity: 0 !important;\n}\nhtml[data-rx-counts='hover'] article:not([data-rx-focal]):hover .x-engagement-pill > span {\nmax-width: 8ch;\nopacity: 1 !important;\n}\n[data-rx-focal] [dir='auto'].whitespace-pre-wrap {\nfont-family: var(--rx-read);\nfont-size: 17px !important;\nline-height: 26px !important;\nletter-spacing: -0.008em;\nmargin-top: 8px;\n}\nhtml[data-rx-face='mono'] [data-rx-focal] [dir='auto'].whitespace-pre-wrap {\nfont-family: var(--rx-mono);\nfont-size: 18px !important;\nline-height: 29px !important;\n}\n[data-rx-focal] .font-bold.text-primary {\nfont-weight: 560 !important;\n}\n[data-rx-focal] .text-secondary:has(a[href*='/status/']) {\ncolor: var(--rx-ink-3) !important;\nmargin-top: 4px;\n}\n[data-rx-focal] .text-secondary:has(a[href*='/status/']) * {\nfont-size: inherit !important;\n}\n[data-rx-focal] [role='group']:has(> [data-engagement-action]) {\nmargin-top: 4px !important;\npadding: 14px 0 2px;\nborder-top: 1px solid var(--rx-line);\n}\n[data-rx-focal] .x-engagement-pill {\nflex-direction: row-reverse;\nfont-size: 12px;\n}\n[data-rx-focal] .x-engagement-button {\ncolor: var(--rx-ink-2) !important;\n}\n[data-rx-focal] .x-engagement-pill .tabular-nums {\npadding-inline: 0 6px !important;\ncolor: var(--rx-ink) !important;\n}\n[data-rx-focal] [data-engagement-action='reply'] { --rx-label: 'replies'; }\n[data-rx-focal] [data-engagement-action='retweet'] { --rx-label: 'reposts'; }\n[data-rx-focal] [data-engagement-action='like'] { --rx-label: 'likes'; }\n[data-rx-focal] [data-engagement-action='bookmark'] { --rx-label: 'saves'; }\nhtml[data-rx-keep] [data-rx-focal] [data-engagement-action='bookmark'] { --rx-label: 'keeps'; }\nmain h1.text-headline1 {\nfont-family: var(--rx-sans) !important;\nfont-weight: 650 !important;\nfont-size: 30px !important;\nline-height: 36px !important;\nletter-spacing: -0.03em;\n}\nmain div:has(> span > h1.text-headline1) {\nmargin-top: 6px;\ngap: 4px;\n}\nmain div:has(> div > svg[data-icon='icon-calendar']) {\ncolumn-gap: 0 !important;\ncolor: var(--rx-ink-2);\n}\nmain div:has(> div > svg[data-icon='icon-calendar']) svg {\ndisplay: none !important;\n}\nmain div:has(> div > svg[data-icon='icon-calendar']) * {\nfont-size: inherit !important;\n}\nmain div:has(> div > svg[data-icon='icon-calendar']) > :not(:first-child)::before {\ncontent: '·';\npadding-inline: 9px;\ncolor: var(--rx-ink-3);\n}\nmain [class*='[--profile-avatar-size:'] {\n--profile-avatar-size: 104px !important;\npadding-inline: var(--rx-row-px) !important;\n}\nmain [class*='[--profile-avatar-size:'] .x-avatar {\nborder-width: 3px !important;\n}\nmain [class*='[--profile-avatar-size:'] :is(button, a)[aria-label]:not([aria-label^='Opens']):not([aria-label^='Verified']):has(svg) {\nwidth: 32px !important;\nheight: 32px !important;\nmin-width: 32px !important;\nborder-radius: 4px !important;\nborder-color: var(--rx-line-2) !important;\n}\nmain [class*='[--profile-avatar-size:'] :is(button, a)[aria-label]:not([aria-label^='Opens']):not([aria-label^='Verified']):has(svg) svg {\nwidth: 15px !important;\nheight: 15px !important;\n}\nmain [class*='[--profile-avatar-size:'] [data-slot='xds-button']:not([aria-label]) {\nheight: 32px !important;\npadding-inline: 16px !important;\nfont-size: 13px !important;\n}\n[data-rx-pill],\n[data-rx-pill] * {\nfont-family: var(--rx-sys) !important;\nfont-size: var(--rx-meta) !important;\nfont-weight: 400 !important;\ncolor: var(--rx-ink-2) !important;\ntext-transform: var(--rx-case, lowercase);\n}\n[data-rx-pill]:hover,\n[data-rx-pill]:hover * {\ncolor: var(--rx-ink) !important;\n}\nhtml[data-rx-route='profile'] main .flex.gap-2.px-4:has([data-slot='xds-button']) {\njustify-content: flex-start;\ngap: 8px;\npadding-inline: var(--rx-row-px) !important;\nmargin-top: 2px;\n}\nhtml[data-rx-route='profile'] main .flex.gap-2.px-4:has([data-slot='xds-button']) > .min-w-0.flex-1 {\nflex: none !important;\n}\nhtml[data-rx-route='profile'] main .flex.gap-2.px-4 [data-slot='xds-button'] {\nheight: 32px !important;\npadding-inline: 16px !important;\nfont-size: 13px !important;\n}\nhtml[data-rx-route='notifications'] main section .x-avatar {\nwidth: 26px !important;\nheight: 26px !important;\n}\nhtml[data-rx-route='notifications'][data-rx-avatars='mono'] main section .x-avatar img {\nfilter: grayscale(1) contrast(1.04);\n}\nhtml[data-rx-route='notifications'] main section svg[data-icon] {\ntransform: scale(0.8);\n}\n[aria-pressed='true'] .x-engagement-pill::after {\nanimation: rx-pop 0.34s var(--rx-ease);\n}\n.x-engagement-pill .tabular-nums {\npadding-inline-start: 4px !important;\n}\n[data-rx-focal] .x-engagement-pill .tabular-nums {\npadding-inline: 0 5px !important;\n}\nhtml[data-rx-app='next'] article[data-rx-pinned] > .text-subtext2.text-secondary:first-child {\ndisplay: none !important;\n}\n[data-rx-focal] a[href*='/status/'] > .font-bold.text-primary {\nfont-family: var(--rx-sys) !important;\nfont-size: var(--rx-meta) !important;\nfont-weight: 500 !important;\n}\n[data-rx-focal] a[href*='/status/'] > .font-normal.text-secondary {\nfont-family: var(--rx-sys) !important;\nfont-size: var(--rx-meta) !important;\ntext-transform: var(--rx-case, lowercase);\ncolor: var(--rx-ink-3) !important;\n}\nmain [class*='bg-primary/80'] {\nbackground: var(--rx-bg) !important;\nbackdrop-filter: none !important;\n-webkit-backdrop-filter: none !important;\n}\nhtml[data-rx-badges='ink'] svg[aria-label='Verified account'].shrink-0 {\nfilter: grayscale(1) brightness(1.35);\n}\nhtml[data-rx-badges='ink'][data-theme='light'] svg[aria-label='Verified account'].shrink-0 {\nfilter: grayscale(1) brightness(0.45);\n}\nmain .x-button > span,\nmain .text-subtext1.text-secondary,\nmain div.flex.items-center.gap-1:has(> svg[data-icon]) {\ntext-transform: var(--rx-case, lowercase);\n}\nmain .x-button {\nborder-radius: 6px !important;\n}\narticle [data-navigation-stop]:has(> article) {\npadding: 10px 12px 11px !important;\nborder: 1px solid var(--rx-line) !important;\nborder-radius: 8px !important;\nbackground: transparent !important;\n}\narticle [data-navigation-stop]:has(> article):hover {\nborder-color: var(--rx-line-2) !important;\n}\narticle article > div.p-3 {\npadding: 0 !important;\n}\narticle article .x-link:has(img) {\nwidth: 16px !important;\nheight: 16px !important;\n}\narticle article .x-link:has(img) img,\narticle article .x-link:has(img) > * {\nwidth: 16px !important;\nheight: 16px !important;\n}\narticle article .text-body.text-primary {\nfont-size: 14px !important;\nline-height: 21px !important;\n}\narticle article > div.mx-auto.overflow-hidden {\nmargin-top: 8px !important;\nmax-height: 200px;\nborder-radius: 6px !important;\n}\narticle[data-rx-op] article .x-middot-group > :first-child::after {\ncontent: none !important;\n}\narticle article .x-middot-group,\narticle article .x-middot-group > div {\nalign-items: baseline !important;\n}\narticle article .x-middot-group :is(a, span, div) {\nline-height: 20px !important;\n}\narticle article .x-middot-group svg {\nalign-self: center;\n}\narticle article .x-middot-group :is(a, span, div) {\nfont-size: 13px !important;\n}\narticle article .x-middot-group > div:first-child :is(a, span, div):not(.text-secondary):not(.text-secondary *) {\nfont-weight: 470 !important;\n}\narticle article .x-middot-group svg[aria-label='Verified account'] {\nwidth: 12px !important;\nheight: 12px !important;\nalign-self: center;\ntransform: translateY(0.5px);\n}\narticle article .flex-col.gap-1 > .flex.items-center.gap-1:first-child :is(a, span, div) {\nfont-size: 13px !important;\nline-height: 20px !important;\n}\narticle article .flex-col.gap-1 > .flex.items-center.gap-1:first-child :is(a, span, div):not(.text-secondary):not(.text-secondary *):not(.x-middot-group *) {\nfont-weight: 470 !important;\n}\narticle article .flex-col.gap-1 > .flex.items-center.gap-1:first-child {\nalign-items: baseline !important;\n}\narticle article .flex-col.gap-1 > .flex.items-center.gap-1:first-child > .x-link:has(img) {\nalign-self: center;\n}\narticle[data-rx-focal] [data-rx-meta-row] > div :is(span, a, div, time) {\nfont-size: 14px !important;\nline-height: 20px !important;\n}\narticle [data-rx-meta-row] > div:has(> a) > span {\nfont-size: 14px !important;\nline-height: 20px !important;\n}\nhtml:not(#rx) article .x-middot-group span[aria-label='Verified account'] {\nalign-self: center !important;\n}\nhtml:not(#rx) article button[data-engagement-action='share'].x-engagement-button {\nposition: relative;\ntop: 1px;\n}\nhtml:not(#rx) article .x-middot-group span.shrink-0 > div.shrink-0 {\nalign-self: center !important;\n}\nhtml:not(#rx) article .x-engagement-pill {\nalign-items: baseline !important;\n}\nhtml:not(#rx) article .x-engagement-pill :is(span, .x-animated-count-visual) {\nline-height: 18px !important;\nheight: auto !important;\nfont-size: 13px !important;\n}";
+  var next_default = "html[data-rx-app='next']:not([data-rx-route='chat']) main ~ aside,\nhtml[data-rx-app='next'] main > aside.fixed {\ndisplay: none !important;\n}\nhtml[data-rx-app='next']:not([data-rx-route='chat']) [data-rx-wrap] {\nwidth: 100% !important;\ngrid-template-columns: minmax(0, 1fr) !important;\n}\nhtml[data-rx-app='next']:not([data-rx-route='chat']) main {\nmax-width: 640px !important;\nborder-inline: 0 !important;\npadding-bottom: 30vh;\n}\nhtml[data-rx-app='next'] main [role='tablist'] {\njustify-content: flex-start !important;\ngap: 24px;\npadding-inline: var(--rx-row-px);\n}\nhtml[data-rx-app='next'] main [role='tablist'] > [role='tab'] {\nflex: none !important;\npadding-block: 15px !important;\npadding-inline: 0 !important;\nfont-family: var(--rx-sys) !important;\nfont-size: var(--rx-meta) !important;\ntext-transform: var(--rx-case, lowercase);\ncolor: var(--rx-ink-3) !important;\ntransition: color var(--rx-fast) var(--rx-ease);\n}\nhtml[data-rx-app='next'] main [role='tablist'] > [role='tab'] * {\nfont-weight: 400 !important;\n}\nhtml[data-rx-app='next'] main [role='tablist'] > [role='tab'],\nhtml[data-rx-app='next'] main [role='tablist'] > [role='tab'] * {\nbackground-color: transparent !important;\n}\nhtml[data-rx-app='next'] main [role='tablist'] > [role='tab']:hover,\nhtml[data-rx-app='next'] main [role='tablist'] > [role='tab'][aria-selected='true'] {\ncolor: var(--rx-ink) !important;\n}\nhtml[data-rx-app='next'] main [role='tablist'] > [role='tab'][aria-selected='true'] * {\nfont-weight: 500 !important;\n}\nhtml[data-rx-app='next'] main [role='tablist'] > [role='presentation'] {\nheight: 1px !important;\nborder-radius: 0 !important;\nbackground: var(--rx-ink) !important;\n}\nhtml[data-rx-app='next'] :is(button, a)[data-slot='xds-button']:not([aria-label]),\nhtml[data-rx-app='next'] a.x-button:not([aria-label]) {\nborder-radius: 4px !important;\nfont-weight: 500;\nletter-spacing: -0.003em;\n}\nhtml[data-rx-app='next'] [data-navigation-stop].border-b {\nborder-bottom-color: transparent !important;\nposition: relative;\n}\nhtml[data-rx-app='next'] [data-navigation-stop].border-b::after {\ncontent: '';\nposition: absolute;\nleft: calc(var(--rx-row-px) + 40px);\nright: var(--rx-row-px);\nbottom: 0;\nheight: 1px;\nbackground: var(--rx-line);\npointer-events: none;\n}\nhtml[data-rx-app='next'][data-rx-avatars='off'] [data-navigation-stop].border-b::after {\nleft: var(--rx-row-px);\n}\nhtml[data-rx-app='next'] article[data-rx-pinned] > .text-subtext2.text-secondary:first-child span:last-child::before {\ncontent: '';\ndisplay: inline-block;\nwidth: 5px;\nheight: 5px;\nborder-radius: 50%;\nbackground: var(--rx-accent);\nmargin-inline-end: 7px;\nvertical-align: 2px;\n}\nhtml[data-rx-app='next'] article[data-rx-pinned] > .text-subtext2.text-secondary:first-child {\ntext-transform: var(--rx-case, lowercase);\ncolor: var(--rx-ink-2) !important;\n}\nhtml[data-rx-app='next'] [role='group']:has(> [data-engagement-action]) {\nwidth: 100% !important;\n}\nhtml[data-rx-app='next'] [role='group']:has(> [data-engagement-action]) > .flex.shrink-0 {\nmargin-inline-start: auto !important;\n}\nhtml[data-rx-app='next'][data-rx-route='home'][data-rx-hometabs='hide'] main div:has(> [role='tablist'] [data-pinned-timeline]) {\ndisplay: none !important;\n}\nhtml[data-rx-app='next'][data-rx-route='status'] main .sticky h2.text-headline2 {\nfont-size: 14px !important;\nfont-weight: 500 !important;\nletter-spacing: 0;\ncolor: var(--rx-ink-2) !important;\ntext-transform: var(--rx-case, lowercase);\n}\nhtml[data-rx-app='next'] main .sticky :has(> button[aria-label='Back']) + div {\nalign-items: flex-start !important;\ntext-align: start !important;\n}\nhtml[data-rx-app='next'] main [role='tablist'] > [role='presentation'] {\ndisplay: none !important;\n}\nhtml[data-rx-app='next'][data-rx-route='home'][data-rx-hometabs='hide'] main {\npadding-top: 40px !important;\n}\nmain [class*='bg-primary/80'] {\nbackground: var(--rx-glass) !important;\nbackdrop-filter: var(--rx-glass-filter);\n-webkit-backdrop-filter: var(--rx-glass-filter);\n}\nmain .sticky :is(h2.text-headline2, .text-headline2.font-extrabold) {\nfont-family: var(--rx-sans) !important;\nfont-weight: 600 !important;\nfont-size: 18px !important;\nline-height: 24px !important;\nletter-spacing: -0.018em;\n}\nhtml[data-rx-app='next'] :is(\nbutton:has(svg[data-icon^='icon-logo-grok']),\na:has(svg[data-icon^='icon-logo-grok']),\nli:has([data-who-to-follow]),\nli:has([data-ad-disclosure]),\nbutton:has(svg:is([data-icon^='icon-xmoney'], [data-icon^='icon-payments'], [data-icon^='icon-money'])),\ndiv.fixed.bottom-0:has(> button.shadow-popup)\n) {\ndisplay: none !important;\n}\narticle .w-10.shrink-0:has([data-post-avatar]) {\nwidth: 32px !important;\n}\narticle [data-post-avatar] .x-avatar {\nwidth: 32px !important;\nheight: 32px !important;\n}\narticle [data-post-avatar] img {\ntransition: filter var(--rx-slow) var(--rx-ease);\n}\nhtml[data-rx-avatars='mono'] article [data-post-avatar] img {\nfilter: grayscale(1) contrast(1.04);\n}\nhtml[data-rx-avatars='mono'] article:hover [data-post-avatar] img {\nfilter: none;\n}\nhtml[data-rx-avatars='off'] article .w-10.shrink-0:has([data-post-avatar]) {\ndisplay: none !important;\n}\narticle :is(.x-middot-group, [id^='base-ui']) .font-bold.text-primary {\nfont-weight: 560 !important;\nletter-spacing: -0.006em;\n}\narticle .x-middot-group,\narticle .x-middot-group :is(div, span) {\nalign-items: baseline !important;\n}\narticle .x-middot-group :is(.text-secondary, a[href*='/status/']) {\nline-height: 20px !important;\n}\narticle .x-middot-group > :not(:first-child)::before {\ncolor: var(--rx-ink-3);\npadding-inline: 6px;\n}\narticle .x-middot-group,\narticle .x-middot-group .text-secondary,\narticle .x-middot-group a[href*='/status/'] {\ncolor: var(--rx-ink-3) !important;\n}\narticle[data-rx-op] .x-middot-group > :first-child::after {\ncontent: '楼主';\nalign-self: center;\nmargin-inline-start: 7px;\npadding: 2px 5px 1px;\nborder-radius: 3px;\nbackground: var(--rx-ink);\ncolor: var(--rx-bg);\nfont: 600 9.5px/12px var(--rx-sys);\nletter-spacing: 0.08em;\ntext-transform: uppercase;\n}\narticle > .text-subtext2.text-secondary:first-child {\nfont-family: var(--rx-sys) !important;\nfont-size: var(--rx-meta) !important;\nfont-weight: 400 !important;\ncolor: var(--rx-ink-3) !important;\nmargin-bottom: 3px;\n}\narticle > .text-subtext2.text-secondary:first-child svg {\ndisplay: none;\n}\narticle > .text-subtext2.text-secondary:first-child > span:first-child {\nwidth: 32px !important;\n}\nhtml[data-rx-avatars='off'] article > .text-subtext2.text-secondary:first-child > span:first-child {\ndisplay: none;\n}\narticle [dir='auto'].whitespace-pre-wrap {\nfont-family: var(--rx-read);\nfont-size: var(--rx-read-size) !important;\nline-height: var(--rx-read-lh) !important;\nletter-spacing: var(--rx-read-track);\ncolor: var(--rx-ink);\nmargin-top: 2px;\n}\narticle :is(.rounded-md, .rounded-lg, .rounded-xl, .rounded-2xl) {\nborder-radius: 10px !important;\n}\narticle button[aria-label='More'][data-slot='xds-menu-trigger'] {\nopacity: 0;\ntransition: opacity var(--rx-fast) var(--rx-ease);\n}\narticle:hover button[aria-label='More'][data-slot='xds-menu-trigger'],\narticle button[aria-label='More'][data-slot='xds-menu-trigger']:focus-visible,\narticle button[aria-label='More'][data-slot='xds-menu-trigger'][aria-expanded='true'] {\nopacity: 1;\n}\n[role='group']:has(> [data-engagement-action]) {\njustify-content: flex-start !important;\ngap: 22px;\nwidth: auto !important;\nmargin: 12px 0 0 !important;\nheight: auto !important;\nmin-height: 0 !important;\n}\n[role='group']:has(> [data-engagement-action]) > *,\n[role='group']:has(> [data-engagement-action]) > * > * {\nflex: none !important;\nmin-width: 0;\n}\n[role='group']:has(> [data-engagement-action]) > .flex.shrink-0 {\ngap: 22px;\n}\n[data-engagement-action='reply'] { --rx-label: '回复'; }\n[data-engagement-action='retweet'] { --rx-label: '转帖'; }\n[data-engagement-action='retweet'] [aria-pressed='true'] { --rx-label: '已转帖'; }\n[data-engagement-action='like'] { --rx-label: '喜欢'; }\n[data-engagement-action='like'] [aria-pressed='true'] { --rx-label: '已喜欢'; }\n[data-engagement-action='bookmark'] { --rx-label: '书签'; }\n[data-engagement-action='bookmark'] [aria-pressed='true'] { --rx-label: '已加书签'; }\n[data-engagement-action='share'] { --rx-label: '分享'; }\nhtml[data-rx-keep] [data-engagement-action='bookmark'] { --rx-label: '收藏'; }\nhtml[data-rx-keep] [data-engagement-action='bookmark'] [aria-pressed='true'] { --rx-label: '已收藏'; }\n.x-engagement-button {\ncolor: var(--rx-ink-3) !important;\nborder-radius: 3px;\ntransition: color var(--rx-fast) var(--rx-ease);\n}\narticle:hover .x-engagement-button {\ncolor: var(--rx-ink-2) !important;\n}\narticle .x-engagement-button:hover,\narticle .x-engagement-button[aria-pressed='true'],\narticle .x-engagement-button[aria-expanded='true'] {\ncolor: var(--rx-ink) !important;\n}\n.x-engagement-pill {\nheight: auto !important;\npadding: 0 !important;\nfont-family: var(--rx-sys);\nfont-size: var(--rx-meta);\nline-height: 18px;\nletter-spacing: 0;\nisolation: auto;\n}\n.x-engagement-pill > svg {\ndisplay: none !important;\n}\n.x-engagement-pill::before {\ncontent: var(--rx-label) !important;\nposition: static !important;\ninset: auto !important;\nopacity: 1 !important;\nscale: none !important;\nbackground: none !important;\nz-index: auto !important;\nborder-radius: 0 !important;\ntransition: none !important;\n}\n[aria-pressed='true'] > .x-engagement-pill::after,\n[aria-pressed='true'] .x-engagement-pill::after {\ncontent: '';\norder: -1;\nwidth: 5px;\nheight: 5px;\nmargin-inline-end: 6px;\nborder-radius: 50%;\nbackground: var(--rx-accent);\n}\n[data-engagement-action='retweet'] [aria-pressed='true'] .x-engagement-pill::after,\nhtml:not([data-rx-keep]) [data-engagement-action='bookmark'] [aria-pressed='true'] .x-engagement-pill::after {\nbackground: var(--rx-ink);\n}\n.x-engagement-pill .tabular-nums {\npadding-inline-start: 5px !important;\nfont-size: inherit !important;\ncolor: inherit !important;\n}\n.x-engagement-pill > span {\ntransition: max-width var(--rx-slow) var(--rx-ease), opacity var(--rx-slow) var(--rx-ease);\nmax-width: 8ch;\n}\nhtml[data-rx-counts='off'] article:not([data-rx-focal]) .x-engagement-pill > span {\ndisplay: none !important;\n}\nhtml[data-rx-counts='hover'] article:not([data-rx-focal]) .x-engagement-pill > span {\nmax-width: 0;\nopacity: 0 !important;\n}\nhtml[data-rx-counts='hover'] article:not([data-rx-focal]):hover .x-engagement-pill > span {\nmax-width: 8ch;\nopacity: 1 !important;\n}\n[data-rx-focal] [dir='auto'].whitespace-pre-wrap {\nfont-family: var(--rx-read);\nfont-size: 17px !important;\nline-height: 26px !important;\nletter-spacing: -0.008em;\nmargin-top: 8px;\n}\nhtml[data-rx-face='mono'] [data-rx-focal] [dir='auto'].whitespace-pre-wrap {\nfont-family: var(--rx-mono);\nfont-size: 18px !important;\nline-height: 29px !important;\n}\n[data-rx-focal] .font-bold.text-primary {\nfont-weight: 560 !important;\n}\n[data-rx-focal] .text-secondary:has(a[href*='/status/']) {\ncolor: var(--rx-ink-3) !important;\nmargin-top: 4px;\n}\n[data-rx-focal] .text-secondary:has(a[href*='/status/']) * {\nfont-size: inherit !important;\n}\n[data-rx-focal] [role='group']:has(> [data-engagement-action]) {\nmargin-top: 4px !important;\npadding: 14px 0 2px;\nborder-top: 1px solid var(--rx-line);\n}\n[data-rx-focal] .x-engagement-pill {\nflex-direction: row-reverse;\nfont-size: 12px;\n}\n[data-rx-focal] .x-engagement-button {\ncolor: var(--rx-ink-2) !important;\n}\n[data-rx-focal] .x-engagement-pill .tabular-nums {\npadding-inline: 0 6px !important;\ncolor: var(--rx-ink) !important;\n}\n[data-rx-focal] [data-engagement-action='reply'] { --rx-label: '回复'; }\n[data-rx-focal] [data-engagement-action='retweet'] { --rx-label: '转帖'; }\n[data-rx-focal] [data-engagement-action='like'] { --rx-label: '喜欢'; }\n[data-rx-focal] [data-engagement-action='bookmark'] { --rx-label: '书签'; }\nhtml[data-rx-keep] [data-rx-focal] [data-engagement-action='bookmark'] { --rx-label: '收藏'; }\nmain h1.text-headline1 {\nfont-family: var(--rx-sans) !important;\nfont-weight: 650 !important;\nfont-size: 30px !important;\nline-height: 36px !important;\nletter-spacing: -0.03em;\n}\nmain div:has(> span > h1.text-headline1) {\nmargin-top: 6px;\ngap: 4px;\n}\nmain div:has(> div > svg[data-icon='icon-calendar']) {\ncolumn-gap: 0 !important;\ncolor: var(--rx-ink-2);\n}\nmain div:has(> div > svg[data-icon='icon-calendar']) svg {\ndisplay: none !important;\n}\nmain div:has(> div > svg[data-icon='icon-calendar']) * {\nfont-size: inherit !important;\n}\nmain div:has(> div > svg[data-icon='icon-calendar']) > :not(:first-child)::before {\ncontent: '·';\npadding-inline: 9px;\ncolor: var(--rx-ink-3);\n}\nmain [class*='[--profile-avatar-size:'] {\n--profile-avatar-size: 104px !important;\npadding-inline: var(--rx-row-px) !important;\n}\nmain [class*='[--profile-avatar-size:'] .x-avatar {\nborder-width: 3px !important;\n}\nmain [class*='[--profile-avatar-size:'] :is(button, a)[aria-label]:not([aria-label^='Opens']):not([aria-label^='Verified']):has(svg) {\nwidth: 32px !important;\nheight: 32px !important;\nmin-width: 32px !important;\nborder-radius: 4px !important;\nborder-color: var(--rx-line-2) !important;\n}\nmain [class*='[--profile-avatar-size:'] :is(button, a)[aria-label]:not([aria-label^='Opens']):not([aria-label^='Verified']):has(svg) svg {\nwidth: 15px !important;\nheight: 15px !important;\n}\nmain [class*='[--profile-avatar-size:'] [data-slot='xds-button']:not([aria-label]) {\nheight: 32px !important;\npadding-inline: 16px !important;\nfont-size: 13px !important;\n}\n[data-rx-pill],\n[data-rx-pill] * {\nfont-family: var(--rx-sys) !important;\nfont-size: var(--rx-meta) !important;\nfont-weight: 400 !important;\ncolor: var(--rx-ink-2) !important;\ntext-transform: var(--rx-case, lowercase);\n}\n[data-rx-pill]:hover,\n[data-rx-pill]:hover * {\ncolor: var(--rx-ink) !important;\n}\nhtml[data-rx-route='profile'] main .flex.gap-2.px-4:has([data-slot='xds-button']) {\njustify-content: flex-start;\ngap: 8px;\npadding-inline: var(--rx-row-px) !important;\nmargin-top: 2px;\n}\nhtml[data-rx-route='profile'] main .flex.gap-2.px-4:has([data-slot='xds-button']) > .min-w-0.flex-1 {\nflex: none !important;\n}\nhtml[data-rx-route='profile'] main .flex.gap-2.px-4 [data-slot='xds-button'] {\nheight: 32px !important;\npadding-inline: 16px !important;\nfont-size: 13px !important;\n}\nhtml[data-rx-route='notifications'] main section .x-avatar {\nwidth: 26px !important;\nheight: 26px !important;\n}\nhtml[data-rx-route='notifications'][data-rx-avatars='mono'] main section .x-avatar img {\nfilter: grayscale(1) contrast(1.04);\n}\nhtml[data-rx-route='notifications'] main section svg[data-icon] {\ntransform: scale(0.8);\n}\n[aria-pressed='true'] .x-engagement-pill::after {\nanimation: rx-pop 0.34s var(--rx-ease);\n}\n.x-engagement-pill .tabular-nums {\npadding-inline-start: 4px !important;\n}\n[data-rx-focal] .x-engagement-pill .tabular-nums {\npadding-inline: 0 5px !important;\n}\nhtml[data-rx-app='next'] article[data-rx-pinned] > .text-subtext2.text-secondary:first-child {\ndisplay: none !important;\n}\n[data-rx-focal] a[href*='/status/'] > .font-bold.text-primary {\nfont-family: var(--rx-sys) !important;\nfont-size: var(--rx-meta) !important;\nfont-weight: 500 !important;\n}\n[data-rx-focal] a[href*='/status/'] > .font-normal.text-secondary {\nfont-family: var(--rx-sys) !important;\nfont-size: var(--rx-meta) !important;\ntext-transform: var(--rx-case, lowercase);\ncolor: var(--rx-ink-3) !important;\n}\nmain [class*='bg-primary/80'] {\nbackground: var(--rx-bg) !important;\nbackdrop-filter: none !important;\n-webkit-backdrop-filter: none !important;\n}\nhtml[data-rx-badges='ink'] svg[aria-label='Verified account'].shrink-0 {\nfilter: grayscale(1) brightness(1.35);\n}\nhtml[data-rx-badges='ink'][data-theme='light'] svg[aria-label='Verified account'].shrink-0 {\nfilter: grayscale(1) brightness(0.45);\n}\nmain .x-button > span,\nmain .text-subtext1.text-secondary,\nmain div.flex.items-center.gap-1:has(> svg[data-icon]) {\ntext-transform: var(--rx-case, lowercase);\n}\nmain .x-button {\nborder-radius: 6px !important;\n}\narticle [data-navigation-stop]:has(> article) {\npadding: 10px 12px 11px !important;\nborder: 1px solid var(--rx-line) !important;\nborder-radius: 8px !important;\nbackground: transparent !important;\n}\narticle [data-navigation-stop]:has(> article):hover {\nborder-color: var(--rx-line-2) !important;\n}\narticle article > div.p-3 {\npadding: 0 !important;\n}\narticle article .x-link:has(img) {\nwidth: 16px !important;\nheight: 16px !important;\n}\narticle article .x-link:has(img) img,\narticle article .x-link:has(img) > * {\nwidth: 16px !important;\nheight: 16px !important;\n}\narticle article .text-body.text-primary {\nfont-size: 14px !important;\nline-height: 21px !important;\n}\narticle article > div.mx-auto.overflow-hidden {\nmargin-top: 8px !important;\nmax-height: 200px;\nborder-radius: 6px !important;\n}\narticle[data-rx-op] article .x-middot-group > :first-child::after {\ncontent: none !important;\n}\narticle article .x-middot-group,\narticle article .x-middot-group > div {\nalign-items: baseline !important;\n}\narticle article .x-middot-group :is(a, span, div) {\nline-height: 20px !important;\n}\narticle article .x-middot-group svg {\nalign-self: center;\n}\narticle article .x-middot-group :is(a, span, div) {\nfont-size: 13px !important;\n}\narticle article .x-middot-group > div:first-child :is(a, span, div):not(.text-secondary):not(.text-secondary *) {\nfont-weight: 470 !important;\n}\narticle article .x-middot-group svg[aria-label='Verified account'] {\nwidth: 12px !important;\nheight: 12px !important;\nalign-self: center;\ntransform: translateY(0.5px);\n}\narticle article .flex-col.gap-1 > .flex.items-center.gap-1:first-child :is(a, span, div) {\nfont-size: 13px !important;\nline-height: 20px !important;\n}\narticle article .flex-col.gap-1 > .flex.items-center.gap-1:first-child :is(a, span, div):not(.text-secondary):not(.text-secondary *):not(.x-middot-group *) {\nfont-weight: 470 !important;\n}\narticle article .flex-col.gap-1 > .flex.items-center.gap-1:first-child {\nalign-items: baseline !important;\n}\narticle article .flex-col.gap-1 > .flex.items-center.gap-1:first-child > .x-link:has(img) {\nalign-self: center;\n}\narticle[data-rx-focal] [data-rx-meta-row] > div :is(span, a, div, time) {\nfont-size: 14px !important;\nline-height: 20px !important;\n}\narticle [data-rx-meta-row] > div:has(> a) > span {\nfont-size: 14px !important;\nline-height: 20px !important;\n}\nhtml:not(#rx) article .x-middot-group span[aria-label='Verified account'] {\nalign-self: center !important;\n}\nhtml:not(#rx) article button[data-engagement-action='share'].x-engagement-button {\nposition: relative;\ntop: 1px;\n}\nhtml:not(#rx) article .x-middot-group span.shrink-0 > div.shrink-0 {\nalign-self: center !important;\n}\nhtml:not(#rx) article .x-engagement-pill {\nalign-items: baseline !important;\n}\nhtml:not(#rx) article .x-engagement-pill :is(span, .x-animated-count-visual) {\nline-height: 18px !important;\nheight: auto !important;\nfont-size: 13px !important;\n}";
 
   // inline-css:entrypoints/x.content/chat.css
   var chat_default = "[data-xchat-root]:not(#rx) {\nfont-family: var(--rx-sans) !important;\nbackground: var(--rx-bg) !important;\ncolor: var(--rx-ink);\n-webkit-font-smoothing: antialiased;\n--chat-accent: var(--rx-ink) !important;\n--color-brand: var(--rx-ink) !important;\n}\n[data-xchat-root]:not(#rx) :is(.font-chirp, input, textarea, button) {\nfont-family: inherit !important;\n}\n[data-xchat-root]:not(#rx)[data-theme='dark'] {\n--chat-accent: 0 0% 17% !important;\n}\n[data-xchat-root]:not(#rx)[data-theme='light'] {\n--chat-accent: 60 4% 90% !important;\n}\n:not(#rx) [data-testid='dm-inbox-panel'] {\nborder-color: var(--rx-line) !important;\n}\n:not(#rx) [data-testid='dm-inbox-header'] {\npadding-top: 14px;\n}\n:not(#rx) [data-testid='dm-conversation-header-layer'] {\ntop: 14px !important;\n}\n:not(#rx) [data-testid='dm-message-scroller'] {\npadding-top: 14px;\n}\n:not(#rx) .x-button {\nborder-radius: 6px !important;\ntext-transform: var(--rx-case, lowercase);\nbox-shadow: none !important;\n}\n:not(#rx) [data-testid='dm-inbox-header-main'] {\npadding-inline: var(--rx-gutter) 16px !important;\n}\n:not(#rx) [data-testid='dm-inbox-title'] {\nfont-size: 15.5px !important;\nline-height: 20px !important;\nfont-weight: 600 !important;\nletter-spacing: -0.012em;\ntext-transform: var(--rx-case, lowercase);\ncolor: var(--rx-ink) !important;\n}\n:not(#rx) :is([data-testid='dm-inbox-dropdown-trigger'], [data-testid='dm-new-chat-button'], [data-testid='dm-conversation-header'] .x-button, [data-testid='dm-composer-container'] .x-button) {\nbackground: transparent !important;\nborder-color: transparent !important;\ncolor: var(--rx-ink-2) !important;\nfont-size: var(--rx-meta) !important;\ntransition: color var(--rx-fast) var(--rx-ease);\n}\n:not(#rx) :is([data-testid='dm-inbox-dropdown-trigger'], [data-testid='dm-new-chat-button'], [data-testid='dm-conversation-header'] .x-button, [data-testid='dm-composer-container'] .x-button):hover {\ncolor: var(--rx-ink) !important;\n}\n:not(#rx) [data-testid='dm-conversation-header'] span.bg-primary {\nbackground: transparent !important;\n}\n:not(#rx) [data-testid='dm-search-bar'] {\npadding-inline: var(--rx-gutter) 16px !important;\n}\n:not(#rx) [data-testid='dm-search-input'] {\nbackground: transparent !important;\nborder: 0 !important;\nborder-bottom: 1px solid var(--rx-line) !important;\nborder-radius: 0 !important;\nbox-shadow: none !important;\noutline: 0 !important;\npadding-inline: 24px 0 !important;\nheight: 36px !important;\nfont-size: 13.5px !important;\ntransition: border-color var(--rx-fast) var(--rx-ease);\n}\n:not(#rx) [data-testid='dm-search-input']:focus {\nborder-bottom-color: var(--rx-ink-3) !important;\n}\n:not(#rx) [data-testid='dm-search-input']::placeholder {\ncolor: var(--rx-ink-3) !important;\ntext-transform: var(--rx-case, lowercase);\n}\n:not(#rx) [data-testid='dm-search-bar'] span.absolute.start-3 {\ninset-inline-start: 0 !important;\ncolor: var(--rx-ink-3) !important;\n}\n:not(#rx) [data-testid='dm-search-bar'] span.absolute.start-3 svg {\nwidth: 14px !important;\nheight: 14px !important;\n}\n:not(#rx) [data-testid='dm-conversation-scroller'] {\nborder-top-color: transparent !important;\n}\n:not(#rx) [data-inbox-row] {\nmargin-inline: calc(var(--rx-gutter) - 8px) 8px !important;\ngap: 12px !important;\nborder-radius: 6px !important;\n}\n:not(#rx) [data-inbox-row] > div:first-child {\npadding-block: 10px !important;\n}\n:not(#rx) [data-inbox-row] .rounded-full:has(> img),\n:not(#rx) [data-inbox-row] > div:first-child :is(.size-12, .min-w-12),\n:not(#rx) [data-inbox-row] button[aria-label='View profile'] {\nwidth: 32px !important;\nheight: 32px !important;\nmin-width: 32px !important;\nmin-height: 32px !important;\n}\n:not(#rx) [data-inbox-row] .text-body {\nfont-size: 14px !important;\nline-height: 19px !important;\n}\n:not(#rx) [data-inbox-row] .text-body.font-medium {\nfont-weight: 500 !important;\n}\n:not(#rx) [data-inbox-row] .text-secondary {\nfont-size: 13px !important;\ncolor: var(--rx-ink-3) !important;\n}\n:not(#rx) [data-inbox-row] .gap-1 {\ngap: 1px !important;\n}\n:not(#rx) [data-inbox-row] .x-button {\nheight: 26px !important;\npadding-inline: 10px !important;\nbackground: transparent !important;\nborder: 1px solid var(--rx-line-2) !important;\ncolor: var(--rx-ink) !important;\nfont-size: 12.5px !important;\nfont-weight: 400 !important;\n}\n:not(#rx) [data-inbox-row] .x-button:hover {\nborder-color: var(--rx-ink-3) !important;\n}\n:not(#rx) [data-inbox-row] .x-button span {\nfont-size: inherit !important;\n}\n:not(#rx) [data-testid='dm-conversation-scroller'] h2 {\npadding: 18px var(--rx-gutter) 6px !important;\nfont-size: 12px !important;\nline-height: 16px !important;\nfont-weight: 400 !important;\ntext-transform: var(--rx-case, lowercase);\ncolor: var(--rx-ink-3) !important;\n}\n:not(#rx) [data-testid='dm-cold-inbox-header'] {\nalign-items: flex-start !important;\ntext-align: start !important;\npadding: 14px var(--rx-gutter) 6px !important;\n}\n:not(#rx) [data-testid='dm-cold-inbox-header'] > svg,\n:not(#rx) [data-testid='dm-cold-inbox-header'] > .border-t {\ndisplay: none !important;\n}\n:not(#rx) [data-testid='dm-cold-inbox-header'] > div {\nmargin: 0 !important;\nfont-size: 13.5px !important;\nline-height: 20px !important;\nfont-weight: 400 !important;\ntext-transform: var(--rx-case, lowercase);\n}\n:not(#rx) [data-testid='dm-cold-inbox-header'] > div.text-secondary {\ncolor: var(--rx-ink-3) !important;\n}\n:not(#rx) [data-testid='dm-conversation-header'] .rounded-full:has(> img) {\nwidth: 32px !important;\nheight: 32px !important;\nmin-width: 32px !important;\nmin-height: 32px !important;\n}\n:not(#rx) [data-testid='dm-conversation-header'] a {\nalign-items: center;\ngap: 12px !important;\n}\n:not(#rx) [data-testid='dm-conversation-username'] {\nfont-size: 14px !important;\nfont-weight: 500 !important;\n}\n:not(#rx) [data-testid='dm-conversation-header'] .text-gray-700 {\ncolor: var(--rx-ink-3) !important;\ntext-transform: var(--rx-case, lowercase);\n}\n:not(#rx) [data-testid='dm-conversation-header'] .text-gray-700 span {\nfont-size: 12px !important;\n}\n:not(#rx) [data-testid='dm-conversation-header'] > .absolute.inset-0 {\nbackground: var(--rx-bg) !important;\n}\n:not(#rx) [data-testid='dm-conversation-header'] > .absolute.inset-0 > div {\ndisplay: none !important;\n}\n:not(#rx) [data-testid='dm-conversation-header-item'] {\nfont-size: 13px !important;\ncolor: var(--rx-ink-3) !important;\ntext-transform: var(--rx-case, lowercase);\n}\n:not(#rx) [data-testid='dm-conversation-header-item'] .x-button,\n:not(#rx) [data-testid='dm-composer-wave-suggestion'],\n:not(#rx) [data-testid='dm-composer-container'] .flex-wrap .x-button {\nheight: 28px !important;\npadding-inline: 10px !important;\nbackground: transparent !important;\nborder: 1px solid var(--rx-line-2) !important;\ncolor: var(--rx-ink) !important;\nfont-size: 12.5px !important;\nfont-weight: 400 !important;\n}\n:not(#rx) [data-testid='dm-composer-input-container'] {\nbackground: transparent !important;\nborder: 1px solid var(--rx-line) !important;\nborder-radius: 10px !important;\nbox-shadow: none !important;\ntransition: border-color var(--rx-fast) var(--rx-ease);\n}\n:not(#rx) [data-testid='dm-composer-input-container']:focus-within {\nborder-color: var(--rx-line-2) !important;\n}\n:not(#rx) [data-testid='dm-composer-textarea'] {\nfont-size: 14.5px !important;\n}\n:not(#rx) [data-testid='dm-composer-textarea']::placeholder {\ncolor: var(--rx-ink-3) !important;\ntext-transform: var(--rx-case, lowercase);\n}\n:not(#rx) [data-testid='dm-empty-conversation-state'] > .rounded-full {\ndisplay: none !important;\n}\n:not(#rx) [data-testid='dm-empty-conversation-title'] {\nfont-size: 15.5px !important;\nfont-weight: 600 !important;\nletter-spacing: -0.012em;\ntext-transform: var(--rx-case, lowercase);\n}\n:not(#rx) [data-testid='dm-empty-conversation-description'] {\nfont-size: 13.5px !important;\ncolor: var(--rx-ink-3) !important;\ntext-transform: var(--rx-case, lowercase);\n}\n:not(#rx) [data-testid^='dm-empty-conversation-new'] {\nheight: 30px !important;\npadding-inline: 12px !important;\nfont-size: 13px !important;\n}\n:not(#rx) [data-inbox-row] .font-bold,\n:not(#rx) [data-testid='dm-conversation-username'] .font-bold {\nfont-weight: 500 !important;\n}\n[data-xchat-root]:not(#rx) {\n--radius-chat-bubble: 10px;\n}\n:not(#rx) [data-dm-message-row] [data-testid^='message-text'] {\npadding: 7px 11px !important;\nbackground-color: color-mix(in srgb, var(--rx-ink) 8%, var(--rx-bg)) !important;\n}\n:not(#rx) [data-dm-message-row].justify-end [data-testid^='message-text'] {\nbackground-color: color-mix(in srgb, var(--rx-ink) 16%, var(--rx-bg)) !important;\n}\n:not(#rx) [data-dm-message-row] [data-testid^='message-text'] > div {\ncolor: var(--rx-ink) !important;\n}\n:not(#rx) [data-dm-message-row] [data-message-text],\n:not(#rx) [data-dm-message-row] [data-message-text] span {\nfont-size: 14.5px !important;\nline-height: 21px !important;\nletter-spacing: -0.004em;\n}\n:not(#rx) [data-testid='message-status-line'],\n:not(#rx) [data-testid='message-status-line'] :is(span, button) {\nfont-size: 11.5px !important;\ncolor: var(--rx-ink-3) !important;\ntext-transform: var(--rx-case, lowercase);\n}\n:not(#rx) [data-dm-item-key] .text-subtext2.text-center {\nfont-size: 11.5px !important;\nfont-weight: 400 !important;\ncolor: var(--rx-ink-3) !important;\ntext-transform: var(--rx-case, lowercase);\n}\n:not(#rx) [data-testid^='dm-conversation-item'] [data-inbox-row] {\nbackground-color: transparent !important;\n}\n:not(#rx) [data-testid^='dm-conversation-item'][data-selected='true'] [data-inbox-row] .text-secondary {\ncolor: var(--rx-ink) !important;\n}\n:not(#rx) [data-testid^='dm-conversation-item'] [data-inbox-row]:hover .text-secondary {\ncolor: var(--rx-ink-2) !important;\n}\n:not(#rx) :is([role='menu'], [data-slot='xds-menu-content'], [data-slot='xds-context-menu-content'], [data-slot='popover-content'], [data-slot='hover-card-content']) {\nbackground: var(--rx-bg) !important;\nborder: 1px solid var(--rx-line-2) !important;\nborder-radius: 10px !important;\nbox-shadow: var(--rx-shadow) !important;\nfont-family: var(--rx-sans) !important;\n}\n:not(#rx) :is([role='menu'], [data-slot='xds-menu-content'], [data-slot='xds-context-menu-content']) :is([role^='menuitem'], [data-slot*='menu-item'], [data-slot*='menu-label']) {\nfont-size: 13.5px !important;\nline-height: 20px !important;\nfont-weight: 400 !important;\nmin-height: 0 !important;\npadding-block: 6px !important;\nborder-radius: 6px !important;\ntext-transform: var(--rx-case, lowercase);\n}\n:not(#rx) :is([role='menu'], [data-slot='xds-menu-content'], [data-slot='xds-context-menu-content']) :is([role^='menuitem'], [data-slot*='menu-item']) * {\nfont-size: inherit !important;\nfont-weight: inherit !important;\n}\n:not(#rx) :is([role='menu'], [data-slot='xds-menu-content'], [data-slot='xds-context-menu-content']) [data-slot*='menu-label'] {\nfont-size: 12px !important;\ncolor: var(--rx-ink-3) !important;\n}\n:not(#rx) :is([role='menu'], [data-slot='xds-menu-content'], [data-slot='xds-context-menu-content']) svg {\nwidth: 15px !important;\nheight: 15px !important;\ncolor: var(--rx-ink-2);\n}\n:not(#rx) [role='menu'] [role='group'] > [aria-hidden='true'] {\nfont-size: 12px !important;\nfont-weight: 400 !important;\ncolor: var(--rx-ink-3) !important;\ntext-transform: var(--rx-case, lowercase);\n}\n:not(#rx) [role='dialog'].x-anchored-popup-motion {\nborder: 1px solid var(--rx-line-2) !important;\nborder-radius: 10px !important;\nbackground: var(--rx-bg) !important;\nbox-shadow: var(--rx-shadow) !important;\noverflow: hidden;\n}\n:not(#rx) [role='dialog'].x-anchored-popup-motion > .bg-gray-0 {\nbackground: var(--rx-bg) !important;\nborder: 0 !important;\nborder-radius: 0 !important;\npadding: 6px !important;\ngap: 2px !important;\noutline: 0 !important;\n}\n:not(#rx) [role='dialog'].x-anchored-popup-motion button.rounded {\nborder-radius: 6px !important;\n}\n:not(#rx) [data-dm-message-row] :is(button[aria-label^='Who reacted'], .flex-row.-mt-2\\.5 button) {\nborder: 1px solid var(--rx-line-2) !important;\nborder-radius: 6px !important;\nbackground: var(--rx-bg) !important;\npadding-inline: 5px !important;\n}\n:not(#rx) [data-dm-message-row] :is([data-testid^='message-reaction-button'], [data-testid^='message-reply-button'], [data-testid^='message-overflow-button']) {\nbackground: transparent !important;\ncolor: var(--rx-ink-3) !important;\nwidth: 26px !important;\nheight: 26px !important;\n}\n:not(#rx) [data-dm-message-row] :is([data-testid^='message-reaction-button'], [data-testid^='message-reply-button'], [data-testid^='message-overflow-button']):hover {\ncolor: var(--rx-ink) !important;\n}\n:not(#rx) [data-testid='dm-conversation-header-layer']::before {\ncontent: '';\nposition: absolute;\ninset: -14px 0 auto 0;\nheight: 14px;\nbackground: var(--rx-bg);\n}\n:not(#rx) [data-dm-message-row] .rounded-chat.px-3 {\nbackground: transparent !important;\nborder: 1px solid var(--rx-line-2) !important;\nborder-radius: 8px !important;\ncolor: var(--rx-ink-2) !important;\n}\n:not(#rx) [data-dm-message-row] .rounded-chat.px-3 span {\ncolor: var(--rx-ink-2) !important;\nfont-size: 12.5px !important;\n}\n[data-xchat-root][data-theme='light']:not(#rx) [data-dm-message-row] [data-testid^='message-text'] {\nbackground-color: var(--rx-bg) !important;\nbox-shadow: inset 0 0 0 1px var(--rx-line-2);\n}\n[data-xchat-root][data-theme='light']:not(#rx) [data-dm-message-row].justify-end [data-testid^='message-text'] {\nbackground-color: color-mix(in srgb, var(--rx-ink) 6%, var(--rx-bg)) !important;\nbox-shadow: none;\n}\n:host([data-rx-chat='stacked']) [data-dm-message-row]:not(#rx):not(#q) {\njustify-content: flex-start !important;\nflex-wrap: wrap;\ncolumn-gap: 8px;\npadding: 1px 104px 1px 60px !important;\nposition: relative;\n}\n:host([data-rx-chat='stacked']) [data-dm-message-row]:not(#rx):not(#q) .flex-row.-mt-2\\.5 {\njustify-content: flex-start !important;\nmargin: 3px 0 2px !important;\n}\n:host([data-rx-chat='stacked']) [data-dm-message-row]:not(#rx):not(#q):hover > .absolute.inset-0 {\nbackground: var(--rx-hover-faint);\n}\n:host([data-rx-chat='stacked']) [data-dm-message-row]:not(#rx):not(#q) > .absolute.inset-0::before {\ncontent: '';\nposition: absolute;\nleft: 16px;\ntop: 13px;\nwidth: 32px;\nheight: 32px;\nborder-radius: 50%;\nbackground: var(--rx-av, none) center / cover no-repeat, color-mix(in srgb, var(--rx-ink) 12%, var(--rx-bg));\n}\n:host([data-rx-chat='stacked']) [data-dm-message-row][data-rx-who]:not(#rx):not(#q)::before,\n:host([data-rx-chat='stacked']) [data-dm-message-row][data-rx-who]:not(#rx):not(#q)::after {\nposition: relative;\nz-index: 1;\nmargin-top: 12px;\nline-height: 18px;\ntext-transform: var(--rx-case, lowercase);\n}\n:host([data-rx-chat='stacked']) [data-dm-message-row][data-rx-who]:not(#rx):not(#q)::before {\ncontent: attr(data-rx-who);\norder: 0;\nfont-size: 14px;\nfont-weight: 500;\ncolor: var(--rx-ink);\n}\n:host([data-rx-chat='stacked']) [data-dm-message-row][data-rx-who]:not(#rx):not(#q)::after {\ncontent: attr(data-rx-when);\norder: 1;\nfont-size: 12px;\ncolor: var(--rx-ink-3);\n}\n:host([data-rx-chat='stacked']) [data-dm-message-row][data-rx-run='cont']:not(#rx):not(#q)::before {\ncontent: none;\n}\n:host([data-rx-chat='stacked']) [data-dm-message-row][data-rx-run='cont']:not(#rx):not(#q) > .absolute.inset-0::before {\ncontent: none;\n}\n:host([data-rx-chat='stacked']) [data-dm-message-row][data-rx-run='cont']:not(#rx):not(#q)::after {\nposition: absolute;\nleft: 4px;\ntop: 5px;\nwidth: 50px;\nmargin: 0;\ntext-align: right;\nfont-size: 10px;\nline-height: 14px;\nwhite-space: nowrap;\nopacity: 0;\ntransition: opacity var(--rx-fast) var(--rx-ease);\n}\n:host([data-rx-chat='stacked']) [data-dm-message-row][data-rx-run='cont']:not(#rx):not(#q):hover::after {\nopacity: 1;\n}\n:host([data-rx-chat='stacked']) [data-dm-message-row]:not(#rx):not(#q) > .grid {\norder: 2;\nflex: 0 0 100%;\nmax-width: 100% !important;\nmargin: 0 !important;\njustify-items: start;\ngrid-template-columns: minmax(0, 1fr) !important;\n}\n:host([data-rx-chat='stacked']) [data-dm-message-row]:not(#rx):not(#q) > .grid > * {\ngrid-column: 1 !important;\njustify-self: start !important;\n}\n:host([data-rx-chat='stacked']) [data-dm-message-row]:not(#rx):not(#q) > .grid > .flex-col {\nwidth: 100%;\n}\n:host([data-rx-chat='stacked']) [data-dm-message-row]:not(#rx):not(#q) :is(.items-end, .items-start) {\nalign-items: flex-start !important;\n}\n:host([data-rx-chat='stacked']) [data-dm-message-row]:not(#rx):not(#q) .justify-end {\njustify-content: flex-start !important;\n}\n:host([data-rx-chat='stacked']) [data-dm-message-row]:not(#rx):not(#q) [data-testid^='message-text'] {\nbackground: transparent !important;\nbox-shadow: none !important;\npadding: 0 !important;\nborder-radius: 0 !important;\nmax-width: 34em;\n}\n:host([data-rx-chat='stacked']) [data-dm-message-row]:not(#rx):not(#q) .rounded-chat-bubble.outline-hidden {\nposition: static !important;\nwidth: 100%;\n}\n:host([data-rx-chat='stacked']) [data-dm-message-row]:not(#rx):not(#q) .rounded-chat-bubble.outline-hidden > .absolute.z-20 {\ninset: 0 0 auto auto !important;\nheight: 22px;\ntransform: none !important;\n}\n:host([data-rx-chat='stacked']) [data-dm-message-row]:not(#rx):not(#q) [data-testid='message-status-line'] {\npadding: 0 !important;\n}\n:host([data-rx-chat='stacked']) [data-dm-message-row]:not(#rx):not(#q) .rounded-chat.px-3 {\nborder: 0 !important;\nborder-inline-start: 1px solid var(--rx-line-2) !important;\nborder-radius: 0 !important;\npadding: 0 0 0 10px !important;\n}\n:host([data-rx-chat='stacked']) [data-dm-message-row]:not(#rx):not(#q) .text-secondary.px-2 {\npadding-inline: 0 !important;\n}\n:host([data-rx-chat='stacked']) [data-dm-message-row]:not(#rx):not(#q) :is(div, span):has(> button[aria-label^='Who reacted']),\n:host([data-rx-chat='stacked']) [data-dm-message-row]:not(#rx):not(#q) :is(div, span):has(> :is(div, span) > button[aria-label^='Who reacted']) {\nposition: static !important;\nmargin: 3px 0 2px !important;\ntransform: none !important;\ninset: auto !important;\npadding: 0 !important;\njustify-content: flex-start !important;\n}\n:host([data-rx-chat='stacked']) [data-dm-item-key^='dateBoundary']:not(#rx):not(#q) .justify-center {\njustify-content: center !important;\nalign-items: center !important;\ngap: 12px;\nmargin: 18px 16px 4px !important;\npadding: 0 !important;\n}\n:host([data-rx-chat='stacked']) [data-dm-item-key^='dateBoundary']:not(#rx):not(#q) .justify-center::before,\n:host([data-rx-chat='stacked']) [data-dm-item-key^='dateBoundary']:not(#rx):not(#q) .justify-center::after {\ncontent: '';\nflex: 1;\nheight: 1px;\nbackground: var(--rx-line);\n}\n:host([data-rx-chat='stacked']) [data-rx-sys]:not(#rx):not(#q) .justify-center:has(> .text-subtext2) {\njustify-content: center !important;\nmargin: 2px 16px !important;\npadding: 0 !important;\n}\n:host([data-rx-chat='stacked']) [data-rx-sys]:not(#rx):not(#q) .justify-center > .text-subtext2 {\nfont-size: 11px !important;\nline-height: 15px !important;\n}\n:host([data-rx-chat='stacked']) :not([data-rx-sys]) + [data-rx-sys]:not(#rx):not(#q) .justify-center:has(> .text-subtext2) {\nmargin-top: 14px !important;\n}\n:host([data-rx-chat='stacked']) [data-rx-sys]:not(#rx):not(#q):has(+ :not([data-rx-sys])) .justify-center:has(> .text-subtext2) {\nmargin-bottom: 6px !important;\n}\n:host([data-rx-chat='stacked']) [data-rx-sys='dup']:not(#rx):not(#q) > * {\ndisplay: none !important;\n}\n:host([data-rx-chat='stacked']) [data-dm-message-row]:not(#rx):not(#q) > .grid > div:has(> [data-testid='message-status-line']) {\nposition: static !important;\ngrid-column: 1 / -1;\njustify-self: start;\nleft: auto !important;\nwidth: auto !important;\npadding: 0 !important;\nmargin-top: 1px;\n}\n:host([data-rx-chat='stacked']) [data-dm-message-row]:not(#rx):not(#q) [data-testid='message-status-line']:not(#z) {\njustify-content: flex-start !important;\npadding: 0 !important;\n}\n:host([data-rx-chat='stacked']) [data-dm-message-row]:not(#rx):not(#q) [data-testid='message-status-line']:not(#z) :is(span, button) {\nfont-size: 11px !important;\nline-height: 15px !important;\ncolor: var(--rx-ink-3) !important;\n}\n:host([data-rx-badges='ink']) svg[data-icon='icon-verified']:not(#rx) {\nfill: var(--rx-ink) !important;\ncolor: var(--rx-ink) !important;\n}\n:host([data-rx-badges='hide']) [aria-label='Verified account']:not(#rx) {\ndisplay: none !important;\n}\n:not(#rx) [data-testid='dm-conversation-scroller'] .text-secondary.line-clamp-1 {\ntext-transform: var(--rx-case, lowercase);\n}\n:not(#rx) [role='dialog'] [data-slot='xds-list-label'],\n:not(#rx) [role='dialog'] ul[role='list'] li button,\n:not(#rx) [role='dialog'] .justify-center > .flex-col.items-center > .text-body.font-normal {\ntext-transform: var(--rx-case, lowercase);\n}\n[data-xchat-root]:not(#rx)[data-theme='dark'] {\n--color-blue-500: 45 9% 92% !important;\n}\n[data-xchat-root]:not(#rx)[data-theme='light'] {\n--color-blue-500: 0 0% 9% !important;\n}\n:not(#rx) [data-inbox-row] {\nbackground-color: transparent !important;\n}\n:not(#rx) [data-inbox-row] > div:first-child {\npadding-block: 13px !important;\n}\n:not(#rx) [data-inbox-row] .gap-1 {\ngap: 3px !important;\n}\n:not(#rx) [data-inbox-row] .text-body.font-medium .gap-1 {\ngap: 4px !important;\n}\n:not(#rx) .bg-modal {\nbackground-color: var(--rx-elev, var(--rx-surface)) !important;\nborder-radius: 10px !important;\n}\n:not(#rx) .bg-modal .text-headline2 {\nfont-size: 15px !important;\nline-height: 20px !important;\nfont-weight: 500 !important;\nletter-spacing: 0 !important;\ntext-transform: var(--rx-case, lowercase);\n}\n:not(#rx) .bg-modal .justify-center:has(> .text-headline2) {\njustify-content: flex-start !important;\n}\n:not(#rx) .bg-modal input {\nborder: 0 !important;\nborder-bottom: 1px solid var(--rx-line-2) !important;\nborder-radius: 0 !important;\nbackground: transparent !important;\nbox-shadow: none !important;\noutline: 0 !important;\nfont-size: 14px !important;\n}\n:not(#rx) .bg-modal input::placeholder {\ntext-transform: var(--rx-case, lowercase);\ncolor: var(--rx-ink-3) !important;\n}\n:not(#rx) .bg-modal [role='option'] {\nborder-radius: 6px !important;\n}\n:not(#rx) .bg-modal [role='option'] :is(img, .rounded-full:has(> img)) {\nwidth: 32px !important;\nheight: 32px !important;\nmin-width: 32px !important;\n}\n:not(#rx) .bg-modal [role='option'] .text-body {\nfont-size: 14px !important;\nline-height: 19px !important;\n}\n:not(#rx) .bg-modal [role='option'] .font-bold,\n:not(#rx) .bg-modal [role='option'] .font-medium {\nfont-weight: 500 !important;\n}\n:not(#rx) .bg-modal [role='option'] .text-secondary {\nfont-size: 13px !important;\ncolor: var(--rx-ink-3) !important;\n}\n:not(#rx) .bg-modal [role='option'] .rounded-full:has(> img),\n:not(#rx) .bg-modal [role='option'] .isolate:has(img) {\nwidth: 32px !important;\nheight: 32px !important;\nmin-height: 0 !important;\n}\n:not(#rx) .bg-modal [role='option'] .text-secondary {\ntext-transform: none;\n}\n:not(#rx) .bg-modal [data-testid='new-dm-suggestions-list'],\n:not(#rx) .bg-modal [data-testid='new-dm-create-group-button'] {\nwidth: calc(100% + 16px) !important;\nmax-width: none !important;\nmargin-inline: -8px !important;\n}\n:not(#rx) .bg-modal [data-testid='new-dm-create-group-button'] {\npadding-inline: 8px !important;\ngap: 10px !important;\nfont-size: 14px !important;\nfont-weight: 400 !important;\ncolor: var(--rx-ink) !important;\n}\n:not(#rx) .bg-modal [data-testid='new-dm-create-group-button'] .x-button-slot {\nwidth: 32px !important;\njustify-content: center !important;\ncolor: var(--rx-ink-3) !important;\n}\n:not(#rx) .bg-modal [data-testid^='new-dm-user-suggestion'] {\ngap: 10px !important;\npadding: 6px 8px !important;\nborder-radius: 6px !important;\n}\n:not(#rx) .bg-modal [data-testid^='new-dm-user-suggestion']:hover {\nbackground: var(--rx-hover-faint) !important;\n}\n:not(#rx) .bg-modal [data-testid^='new-dm-user-suggestion'] :is(img, .rounded-full:has(> img), .isolate:has(img)) {\nwidth: 32px !important;\nheight: 32px !important;\nmin-width: 32px !important;\nmin-height: 0 !important;\n}\n:not(#rx) .bg-modal [data-testid^='new-dm-user-suggestion'] .text-body {\nfont-size: 14px !important;\nline-height: 19px !important;\n}\n:not(#rx) .bg-modal [data-testid^='new-dm-user-suggestion'] .font-bold {\nfont-weight: 500 !important;\n}\n:not(#rx) .bg-modal [data-testid^='new-dm-user-suggestion'] .text-gray-700 {\nfont-size: 13px !important;\ncolor: var(--rx-ink-3) !important;\n}\n:not(#rx) .bg-modal .start-3 > span.text-secondary {\ndisplay: block;\nmargin-inline-start: -12px;\nfont-size: 14px;\ntext-transform: var(--rx-case, lowercase);\ncolor: var(--rx-ink-3) !important;\n}\n:not(#rx) .bg-modal div:has(> [data-testid='new-dm-suggestions-list']) input {\npadding-inline-start: 28px !important;\n}\n:not(#rx) .bg-modal .sticky > button.size-9 {\nmargin-inline-end: -9px !important;\n}\n:not(#rx) [data-testid^='message-text'] a,\n:not(#rx) [data-testid^='message-text'] a * ,\n:not(#rx) [data-dm-message-row] a[href]:not(:has(img)) {\ncolor: var(--rx-ink) !important;\ntext-decoration: underline !important;\ntext-decoration-color: var(--rx-line-2) !important;\ntext-underline-offset: 3px;\n}\n:not(#rx) [data-testid='dm-conversation-panel'] .pointer-events-none.absolute.inset-x-0.z-20.flex.justify-center {\ndisplay: none !important;\n}\n:not(#rx) [data-testid^='message-'] .rounded-chat-bubble:has(> .contents > :is(img, video), > :is(img, video), video) {\nmargin-top: 6px;\nborder-radius: 10px !important;\noverflow: hidden;\n}\n:not(#rx) [data-testid^='message-'] .rounded-chat-bubble :is(img.object-cover, video) {\nborder-radius: 10px !important;\n}\n:not(#rx) [data-testid='dm-inbox-search-tabs'] > div {\nborder-bottom: 1px solid var(--rx-line) !important;\nbackground: transparent !important;\npadding-inline: 16px;\n}\n:not(#rx) [data-testid='dm-inbox-search-tabs'] [role='tablist'] {\ngap: 24px;\ncursor: default !important;\n}\n:not(#rx) [data-testid='dm-inbox-search-tabs'] [role='tab'] {\nflex: none !important;\nwidth: auto !important;\npadding: 12px 0 !important;\nfont: 400 13.5px/20px var(--rx-sys) !important;\ncolor: var(--rx-ink-3) !important;\ntext-transform: var(--rx-case, lowercase);\n}\n:not(#rx) [data-testid='dm-inbox-search-tabs'] [role='tab'] span {\nfont-weight: 400 !important;\ncolor: inherit !important;\n}\n:not(#rx) [data-testid='dm-inbox-search-tabs'] [role='tab'][aria-selected='true'] {\ncolor: var(--rx-ink) !important;\n-webkit-text-stroke: 0.3px currentColor;\n}\n:not(#rx) [data-testid='dm-inbox-search-tabs'] [role='tab']:not([aria-selected='true']) {\n-webkit-text-stroke: 0.3px transparent;\n}\n:not(#rx) [data-testid='dm-inbox-search-tabs'] [role='tablist'] > span[role='presentation'] {\ndisplay: none !important;\n}\n:not(#rx) [data-testid='dm-inbox-search-tabs'] ~ div .grid {\ndisplay: flex !important;\nflex-direction: column;\ngap: 0 !important;\npadding: 6px 0 !important;\n}\n:not(#rx) [data-testid='dm-inbox-search-tabs'] ~ div .grid > a {\ndisplay: grid !important;\ngrid-template-columns: 32px auto minmax(0, 1fr);\nalign-items: center;\ncolumn-gap: 12px;\npadding: 9px 16px !important;\nborder-radius: 0 !important;\ntext-align: start;\n}\n:not(#rx) [data-testid='dm-inbox-search-tabs'] ~ div .grid > a:hover {\nbackground: var(--rx-hover-faint) !important;\n}\n:not(#rx) [data-testid='dm-inbox-search-tabs'] ~ div .grid > a > .size-14 {\nwidth: 32px !important;\nheight: 32px !important;\n}\n:not(#rx) [data-testid='dm-inbox-search-tabs'] ~ div .grid > a > div:not(.size-14) {\nmargin: 0 !important;\njustify-content: flex-start !important;\ntext-align: start !important;\nfont-size: 14px !important;\nline-height: 20px !important;\n}\n:not(#rx) [data-testid='dm-inbox-search-tabs'] ~ div .grid > a > div:not(.size-14) > div {\nfont-size: 14px !important;\nline-height: 20px !important;\n-webkit-line-clamp: 1 !important;\n}\n:not(#rx) [data-testid='dm-inbox-search-tabs'] ~ div .grid > a > div:last-child {\ncolor: var(--rx-ink-3) !important;\nfont-size: 13px !important;\nmargin-inline-start: -4px !important;\n}\n:not(#rx) [data-testid='dm-search-messages-empty'] {\njustify-content: flex-start !important;\nalign-items: flex-start !important;\ngap: 2px !important;\npadding: 20px 16px;\n}\n:not(#rx) [data-testid='dm-search-messages-empty'] > div:first-child {\ndisplay: none !important;\n}\n:not(#rx) [data-testid='dm-search-messages-empty'] > div {\nfont: 400 13.5px/20px var(--rx-sys) !important;\ncolor: var(--rx-ink-3) !important;\ntext-transform: var(--rx-case, lowercase);\n}\n:not(#rx) [data-testid='dm-search-messages-empty'] > div:nth-child(2) {\ncolor: var(--rx-ink) !important;\n}\n:not(#rx) [data-testid='dm-composer-container'] {\nbackground: var(--rx-bg) !important;\n}\n:not(#rx) [data-testid='dm-composer-container']::before {\ncontent: '';\nposition: absolute;\ninset: -18px 0 auto 0;\nheight: 18px;\nbackground: linear-gradient(to top, var(--rx-bg), transparent);\npointer-events: none;\n}\n:not(#rx) [data-testid='dm-message-requests'] > div:first-child {\npadding: 28px 16px 12px var(--rx-gutter) !important;\ngap: 8px !important;\n}\n:not(#rx) [data-testid='dm-message-requests'] > div:first-child > .text-headline1 {\nfont-size: 15.5px !important;\nline-height: 20px !important;\nfont-weight: 600 !important;\nletter-spacing: -0.012em;\ntext-transform: var(--rx-case, lowercase);\ncolor: var(--rx-ink) !important;\n}\n:not(#rx) [data-testid='dm-message-requests-back'] {\nmargin-inline-start: -9px;\nbackground: transparent !important;\ncolor: var(--rx-ink-2) !important;\n}\n:not(#rx) [data-testid='dm-message-requests-back']:hover {\ncolor: var(--rx-ink) !important;\n}\n:not(#rx) [data-testid='dm-message-requests-other-button'] {\nheight: auto !important;\npadding: 0 !important;\nborder: 0 !important;\nbackground: transparent !important;\nfont-size: 13px !important;\nfont-weight: 400 !important;\ncolor: var(--rx-ink-2) !important;\n}\n:not(#rx) [data-testid='dm-message-requests-other-button']:hover {\ncolor: var(--rx-ink) !important;\n}\n:not(#rx) [data-testid='dm-message-requests'] [data-inbox-row] {\nbackground-color: transparent !important;\n}\n:not(#rx) [data-testid='dm-message-requests'] [data-inbox-row] > .flex-col {\npadding-block: 11px;\ngap: 2px !important;\n}\n:not(#rx) [data-testid='dm-message-requests'] [data-inbox-row] > .flex-col > div ~ div ~ div,\n:not(#rx) [data-testid='dm-message-requests'] [data-inbox-row] > .flex-col > div ~ div ~ div :is(div, span) {\nfont-size: 12.5px !important;\nline-height: 18px !important;\ncolor: var(--rx-ink-3) !important;\ntext-transform: var(--rx-case, lowercase);\n}\n:not(#rx) [data-testid='dm-message-requests'] [data-inbox-row] > .flex-col > div ~ div ~ div {\nmargin-top: 2px;\n}\n:not(#rx) [data-testid='dm-message-requests'] [data-inbox-row] > .flex-col > div ~ div ~ div :is(img, div:has(> img)) {\nwidth: 16px !important;\nheight: 16px !important;\nmin-width: 0 !important;\nmin-height: 0 !important;\n}\n:not(#rx) :is([data-testid='dm-message-requests-empty'], [data-testid='dm-message-requests-info-sheet']) .size-20 {\ndisplay: none !important;\n}\n:not(#rx) [data-testid='dm-message-requests-empty'] .text-headline2 {\nfont-size: 15px !important;\nline-height: 20px !important;\nfont-weight: 600 !important;\ntext-transform: var(--rx-case, lowercase);\n}\n:not(#rx) [data-testid='dm-message-requests-empty'] .text-body {\nfont-size: 13.5px !important;\nline-height: 19px !important;\ncolor: var(--rx-ink-2) !important;\ntext-transform: var(--rx-case, lowercase);\n}\n:not(#rx) [data-inbox-row] > div:first-child :is(.size-12, .min-w-12) > :is(svg, img, div) {\nmax-width: 100%;\nmax-height: 100%;\n}\n:not(#rx) [data-inbox-row] > div:first-child .size-12 :is(span, svg) {\nmax-width: 100% !important;\nmax-height: 100% !important;\n}\n:not(#rx) [data-inbox-row] > div:first-child span.size-12 svg {\nwidth: 100% !important;\nheight: 100% !important;\n}\n:not(#rx) [data-inbox-row] .text-body.font-bold {\nfont-size: 14px !important;\nline-height: 19px !important;\nfont-weight: 500 !important;\n}\n:not(#rx) [data-inbox-row] .text-subtext1.text-gray-700 {\nfont-size: 12.5px !important;\nline-height: 18px !important;\ncolor: var(--rx-ink-3) !important;\ntext-transform: var(--rx-case, lowercase);\n}\n:not(#rx) [data-dm-message-row] .rounded-lg.border:has(> svg[data-icon='icon-attachment']) {\ndisplay: inline-flex !important;\nalign-items: center;\ngap: 8px;\npadding: 7px 11px !important;\nborder: 1px solid var(--rx-line-2) !important;\nborder-radius: 8px !important;\nbackground: transparent !important;\nbox-shadow: none !important;\n}\n:not(#rx) [data-dm-message-row] .rounded-lg.border:has(> svg[data-icon='icon-attachment']) > svg {\nwidth: 15px !important;\nheight: 15px !important;\ncolor: var(--rx-ink-3) !important;\n}\n:not(#rx) [data-dm-message-row] .rounded-lg.border:has(> svg[data-icon='icon-attachment']) > .text-body {\nfont-size: 13.5px !important;\nline-height: 18px !important;\nfont-weight: 400 !important;\ncolor: var(--rx-ink-2) !important;\ntext-transform: var(--rx-case, lowercase);\n}\n:not(#rx) [data-testid='dm-message-request-prompt'] {\ngap: 10px !important;\npadding-bottom: 4px;\n}\n:not(#rx) [data-testid='dm-message-request-description'] {\nfont-size: 13px !important;\nline-height: 18px !important;\ncolor: var(--rx-ink-3) !important;\ntext-transform: var(--rx-case, lowercase);\n}\n:not(#rx) [data-testid='dm-message-request-profile-link'] {\nfont-size: 13px !important;\nfont-weight: 400 !important;\ncolor: var(--rx-ink) !important;\ntext-transform: none;\n}\n:not(#rx) [data-testid='dm-message-request-prompt'] > div:last-child {\nwidth: auto !important;\njustify-content: center;\ngap: 8px !important;\n}\n:not(#rx) [data-testid='dm-message-request-prompt'] .x-button {\nflex: 0 0 auto !important;\nwidth: auto !important;\nmin-width: 96px;\nheight: 30px !important;\npadding: 0 14px !important;\nborder: 1px solid var(--rx-line-2) !important;\nborder-radius: 6px !important;\nbackground: transparent !important;\ncolor: var(--rx-ink) !important;\nfont-size: 13px !important;\nfont-weight: 400 !important;\n}\n:not(#rx) [data-testid='dm-message-request-prompt'] .x-button:hover {\nborder-color: var(--rx-ink-3) !important;\n}\n:not(#rx) [data-testid='dm-message-request-prompt'] .x-button.bg-btn-primary {\nborder-color: var(--rx-ink) !important;\nbackground: var(--rx-ink) !important;\ncolor: var(--rx-bg) !important;\nfont-weight: 500 !important;\n}\n:not(#rx) [data-testid='dm-message-requests-other-disclaimer'] {\nmargin: 0 0 6px !important;\npadding: 0 16px 0 var(--rx-gutter) !important;\nbackground: transparent !important;\n}\n:not(#rx) [data-testid='dm-message-requests-other-disclaimer'] > div {\nfont-size: 12.5px !important;\nline-height: 18px !important;\ntext-align: start !important;\ncolor: var(--rx-ink-3) !important;\ntext-transform: var(--rx-case, lowercase);\n}\n:not(#rx) [data-testid='dm-composer-container'] > div > .pointer-events-none.absolute.-top-3 {\ntop: 0 !important;\nright: 16px !important;\nmargin: 0 !important;\nheight: 16px;\nalign-items: center !important;\n}\n:host([data-rx-chat='stacked']) [data-testid='dm-composer-container']:not(#rx) > div > .pointer-events-none.absolute.-top-3 {\nleft: 60px !important;\n}\n:not(#rx) [data-testid='dm-composer-container'] > div > .pointer-events-none.-top-3 > .rounded-full {\ngap: 0 !important;\npadding: 0 !important;\nborder-radius: 0 !important;\nbackground: transparent !important;\n}\n:not(#rx) [data-testid='dm-composer-container'] > div > .pointer-events-none.-top-3 > .rounded-full > .shrink-0 {\ndisplay: none !important;\n}\n:not(#rx) [data-testid='dm-composer-container'] > div > .pointer-events-none.-top-3 span {\nfont-size: 11px !important;\nline-height: 15px !important;\ncolor: var(--rx-ink-3) !important;\n-webkit-text-fill-color: currentColor !important;\nbackground: none !important;\nanimation: none !important;\n}";
 
   // inline-css:entrypoints/x.content/calls.css
   var calls_default = "[data-xcalls-root]:not(#rx) {\nfont-family: var(--rx-sys) !important;\nbackground: var(--rx-bg) !important;\n}\n:not(#rx) .x-button {\nborder-radius: 6px !important;\nbox-shadow: none !important;\nfont-size: 13px !important;\nfont-weight: 500 !important;\ntext-transform: var(--rx-case, lowercase);\ntransition: none !important;\n}\n:not(#rx) .x-button.h-9 {\nheight: 30px !important;\nmin-height: 0 !important;\n}\n:not(#rx) .x-button.h-9.px-4,\n:not(#rx) .x-button.h-9:has(> span.min-w-0) {\npadding-inline: 12px !important;\n}\n:not(#rx) header {\nbackground: var(--rx-bg) !important;\nborder-color: var(--rx-line) !important;\nbackdrop-filter: none !important;\n}\n:not(#rx) :is(.text-headline1, .text-headline2) {\nfont-size: 15.5px !important;\nline-height: 20px !important;\nfont-weight: 600 !important;\nletter-spacing: -0.012em;\ntext-transform: var(--rx-case, lowercase);\n}\n:not(#rx) .font-bold {\nfont-weight: 600 !important;\n}\n:not(#rx) main .rounded-lg[class*='bg-secondary'] {\nborder: 1px solid var(--rx-line) !important;\nborder-radius: 8px !important;\nbackground: transparent !important;\n}\n:not(#rx) main .rounded-lg[class*='bg-secondary'] .rounded-full.bg-secondary {\nbackground: transparent !important;\n}\n:not(#rx) main .rounded-lg[class*='bg-secondary'] :is(.text-secondary, p) {\ncolor: var(--rx-ink-3) !important;\n}\n:not(#rx) header > div {\nheight: 73px !important;\npadding: 20px 16px 0 var(--rx-gutter) !important;\n}\n:not(#rx) main {\npadding-inline: var(--rx-gutter) !important;\npadding-top: 16px !important;\n}";
+
+  // lib/accounts.ts (PR #5: multi-account listing & switching, direct MAIN-world fetch for @grant none userscript)
+  var BEARER = "AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA";
+  function accountApi() {
+    return `https://api.${/(?:^|\.)twitter\.com$/i.test(location.hostname) ? "twitter" : "x"}.com`;
+  }
+  function accountHeaders() {
+    const ct0 = document.cookie.match(/(?:^|;\s*)ct0=([^;]+)/)?.[1] ?? "";
+    return {
+      authorization: `Bearer ${BEARER}`,
+      "x-csrf-token": ct0,
+      "x-twitter-active-user": "yes",
+      "x-twitter-auth-type": "OAuth2Session"
+    };
+  }
+  async function listAccounts(me) {
+    const r = await fetch(`${accountApi()}/1.1/account/multi/list.json`, {
+      credentials: "include",
+      headers: accountHeaders()
+    });
+    if (!r.ok) throw new Error(`X 返回状态 ${r.status}`);
+    const j = await r.json();
+    const users = Array.isArray(j?.users) ? j.users : [];
+    const who = (me || "").toLowerCase();
+    return users.flatMap((u) => {
+      const id = typeof u?.user_id === "string" ? u.user_id : "";
+      const handle = typeof u?.screen_name === "string" ? u.screen_name : "";
+      if (!/^\d+$/.test(id) || !/^\w{1,20}$/.test(handle)) return [];
+      const avatar = typeof u.avatar_image_url === "string" && u.avatar_image_url.startsWith("https://pbs.twimg.com/") ? u.avatar_image_url : "";
+      return [{
+        id,
+        handle,
+        name: typeof u.name === "string" && u.name.trim() ? u.name : handle,
+        avatar,
+        verified: !!u.is_verified,
+        current: handle.toLowerCase() === who
+      }];
+    });
+  }
+  async function switchAccount(id) {
+    const r = await fetch(`${accountApi()}/1.1/account/multi/switch.json`, {
+      method: "POST",
+      credentials: "include",
+      headers: { ...accountHeaders(), "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ user_id: id }).toString()
+    });
+    if (!r.ok) throw new Error(`X 返回状态 ${r.status}`);
+  }
 
   // entrypoints/x.content/ui.ts
   var VERSION = (() => {
@@ -5791,34 +5839,52 @@ color: var(--rx-ink-3);
     }
   })();
   var ONOFF = ["on", "off"];
+  var ONOFF_SHOW = { on: "开", off: "关" };
+  var SECTION_LABELS = {
+    look: "外观",
+    posts: "帖子",
+    replies: "回复",
+    home: "主页",
+    profiles: "个人资料",
+    chat: "私信",
+    general: "通用"
+  };
+  var GROUP_LABELS = {
+    go: "前往",
+    do: "操作",
+    people: "用户",
+    accounts: "账号",
+    debug: "调试",
+    tune: "设置"
+  };
   var VERIFIED = "M22.25 12c0-1.43-.88-2.67-2.19-3.34.46-1.39.2-2.9-.81-3.91s-2.52-1.27-3.91-.81c-.66-1.31-1.91-2.19-3.34-2.19s-2.67.88-3.33 2.19c-1.4-.46-2.91-.2-3.92.81s-1.26 2.52-.8 3.91c-1.31.67-2.2 1.91-2.2 3.34s.89 2.67 2.2 3.34c-.46 1.39-.21 2.9.8 3.91s2.52 1.26 3.91.81c.67 1.31 1.91 2.19 3.34 2.19s2.68-.88 3.34-2.19c1.39.45 2.9.2 3.91-.81s1.27-2.52.81-3.91c1.31-.67 2.19-1.91 2.19-3.34zm-11.71 4.2L6.8 12.46l1.41-1.42 2.26 2.26 4.8-5.23 1.47 1.36-6.2 6.77z";
   var TUNE = [
-    { section: "look", key: "ground", label: "theme", options: CHOICES.ground, show: { ink: "dark", paper: "light" }, note: "dark or light; auto follows your system" },
-    { section: "look", key: "face", label: "post font", options: CHOICES.face, show: { x: "x default" }, note: "your system’s sans, its mono, or x’s own font" },
-    { section: "look", key: "readSize", label: "post text size", options: CHOICES.readSize, note: "in px" },
-    { section: "look", key: "system", label: "details font", options: CHOICES.system, note: "handles, times, counts, tabs and menus" },
-    { section: "look", key: "case", label: "labels", options: CHOICES.case, show: { lower: "lowercase", x: "as x writes" }, note: "menus, tabs and buttons; names and posts never change" },
-    { section: "look", key: "density", label: "spacing", options: CHOICES.density, note: "room between posts" },
-    { section: "posts", key: "counts", label: "counts in the feed", options: CHOICES.counts, show: { hover: "on hover", on: "always" }, note: "reply, repost and like numbers under posts" },
-    { section: "posts", key: "views", label: "view counts", options: CHOICES.views, show: { post: "opened post" }, note: "on an opened post’s date line, or nowhere" },
-    { section: "posts", key: "avatars", label: "avatars", options: CHOICES.avatars, show: { color: "color", mono: "gray" }, note: "in color, gray until you point at them, or none" },
-    { section: "posts", key: "badges", label: "verified badges", options: CHOICES.badges, show: { ink: "plain" }, note: "the check beside names: text color, x’s blue, or hidden" },
-    { section: "posts", key: "grok", label: "grok button", options: CHOICES.grok, note: "on each post and at the end of a translation line" },
-    { section: "posts", key: "translate", label: "auto-translate", options: ONOFF, note: "translates posts in other languages as they come up" },
-    { section: "posts", key: "signal", label: "mark standout posts", options: ONOFF, note: "a small ✦ on posts being saved unusually fast" },
-    { section: "posts", key: "keep", label: "like what you save", options: ONOFF, note: "bookmarking a post likes it too; undo takes back both" },
-    { section: "posts", key: "links", label: "link cards", options: CHOICES.links, note: "links with no picture: an outlined card, or two plain lines" },
-    { section: "posts", key: "boosted", label: "boosted posts", options: CHOICES.boosted, note: "posts someone paid to push into your feed" },
-    { section: "replies", key: "asideGrok", label: "fold @grok replies", options: ONOFF, note: "“@grok is this true” replies go behind one “show” line" },
-    { section: "replies", key: "asideEmoji", label: "fold emoji-only replies", options: ONOFF, note: "replies that are only emoji go behind the same line" },
-    { section: "home", key: "home", label: "home feed", options: CHOICES.home, show: { free: "x decides" }, note: "the feed home opens on; you can still switch tabs" },
-    { section: "home", key: "homeTabs", label: "feed tabs", options: CHOICES.homeTabs, note: "the for you · following bar at the top of home" },
-    { section: "home", key: "marker", label: "left-off line", options: ONOFF, note: "in following, a line where you stopped reading last time" },
-    { section: "home", key: "railLists", label: "lists link", options: ONOFF, note: "lists in the left rail, under bookmarks" },
-    { section: "profiles", key: "banner", label: "banners", options: CHOICES.banner, note: "the photo across the top of a profile" },
-    { section: "profiles", key: "highlights", label: "highlights tab", options: ONOFF, note: "a highlights tab at the end of a profile’s tabs" },
-    { section: "chat", key: "chat", label: "message layout", options: CHOICES.chat, note: "stacked under each sender’s name, or bubbles on two sides" },
-    { section: "general", key: "enabled", label: "x–minimal", options: ONOFF, note: "off is stock x (also ⌥⇧r or the toolbar icon)" }
+    { section: "look", key: "ground", label: "主题", options: CHOICES.ground, show: { ink: "深色", paper: "浅色", auto: "自动" }, note: "深色或浅色；自动跟随系统" },
+    { section: "look", key: "face", label: "正文字体", options: CHOICES.face, show: { sans: "无衬线", mono: "等宽", x: "X 默认" }, note: "系统无衬线、等宽字体，或 X 默认字体" },
+    { section: "look", key: "readSize", label: "正文字号", options: CHOICES.readSize, note: "单位为像素（px）" },
+    { section: "look", key: "system", label: "界面字体", options: CHOICES.system, show: { sans: "无衬线", mono: "等宽" }, note: "用户名、时间、计数、标签页与菜单" },
+    { section: "look", key: "case", label: "英文大小写", options: CHOICES.case, show: { lower: "全小写", x: "X 原样" }, note: "菜单、标签与按钮；用户名和帖子正文不变" },
+    { section: "look", key: "density", label: "排版间距", options: CHOICES.density, show: { airy: "宽松", compact: "紧凑" }, note: "帖子之间的留白大小" },
+    { section: "posts", key: "counts", label: "时间线计数", options: CHOICES.counts, show: { off: "关闭", hover: "悬停显示", on: "始终显示" }, note: "帖子下方的回复、转帖与喜欢数量" },
+    { section: "posts", key: "views", label: "查看次数", options: CHOICES.views, show: { post: "详情页显示", off: "关闭" }, note: "在帖子详情页日期旁显示，或全部隐藏" },
+    { section: "posts", key: "avatars", label: "头像", options: CHOICES.avatars, show: { color: "彩色", mono: "灰度", off: "隐藏" }, note: "彩色、悬停前灰度显示，或隐藏" },
+    { section: "posts", key: "badges", label: "认证徽章", options: CHOICES.badges, show: { ink: "素色", blue: "官方蓝", hide: "隐藏" }, note: "昵称旁的认证图标：文字同色、X 蓝色或隐藏" },
+    { section: "posts", key: "grok", label: "Grok 按钮", options: CHOICES.grok, show: { show: "显示", hide: "隐藏" }, note: "每条帖子旁及翻译行末尾的 Grok 入口" },
+    { section: "posts", key: "translate", label: "自动翻译", options: ONOFF, show: ONOFF_SHOW, note: "浏览到外语帖子时自动翻译" },
+    { section: "posts", key: "signal", label: "高收藏标记", options: ONOFF, show: ONOFF_SHOW, note: "在书签增长较快的帖子旁显示 ✦ 标记" },
+    { section: "posts", key: "keep", label: "书签同步喜欢", options: ONOFF, show: ONOFF_SHOW, note: "加入书签时同时点喜欢；取消时一并撤销" },
+    { section: "posts", key: "links", label: "链接卡片", options: CHOICES.links, show: { card: "卡片", line: "纯文本" }, note: "无配图链接：边框卡片或两行纯文本" },
+    { section: "posts", key: "boosted", label: "推广帖子", options: CHOICES.boosted, show: { hide: "隐藏", show: "显示" }, note: "信息流中的付费推广内容" },
+    { section: "replies", key: "asideGrok", label: "折叠 @grok 回复", options: ONOFF, show: ONOFF_SHOW, note: "将“@grok 这是真的吗”类回复收起至折叠栏" },
+    { section: "replies", key: "asideEmoji", label: "折叠纯表情回复", options: ONOFF, show: ONOFF_SHOW, note: "将仅包含表情符号的回复一并收起" },
+    { section: "home", key: "home", label: "默认时间线", options: CHOICES.home, show: { "for you": "为你推荐", following: "正在关注", free: "跟随 X" }, note: "打开主页时默认进入的标签页，仍可手动切换" },
+    { section: "home", key: "homeTabs", label: "顶部标签栏", options: CHOICES.homeTabs, show: { show: "显示", hide: "隐藏" }, note: "主页顶部的“为你推荐 / 正在关注”切换栏" },
+    { section: "home", key: "marker", label: "上次阅读线", options: ONOFF, show: ONOFF_SHOW, note: "在“正在关注”中标出上次停止阅读的位置" },
+    { section: "home", key: "railLists", label: "侧栏显示列表", options: ONOFF, show: ONOFF_SHOW, note: "在左侧栏书签下方显示“列表”入口" },
+    { section: "profiles", key: "banner", label: "个人页横幅", options: CHOICES.banner, show: { full: "完整", slim: "窄幅", off: "隐藏" }, note: "个人资料页顶部的背景横幅图" },
+    { section: "profiles", key: "highlights", label: "亮点标签页", options: ONOFF, show: ONOFF_SHOW, note: "在个人资料页标签栏末尾显示“亮点”" },
+    { section: "chat", key: "chat", label: "私信排版", options: CHOICES.chat, show: { stacked: "堆叠", bubbles: "气泡" }, note: "按发送者姓名堆叠排版，或左右气泡样式" },
+    { section: "general", key: "enabled", label: "极简阅读模式", options: ONOFF, show: ONOFF_SHOW, note: "关闭后恢复 X 原貌（快捷键 ⌥⇧R / Alt+Shift+R）" }
   ];
   var MARK = '<svg viewBox="9 15 46 34" aria-hidden="true"><polygon points="17,15 24,15 47,49 40,49"/><polygon points="40,15 47,15 24,49 17,49"/><rect x="9" y="29.1" width="46" height="5.8"/></svg>';
   var X_LOGO = "M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z";
@@ -5827,19 +5893,19 @@ color: var(--rx-ink-3);
     host.style.cssText = "all:initial;position:fixed;inset:0 auto auto 0;z-index:2147483000;";
     const root = host.attachShadow({ mode: false ? "open" : "closed" });
     root.innerHTML = `<style>${STYLE}</style>
-    <nav class="rail" aria-label="x–minimal">
-      <a class="mark" href="/home" data-go="/home" aria-label="X, home"><svg class="x" viewBox="0 0 24 24" aria-hidden="true"><path d="${X_LOGO}"/></svg><span class="crumb">/ home</span></a>
+    <nav class="rail" aria-label="极简阅读模式">
+      <a class="mark" href="/home" data-go="/home" aria-label="X 主页"><svg class="x" viewBox="0 0 24 24" aria-hidden="true"><path d="${X_LOGO}"/></svg><span class="crumb">/ 主页</span></a>
       <div class="items"></div>
       <div class="gap"></div>
-      <a href="#" data-act="write">write <kbd>n</kbd></a>
-      <a href="#" data-act="search">search <kbd>/</kbd></a>
-      <a href="#" data-act="tune">tune <kbd>${navigator.platform.includes("Mac") ? "⌘" : "ctrl "}k</kbd></a>
+      <a href="#" data-act="write">发帖 <kbd>n</kbd></a>
+      <a href="#" data-act="search">搜索 <kbd>/</kbd></a>
+      <a href="#" data-act="tune">设置 <kbd>${navigator.platform.includes("Mac") ? "⌘" : "ctrl "}k</kbd></a>
       <div class="aside" hidden></div>
     </nav>
     <div class="toast" hidden></div>
     <div class="scrim" hidden>
-      <div class="pal" role="dialog" aria-label="x–minimal palette">
-        <label class="bar"><kbd>${navigator.platform.includes("Mac") ? "⌘" : "ctrl "}k</kbd><input spellcheck="false" autocomplete="off" placeholder="go to, search, write, tune…"><span class="esc">esc</span></label>
+      <div class="pal" role="dialog" aria-label="极简阅读模式命令面板">
+        <label class="bar"><kbd>${navigator.platform.includes("Mac") ? "⌘" : "ctrl "}k</kbd><input spellcheck="false" autocomplete="off" placeholder="跳转、搜索、发帖或调整设置…"><span class="esc">esc</span></label>
         <div class="secs" hidden></div>
         <div class="list" role="listbox"></div>
         <div class="keys" hidden></div>
@@ -5885,24 +5951,28 @@ color: var(--rx-ink-3);
     }
     for (const t of ["keydown", "keyup", "keypress"]) root.addEventListener(t, (e) => e.stopPropagation());
     let path2 = location.pathname;
+    const meHandle = () => {
+      const h = d.counts().me;
+      return /^[A-Za-z0-9_]{1,15}$/.test(h) ? h : "";
+    };
     function nav() {
       const c = d.counts();
-      const me = /^[A-Za-z0-9_]{1,15}$/.test(c.me) ? c.me : "";
+      const me = meHandle();
       return [
-        { label: "home", path: "/home" },
-        { label: "explore", path: "/explore" },
-        { label: "notifications", path: "/notifications", count: c.notifications },
-        { label: "chat", path: "/i/chat", count: c.chat },
+        { label: "主页", path: "/home" },
+        { label: "探索", path: "/explore" },
+        { label: "通知", path: "/notifications", count: c.notifications },
+        { label: "私信", path: "/i/chat", count: c.chat },
         // X folded bookmarks and likes into one "history" page; its tabs
         // live under several addresses, all of them this item.
         {
-          label: "bookmarks",
+          label: "书签",
           path: "/i/bookmarks",
           also: new RegExp(`^/i/(bookmarks|history|saved)(/|$)|/bookmarks(/|$)${me ? `|^/${me}/likes/?$` : ""}`, "i")
         },
         ...me ? [
-          ...d.settings().railLists ? [{ label: "lists", path: `/${me}/lists` }] : [],
-          { label: "profile", path: `/${me}` }
+          ...d.settings().railLists ? [{ label: "列表", path: `/${me}/lists` }] : [],
+          { label: "个人资料", path: `/${me}` }
         ] : []
       ];
     }
@@ -5925,11 +5995,16 @@ color: var(--rx-ink-3);
     });
     asideEl.addEventListener("click", (e) => {
       if (e.target.closest("button")) d.reveal();
-      asideEl.querySelector("button").textContent = document.documentElement.hasAttribute("data-rx-reveal") ? "hide" : "show";
+      asideEl.querySelector("button").textContent = document.documentElement.hasAttribute("data-rx-reveal") ? "收起" : "展开";
     });
     let sel = 0;
     let shown = [];
     let tuneOnly = false;
+    let accountsOnly = false;
+    let accountList = null;
+    let accountAt = 0;
+    let accountErr = "";
+    let accountBusy = false;
     let people = [];
     let peopleTimer = 0;
     let peopleAsk = 0;
@@ -5937,7 +6012,7 @@ color: var(--rx-ink-3);
     function askPeople() {
       clearTimeout(peopleTimer);
       const q = who(input.value);
-      if (tuneOnly || !q) {
+      if (tuneOnly || accountsOnly || !q) {
         people = [];
         return;
       }
@@ -5951,7 +6026,9 @@ color: var(--rx-ink-3);
       }, 130);
     }
     function commands(q) {
+      if (accountsOnly) return accountCommands(q);
       const s = d.settings();
+      const me = meHandle();
       const go = nav().map((n) => ({
         group: "go",
         label: n.label,
@@ -5959,7 +6036,8 @@ color: var(--rx-ink-3);
         run: () => d.go(n.path)
       }));
       const act = [
-        { group: "do", label: "write a post", hint: "n", run: d.write }
+        { group: "do", label: "发帖", hint: "n", run: d.write },
+        ...me ? [{ group: "do", label: "切换账号", hint: `@${me}`, note: "当前浏览器中已登录的账号", run: () => open("", "accounts") }] : []
       ];
       const debug = [
         { group: "debug", label: "measure lag (27s)", hint: "scroll as usual", run: () => {
@@ -5979,12 +6057,12 @@ color: var(--rx-ink-3);
         { group: "debug", label: "copy page structure", hint: "clipboard", run: () => void d.capture("copy").then(toast, (e) => toast(`capture failed: ${e}`)) },
         // For everyone, in every build: the same outline with all names, text and links removed. The first two
         // also open GitHub's issue form, filled in, to paste it into; the third only copies it.
-        { group: "debug", label: "report a problem", note: "copies this page’s outline (names, text and links removed) and opens a github bug report to paste it into", run: () => void d.report("page").then(toast, (e) => toast(`report failed: ${e}`)) },
-        { group: "debug", label: "report a popup", note: "the same for a menu or hover card: choose this, then open it", run: () => {
-          toast("open the menu or hover card: the report is made as it appears");
-          void d.report("popup").then(toast, (e) => toast(`report failed: ${e}`));
+        { group: "debug", label: "反馈页面问题", note: "复制当前页面结构摘要（已移除姓名、正文与链接）并打开 GitHub 反馈页", run: () => void d.report("page").then(toast, (e) => toast(`反馈失败：${e}`)) },
+        { group: "debug", label: "反馈弹窗问题", note: "选择后打开菜单或悬浮卡片，自动生成脱敏反馈", run: () => {
+          toast("请打开菜单或悬浮卡片，出现后将自动生成反馈");
+          void d.report("popup").then(toast, (e) => toast(`反馈失败：${e}`));
         } },
-        { group: "debug", label: "copy a report", note: "the same outline, only copied, to send another way", run: () => void d.capture("report").then(toast, (e) => toast(`report failed: ${e}`)) }
+        { group: "debug", label: "复制诊断摘要", note: "仅复制脱敏后的页面结构摘要，便于自行发送", run: () => void d.capture("report").then(toast, (e) => toast(`复制失败：${e}`)) }
       ];
       const tune = TUNE.map((t) => ({ group: "tune", label: t.label, key: t.key, options: t.options, note: t.note, section: t.section, show: t.show }));
       if (true) debug.splice(0, debug.length - 3);
@@ -5992,10 +6070,11 @@ color: var(--rx-ink-3);
       const query = q.trim().toLowerCase();
       if (!query && tuneOnly) return [...tune, ...debug];
       if (!query) return s.enabled ? all : [...tune.filter((t) => t.key === "enabled"), ...go, ...act, ...tune.filter((t) => t.key !== "enabled"), ...debug];
-      const hits = all.filter((c) => c.label.includes(query) || c.group.startsWith(query) || !!c.section?.startsWith(query) || !!c.note?.includes(query) || !!c.options?.some((o) => (c.show?.[o] ?? o) === query));
+      const hits = all.filter((c) => c.label.toLowerCase().includes(query) || c.group.startsWith(query) || (GROUP_LABELS[c.group] ?? "").includes(query) || !!c.section?.startsWith(query) || (c.section ? (SECTION_LABELS[c.section] ?? "").includes(query) : false) || !!c.note?.toLowerCase().includes(query) || !!c.options?.some((o) => (c.show?.[o] ?? o).toLowerCase().includes(query)));
       if (tuneOnly) return hits.filter((c) => c.group === "tune" || c.group === "debug");
-      const folk = (query === "tune" ? [] : people).map((p) => ({ group: "people", label: p.name, hint: p.note, person: p, run: () => d.go(`/${p.handle}`) }));
-      const find = query !== "tune" && who(q) ? [{ group: "do", label: `search x for “${q.trim()}”`, hint: "↵", run: () => d.search(q.trim()) }] : [];
+      const isTuneQuery = query === "tune" || query === "设置";
+      const folk = (isTuneQuery ? [] : people).map((p) => ({ group: "people", label: p.name, hint: p.note, person: p, run: () => d.go(`/${p.handle}`) }));
+      const find = !isTuneQuery && who(q) ? [{ group: "do", label: `在 X 搜索“${q.trim()}”`, hint: "↵", run: () => d.search(q.trim()) }] : [];
       if (query.startsWith("@")) return [...folk, ...find];
       const named = hits.filter((c) => c.label.startsWith(query));
       const rest = hits.filter((c) => !named.includes(c));
@@ -6016,6 +6095,57 @@ color: var(--rx-ink-3);
       armed = false;
       drawList();
     }
+    function loadAccounts() {
+      if (accountBusy || accountList && Date.now() - accountAt < 3e4) return;
+      accountBusy = true;
+      accountErr = "";
+      drawList();
+      void d.accounts().then(
+        (list2) => {
+          accountList = list2;
+          accountAt = Date.now();
+        },
+        (e) => {
+          accountErr = e instanceof Error ? e.message : String(e);
+        }
+      ).finally(() => {
+        accountBusy = false;
+        if (!scrim.hidden && accountsOnly) drawList();
+      });
+    }
+    function useAccount(a) {
+      close();
+      toast(`正在切换到 @${a.handle}…`);
+      void d.switchTo(a.id).then(
+        () => location.assign("/home"),
+        (e) => toast(`切换账号失败：${e instanceof Error ? e.message : String(e)}`)
+      );
+    }
+    function accountCommands(q) {
+      const query = q.trim().toLowerCase();
+      const out = [];
+      if (accountList) {
+        const rows = [...accountList].filter((a) => !query || a.name.toLowerCase().includes(query) || a.handle.toLowerCase().includes(query)).sort((a, b) => Number(b.current) - Number(a.current));
+        out.push(...rows.map((a) => ({
+          group: "accounts",
+          label: a.name,
+          hint: a.current ? "当前账号" : "",
+          still: a.current,
+          person: { handle: a.handle, name: a.name, avatar: a.avatar, verified: a.verified, note: "" },
+          run: a.current ? void 0 : () => useAccount(a)
+        })));
+        if (query && !rows.length) out.push({ group: "accounts", label: "没有匹配的账号", still: true });
+      } else if (accountBusy) {
+        out.push({ group: "accounts", label: "正在获取账号列表…", still: true });
+      } else if (accountErr) {
+        out.push({ group: "accounts", label: "无法获取账号列表", note: accountErr, still: true });
+      }
+      const more = [
+        { group: "accounts", label: "添加已有账号", note: "登录另一个账号", run: () => d.go("/i/flow/login") },
+        { group: "accounts", label: "管理账号", note: "打开 X 原生账号管理", run: () => d.go("/account/switch") }
+      ].filter((c) => !query || c.label.toLowerCase().includes(query) || !!c.note?.toLowerCase().includes(query));
+      return [...out, ...more];
+    }
     let armed = false;
     let litSec = "";
     let secHold = 0;
@@ -6026,12 +6156,12 @@ color: var(--rx-ink-3);
       if (bare) {
         const names = [...new Set(TUNE.map((x) => x.section))];
         if (!names.includes(litSec)) litSec = names[0];
-        secs.innerHTML = names.map((n) => `<span data-sec="${n}" class="${n === litSec ? "on" : ""}">${n}</span>`).join("");
+        secs.innerHTML = names.map((n) => `<span data-sec="${n}" class="${n === litSec ? "on" : ""}">${SECTION_LABELS[n] ?? n}</span>`).join("");
       }
       if (tuneOnly) {
         const s = d.settings();
         const n = TUNE.filter((x) => s[x.key] !== DEFAULTS[x.key]).length;
-        keys.innerHTML = `<span>↑↓ move · ←→ change · esc close</span>${n ? `<u data-resetall>${armed ? `reset ${n} ${n === 1 ? "setting" : "settings"}?` : "reset all"}</u>` : ""}`;
+        keys.innerHTML = `<span>↑↓ 移动 · ←→ 切换 · esc 关闭</span>${n ? `<u data-resetall>${armed ? `确认重置 ${n} 项设置？` : "全部重置"}</u>` : ""}`;
       }
     }
     const secTop = (g) => g.offsetTop - list.offsetTop;
@@ -6084,24 +6214,26 @@ color: var(--rx-ink-3);
       sel = Math.min(sel, Math.max(0, shown.length - 1));
       let last = "";
       list.innerHTML = shown.map((c, i) => {
-        const title = c.section ? `tune · ${c.section}` : c.group;
+        const title = c.section ? `设置 · ${SECTION_LABELS[c.section] ?? c.section}` : GROUP_LABELS[c.group] ?? c.group;
         const head = title !== last ? `<div class="g"${c.section ? ` data-sec="${c.section}"` : ""}>${title}</div>` : "";
         last = title;
         const chg = !!c.options && value(c) !== defVal(c);
-        const right = c.options ? `${chg ? '<u class="rs" data-reset>reset</u>' : ""}<span class="seg">${c.options.map((o) => `<span data-opt="${o}" class="${o === value(c) ? "on" : ""}">${c.show?.[o] ?? o}</span>`).join("")}</span>` : `<span class="hint">${esc(String(c.hint ?? ""))}</span>`;
+        const right = c.options ? `${chg ? '<u class="rs" data-reset>重置</u>' : ""}<span class="seg">${c.options.map((o) => `<span data-opt="${o}" class="${o === value(c) ? "on" : ""}">${c.show?.[o] ?? o}</span>`).join("")}</span>` : `<span class="hint">${esc(String(c.hint ?? ""))}</span>`;
         const face = c.person ? c.person.avatar ? `<img class="av" src="${esc(c.person.avatar)}" alt="" width="24" height="24">` : '<span class="av"></span>' : "";
-        const lab = c.person ? `<span class="who"><b>${esc(c.label)}</b>${c.person.verified && d.settings().badges !== "hide" ? `<svg class="vf${d.settings().badges === "blue" ? " blue" : ""}" viewBox="0 0 24 24" role="img" aria-label="verified"><path d="${VERIFIED}"/></svg>` : ""}<span>@${esc(c.person.handle)}</span></span>` : `<span class="lab"><span class="nm"><span>${lit(c.label)}</span>${chg ? '<i class="dot" aria-label="changed"></i>' : ""}</span>${c.note ? `<small>${esc(c.note)}</small>` : ""}</span>`;
-        return `${head}<div class="it ${c.person ? "pp " : ""}${i === sel ? "sel" : ""}" data-i="${i}" role="option">${face}${lab}${right}</div>`;
+        const lab = c.person ? `<span class="who"><b>${esc(c.label)}</b>${c.person.verified && d.settings().badges !== "hide" ? `<svg class="vf${d.settings().badges === "blue" ? " blue" : ""}" viewBox="0 0 24 24" role="img" aria-label="已认证"><path d="${VERIFIED}"/></svg>` : ""}<span>@${esc(c.person.handle)}</span></span>` : `<span class="lab"><span class="nm"><span>${lit(c.label)}</span>${chg ? '<i class="dot" aria-label="已修改"></i>' : ""}</span>${c.note ? `<small>${esc(c.note)}</small>` : ""}</span>`;
+        return `${head}<div class="it ${c.person ? "pp " : ""}${c.still ? "still " : ""}${i === sel ? "sel" : ""}" data-i="${i}" role="option">${face}${lab}${right}</div>`;
       }).join("");
-      const about = tuneOnly || input.value.trim().toLowerCase() === "tune";
-      list.insertAdjacentHTML("beforeend", about ? `<div class="foot"><span>x–minimal ${VERSION}</span><a href="/codycollier" data-foot>made by @codycollier</a></div>` : `<div class="foot"><button class="logo" data-tune aria-label="x–minimal: open tune" title="x–minimal">${MARK}</button></div>`);
+      const qLower = input.value.trim().toLowerCase();
+      const about = tuneOnly || qLower === "tune" || qLower === "设置";
+      list.insertAdjacentHTML("beforeend", about ? `<div class="foot"><span>极简阅读模式 ${VERSION}</span><a href="/codycollier" data-foot>原作者 @codycollier</a></div>` : `<div class="foot"><button class="logo" data-tune aria-label="极简阅读模式：打开设置" title="极简阅读模式">${MARK}</button></div>`);
       list.querySelector(".sel")?.scrollIntoView({ block: "nearest" });
     }
     function open(q, focus) {
       scrim.hidden = false;
       input.value = q;
-      input.placeholder = focus === "tune" ? "type to find a setting…" : "go to, search, write, tune…";
+      input.placeholder = focus === "tune" ? "输入关键词查找设置…" : focus === "accounts" ? "切换账号…" : "跳转、搜索、发帖或调整设置…";
       tuneOnly = focus === "tune";
+      accountsOnly = focus === "accounts";
       pal.classList.toggle("tune", tuneOnly);
       scrim.classList.remove("peek");
       armed = false;
@@ -6110,6 +6242,7 @@ color: var(--rx-ink-3);
       people = [];
       askPeople();
       drawList();
+      if (accountsOnly) loadAccounts();
       requestAnimationFrame(() => input.focus());
     }
     function close() {
@@ -6129,9 +6262,9 @@ color: var(--rx-ink-3);
       else if (c?.options && (e.key === "ArrowRight" || e.key === "ArrowLeft")) step(c, e.key === "ArrowRight" ? 1 : -1);
       else if (e.key === "Enter" && c) {
         if (c.options) step(c, 1);
-        else {
+        else if (c.run) {
           close();
-          c.run?.();
+          c.run();
         }
       } else return;
       e.preventDefault();
@@ -6165,9 +6298,9 @@ color: var(--rx-ink-3);
       const opt = t.closest("[data-opt]")?.dataset.opt;
       if (c.options && t.closest("[data-reset]")) set(c, defVal(c));
       else if (c.options) opt ? set(c, opt) : step(c, 1);
-      else {
+      else if (c.run) {
         close();
-        c.run?.();
+        c.run();
       }
     });
     scrim.addEventListener("mousedown", (e) => {
@@ -6203,7 +6336,9 @@ color: var(--rx-ink-3);
         path2 = p;
         host.dataset.route = route;
         const segs = p.split("/").filter(Boolean);
-        crumb.textContent = route === "status" ? `/ ${segs[0]} / post` : route === "profile" ? `/ ${segs.join(" / ")}` : `/ ${segs[0] === "i" ? segs[1] ?? "" : segs[0] ?? "home"}`;
+        const CRUMB_MAP = { home: "主页", explore: "探索", notifications: "通知", chat: "私信", messages: "私信", bookmarks: "书签", history: "书签", saved: "书签", lists: "列表" };
+        const seg0 = segs[0] === "i" ? segs[1] ?? "" : segs[0] ?? "home";
+        crumb.textContent = route === "status" ? `/ ${segs[0]} / 帖子` : route === "profile" ? `/ ${segs.join(" / ")}` : `/ ${CRUMB_MAP[seg0] ?? seg0}`;
         asideEl.hidden = true;
         drawRail();
       },
@@ -6218,9 +6353,9 @@ color: var(--rx-ink-3);
         host.toggleAttribute("data-scrolling", on2);
       },
       aside(n, isShown) {
-        const parts = [n.grok && `${n.grok} @grok`, n.emoji && `${n.emoji} emoji-only`].filter(Boolean);
+        const parts = [n.grok && `${n.grok} 条 @grok`, n.emoji && `${n.emoji} 条纯表情`].filter(Boolean);
         asideEl.hidden = !parts.length;
-        asideEl.innerHTML = `<span>set aside</span><span>${parts.join(" · ")}</span><button type="button">${isShown ? "hide" : "show"}</button>`;
+        asideEl.innerHTML = `<span>已折叠</span><span>${parts.join(" · ")}</span><button type="button">${isShown ? "收起" : "展开"}</button>`;
       },
       openTune() {
         open("", "tune");
@@ -6235,7 +6370,49 @@ color: var(--rx-ink-3);
     return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   }
   var STYLE = `
-:host { color-scheme: inherit; }
+:host {
+  color-scheme: inherit;
+  --rx-sans: system-ui, sans-serif;
+  --rx-mono: ui-monospace, monospace;
+  --rx-sys: var(--rx-sans);
+  --rx-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --rx-fast: 120ms;
+  --rx-slow: 240ms;
+}
+:host([data-off]) {
+  --rx-bg: #ffffff;
+  --rx-surface: #ffffff;
+  --rx-surface-2: #f2f2ef;
+  --rx-ink: #151514;
+  --rx-ink-2: #62615c;
+  --rx-ink-3: #8a8983;
+  --rx-line: #e9e8e4;
+  --rx-line-2: #d9d8d3;
+  --rx-hover: rgba(21, 21, 20, 0.045);
+  --rx-accent: #f2541b;
+  --rx-shadow: 0 18px 50px rgba(17, 17, 17, 0.12), 0 2px 8px rgba(17, 17, 17, 0.05);
+  --rx-elev: var(--rx-surface);
+  --rx-glass: var(--rx-elev);
+  --rx-glass-filter: none;
+  --rx-glass-edge: inset 0 0 0 1px color-mix(in srgb, var(--rx-ink) 9%, transparent), inset 0 1px 0 color-mix(in srgb, var(--rx-ink) 6%, transparent);
+}
+@media (prefers-color-scheme: dark) {
+  :host([data-off]) {
+    --rx-bg: #0d0d0d;
+    --rx-surface: #151515;
+    --rx-surface-2: #1c1c1c;
+    --rx-ink: #ecebe8;
+    --rx-ink-2: #9a9a96;
+    --rx-ink-3: #74746f;
+    --rx-line: #222222;
+    --rx-line-2: #333333;
+    --rx-hover: rgba(255, 255, 255, 0.04);
+    --rx-accent: #ff6b3d;
+    --rx-shadow: 0 18px 50px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.04);
+    --rx-elev: color-mix(in srgb, var(--rx-ink) 5.5%, var(--rx-bg));
+    --rx-glass: var(--rx-elev);
+  }
+}
 * { box-sizing: border-box; }
 a { color: inherit; text-decoration: none; }
 kbd { font: inherit; color: var(--rx-ink-3); }
@@ -6322,6 +6499,8 @@ input::placeholder { color: var(--rx-ink-3); }
 .it:active { background: color-mix(in srgb, var(--rx-ink) 10%, transparent); }
 .it:has(.seg) { cursor: pointer; }
 .it:has(.seg):active { background: var(--rx-hover); }
+.it.still { cursor: default; }
+.it.still .hint::after { content: none; }
 .lab { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 9px 0; }
 .lab small { font: 400 11.5px/1.35 var(--rx-sys); color: var(--rx-ink-3); }
 .it .seg { flex: none; }
@@ -6477,8 +6656,8 @@ mark { background: none; color: inherit; text-decoration: underline; text-underl
       a.click();
     }
     const kb = Math.round(text.length / 1024);
-    if (redact) return copied ? `copied a ${kb} KB report with names and text left out. paste it into your bug report` : `saved a ${kb} KB report as a file, with names and text left out`;
-    return copied ? `copied ${kb} KB of page structure` : `saved ${kb} KB as a file`;
+    if (redact) return copied ? `已复制 ${kb} KB 脱敏诊断摘要（已移除姓名与正文），请粘贴到问题反馈中` : `已保存 ${kb} KB 脱敏诊断摘要为文件（已移除姓名与正文）`;
+    return copied ? `已复制 ${kb} KB 页面结构` : `已保存 ${kb} KB 文件`;
   }
   function walk(el, depth, out) {
     if (out.length > MAX_LINES || SKIP.has(el.tagName)) return;
@@ -6810,7 +6989,8 @@ ${[...new Set(bad)].map((b) => `       ${b}`).join("\n")}` : `  ✓  ${p.name} (
       });
       let homeOpened = false;
       let lastPop = 0;
-      let xTheme = null;
+      let xTheme = void 0;
+      let classicThemeOrig = void 0;
       let forcing = false;
       const gate = /rx-gate\s*\{[^}]*\}/.exec(base_default);
       const GATE = gate ? gate.index : base_default.length;
@@ -6866,8 +7046,10 @@ ${[...new Set(bad)].map((b) => `       ${b}`).join("\n")}` : `  ✓  ${p.name} (
         return true;
       }
       function syncSheets() {
+        const active = s.enabled && !bare;
+        if (active === (style.media === "not all")) style.media = active ? "" : "not all";
         for (const r of runs) {
-          const on2 = s.enabled && !bare && groupOn(r.group);
+          const on2 = active && groupOn(r.group);
           if (on2 === (r.el.media === "not all")) r.el.media = on2 ? "" : "not all";
         }
       }
@@ -6947,37 +7129,74 @@ ${[...new Set(bad)].map((b) => `       ${b}`).join("\n")}` : `  ✓  ${p.name} (
         apply();
         void __rxBrowser.storage.local.set({ [KEY]: s });
       }
+      function clearDisabledState() {
+        for (const prop of ["--rx-read-size", "--rx-read-lh", "--rx-case", "--rx-bg", "--rx-surface"]) {
+          html2.style.removeProperty(prop);
+        }
+        if (document.body) {
+          document.body.style.removeProperty("--rx-bg");
+          document.body.style.removeProperty("--rx-surface");
+        }
+        for (const attr of [
+          "data-rx-face",
+          "data-rx-system",
+          "data-rx-hometabs",
+          "data-rx-keep",
+          "data-rx-counts",
+          "data-rx-avatars",
+          "data-rx-banner",
+          "data-rx-density",
+          "data-rx-badges",
+          "data-rx-grok",
+          "data-rx-links",
+          "data-rx-reveal",
+          "data-rx-scroll",
+          "data-rx-dip",
+          "data-rx-fresh",
+          "data-rx-layer"
+        ]) {
+          html2.removeAttribute(attr);
+        }
+        for (const el of document.querySelectorAll("[data-rx-trbox], [data-rx-codecopy], [data-rx-tr]")) {
+          el.remove();
+        }
+      }
       function apply() {
+        const active = s.enabled && !bare;
         if (s.enabled && !wasOn) kick();
         wasOn = s.enabled;
         if (!style.isConnected) html2.append(style);
         if (!sheets.isConnected) html2.append(sheets);
-        toggleAttr("data-rx", s.enabled && !bare);
-        syncMinimalPublicState(s.enabled && !bare);
+        toggleAttr("data-rx", active);
+        syncMinimalPublicState(active);
         setEnabled(s.enabled);
         document.querySelector('[data-testid="xchatEmbedRoute"]')?.shadowRoot?.querySelector("style#x-minimal-chat")?.toggleAttribute("media", false);
-        if (!s.enabled) document.querySelector('[data-testid="xchatEmbedRoute"]')?.shadowRoot?.querySelector("style#x-minimal-chat")?.setAttribute("media", "not all");
+        if (!active) document.querySelector('[data-testid="xchatEmbedRoute"]')?.shadowRoot?.querySelector("style#x-minimal-chat")?.setAttribute("media", "not all");
         const callsStyle = document.querySelector('[data-testid="xcallsRemoteHost"]')?.shadowRoot?.querySelector("style#x-minimal-calls");
         callsStyle?.toggleAttribute("media", false);
-        if (!s.enabled) callsStyle?.setAttribute("media", "not all");
-        html2.dataset.rxFace = s.face;
-        const px = Number(s.readSize) || 14;
-        const size = s.face === "mono" ? px - 1.5 : px;
-        html2.style.setProperty("--rx-read-size", `${size}px`);
-        html2.style.setProperty("--rx-read-lh", `${Math.round(size * (s.face === "mono" ? 1.62 : 1.53))}px`);
-        html2.dataset.rxSystem = s.system;
-        html2.dataset.rxHometabs = s.homeTabs;
-        toggleAttr("data-rx-keep", s.keep);
-        html2.dataset.rxCounts = s.counts;
-        html2.dataset.rxAvatars = s.avatars;
-        html2.dataset.rxBanner = s.banner;
-        html2.dataset.rxDensity = s.density;
-        html2.dataset.rxBadges = s.badges;
-        html2.dataset.rxGrok = s.grok;
-        html2.dataset.rxLinks = s.links;
-        if (route === "chat" || document.querySelector('#layers [data-testid="xchatEmbedShare"]')) chatSheet();
-        else if (location.pathname.startsWith("/i/calls")) window.setTimeout(chatSheet, 0);
-        html2.style.setProperty("--rx-case", s.case === "x" ? "none" : "lowercase");
+        if (!active) callsStyle?.setAttribute("media", "not all");
+        if (active) {
+          html2.dataset.rxFace = s.face;
+          const px = Number(s.readSize) || 14;
+          const size = s.face === "mono" ? px - 1.5 : px;
+          html2.style.setProperty("--rx-read-size", `${size}px`);
+          html2.style.setProperty("--rx-read-lh", `${Math.round(size * (s.face === "mono" ? 1.62 : 1.53))}px`);
+          html2.dataset.rxSystem = s.system;
+          html2.dataset.rxHometabs = s.homeTabs;
+          toggleAttr("data-rx-keep", s.keep);
+          html2.dataset.rxCounts = s.counts;
+          html2.dataset.rxAvatars = s.avatars;
+          html2.dataset.rxBanner = s.banner;
+          html2.dataset.rxDensity = s.density;
+          html2.dataset.rxBadges = s.badges;
+          html2.dataset.rxGrok = s.grok;
+          html2.dataset.rxLinks = s.links;
+          if (route === "chat" || document.querySelector('#layers [data-testid="xchatEmbedShare"]')) chatSheet();
+          else if (location.pathname.startsWith("/i/calls")) window.setTimeout(chatSheet, 0);
+          html2.style.setProperty("--rx-case", s.case === "x" ? "none" : "lowercase");
+        } else {
+          clearDisabledState();
+        }
         applyGround();
         ui?.update(s);
       }
@@ -6991,31 +7210,80 @@ ${[...new Set(bad)].map((b) => `       ${b}`).join("\n")}` : `  ✓  ${p.name} (
         const domain = location.hostname.replace(/^(www|pro)\./, "");
         document.cookie = `night_mode=${value ?? ""}; domain=.${domain}; path=/; max-age=${value === null ? 0 : 31536000}; secure; samesite=lax`;
       }
-      function restoreNativeGround() {
+      function readClassicGround() {
         try {
-          const saved = JSON.parse(sessionStorage.getItem(classicGroundKey) ?? "null");
+          const fromLocal = localStorage.getItem(classicGroundKey);
+          if (fromLocal !== null) return JSON.parse(fromLocal);
+        } catch {
+        }
+        try {
+          const fromSession = sessionStorage.getItem(classicGroundKey);
+          if (fromSession !== null) return JSON.parse(fromSession);
+        } catch {
+        }
+        return null;
+      }
+      function writeClassicGround(record) {
+        const raw = JSON.stringify(record);
+        try {
+          localStorage.setItem(classicGroundKey, raw);
+        } catch {
+        }
+        try {
+          sessionStorage.setItem(classicGroundKey, raw);
+        } catch {
+        }
+      }
+      function clearClassicGround() {
+        try {
+          localStorage.removeItem(classicGroundKey);
+        } catch {
+        }
+        try {
           sessionStorage.removeItem(classicGroundKey);
           sessionStorage.removeItem("rx:ground");
+        } catch {
+        }
+      }
+      function restoreNativeGround() {
+        try {
+          const saved = readClassicGround();
+          clearClassicGround();
           if (!saved || saved.applied !== nativeGround()) return;
           writeNativeGround(saved.original);
           if (nativeGround() === saved.original) location.reload();
         } catch {
         }
       }
+      function restoreClassicHtmlTheme() {
+        classicBg = "";
+        if (classicThemeOrig !== void 0) {
+          forcing = true;
+          if (classicThemeOrig === null) html2.removeAttribute("data-theme");
+          else html2.setAttribute("data-theme", classicThemeOrig);
+          forcing = false;
+          classicThemeOrig = void 0;
+        }
+      }
       function applyGround() {
         if (app === "classic") {
-          if (!s.enabled) restoreNativeGround();
+          if (!s.enabled || bare) {
+            restoreClassicHtmlTheme();
+            if (!s.enabled) restoreNativeGround();
+            return;
+          }
           themeDirty = true;
           return classicTheme();
         }
         const want = groundWanted();
         forcing = true;
         if (want) {
-          if (xTheme === null) xTheme = html2.getAttribute("data-theme") ?? "light";
+          if (xTheme === void 0) xTheme = html2.getAttribute("data-theme");
           html2.setAttribute("data-theme", want);
-        } else if (xTheme !== null) {
-          html2.setAttribute("data-theme", xTheme);
-          xTheme = null;
+        } else if (xTheme !== void 0) {
+          if (xTheme === null) html2.removeAttribute("data-theme");
+          else html2.setAttribute("data-theme", xTheme);
+          xTheme = void 0;
         }
         forcing = false;
       }
@@ -7023,10 +7291,12 @@ ${[...new Set(bad)].map((b) => `       ${b}`).join("\n")}` : `  ✓  ${p.name} (
       let themeDirty = true;
       let bodyWatched = false;
       function classicTheme() {
-        if (!document.body) return;
+        if (!document.body || !s.enabled || bare) return;
         if (!bodyWatched) {
           bodyWatched = true;
-          new MutationObserver(() => themeDirty = true).observe(document.body, { attributes: true, attributeFilter: ["style", "class"] });
+          new MutationObserver(() => {
+            if (s.enabled && !bare) themeDirty = true;
+          }).observe(document.body, { attributes: true, attributeFilter: ["style", "class"] });
         }
         if (!themeDirty) return;
         themeDirty = false;
@@ -7058,13 +7328,13 @@ ${[...new Set(bad)].map((b) => `       ${b}`).join("\n")}` : `  ✓  ${p.name} (
           else if (isDark !== wantDark && tried !== want) {
             try {
               const current = nativeGround();
-              const saved = JSON.parse(sessionStorage.getItem(classicGroundKey) ?? "null");
+              const saved = readClassicGround();
               const applied = wantDark ? "2" : "0";
               if (current === applied) return;
-              sessionStorage.setItem(classicGroundKey, JSON.stringify({
+              writeClassicGround({
                 original: saved && saved.applied === current ? saved.original : current,
                 applied
-              }));
+              });
               sessionStorage.setItem("rx:ground", want);
               writeNativeGround(applied);
               location.reload();
@@ -7078,6 +7348,7 @@ ${[...new Set(bad)].map((b) => `       ${b}`).join("\n")}` : `  ✓  ${p.name} (
         const [r = 0, g = 0, b = 0] = bg.match(/\d+/g)?.map(Number) ?? [];
         const dark = 0.2126 * r + 0.7152 * g + 0.0722 * b < 128;
         forcing = true;
+        if (classicThemeOrig === void 0) classicThemeOrig = html2.getAttribute("data-theme");
         html2.setAttribute("data-theme", dark ? "dark" : "light");
         forcing = false;
         if (dark) {
@@ -7135,7 +7406,7 @@ ${[...new Set(bad)].map((b) => `       ${b}`).join("\n")}` : `  ✓  ${p.name} (
             window.setTimeout(() => void capture({ app, route, settings: s }, mode).then(resolve, (e) => resolve(`${mode} failed: ${e}`)), 600);
             return;
           }
-          if (performance.now() - t0 > 6e4) return resolve("no popup opened within a minute");
+          if (performance.now() - t0 > 6e4) return resolve("1 分钟内未检测到弹窗打开");
           window.setTimeout(tick, 150);
         };
         tick();
@@ -7151,21 +7422,23 @@ ${[...new Set(bad)].map((b) => `       ${b}`).join("\n")}` : `  ✓  ${p.name} (
           people: findPeople,
           reveal,
           counts: () => counts,
+          accounts: () => listAccounts(counts.me),
+          switchTo: switchAccount,
           capture: (mode) => capture({ app, route, settings: s }, mode),
           captureNext,
           // A bug report in one step: the redacted outline goes to the clipboard and GitHub's issue form opens in
           // a new tab with the page, version and browser filled in, ready for a sentence, a screenshot and a paste.
           report: async (kind) => {
             const done = kind === "popup" ? await captureNext("report") : await capture({ app, route, settings: s }, "report");
-            if (!/^(copied|saved)/.test(done)) return done;
+            if (!/^(已复制|已保存|copied|saved)/.test(done)) return done;
             const url = issueUrl({ app, route, settings: s }, kind);
             try {
               await __rxBrowser.runtime.sendMessage({ type: "rx:issue", url });
             } catch {
               window.open(url, "_blank", "noopener");
             }
-            const paste = navigator.platform.includes("Mac") ? "⌘v" : "ctrl v";
-            return done.startsWith("copied") ? `report copied, and a github issue is open in a new tab: write a line, add a screenshot, and paste (${paste}) into "page outline"` : `${done}. a github issue is open in a new tab: attach the file there`;
+            const paste = navigator.platform.includes("Mac") ? "⌘V" : "Ctrl+V";
+            return /^(已复制|copied)/.test(done) ? `诊断摘要已复制，并已在新标签页打开 GitHub 反馈页：填写说明、附上截图并粘贴（${paste}）到页面结构栏` : `${done}，已在新标签页打开 GitHub 反馈页，请将文件附在反馈中`;
           },
           check: async () => {
             const text = checkStyles({ app, route });
@@ -8349,7 +8622,7 @@ ${chat_default}`;
         mine?.remove();
         const a = document.createElement("a");
         a.href = path2;
-        a.textContent = "highlights";
+        a.textContent = "亮点";
         a.setAttribute("data-rx-hltab", "");
         a.toggleAttribute("data-rx-on", on2);
         a.addEventListener("click", (e) => {
@@ -8467,7 +8740,7 @@ ${chat_default}`;
             io.observe(row);
           }
           if (!markedId && s.marker && seenStart && i > 0 && !isRepost(row) && BigInt(id) <= BigInt(seenStart.id)) markedId = id;
-          if (markedId === id) row.setAttribute("data-rx-mark", `you were here · ${clock(seenStart.at)}`);
+          if (markedId === id) row.setAttribute("data-rx-mark", `上次看到这里 · ${clock(seenStart.at)}`);
           else row.removeAttribute("data-rx-mark");
         });
       }
@@ -8563,7 +8836,7 @@ ${chat_default}`;
           }
           if (!top) continue;
           art.setAttribute("data-rx-signal", "");
-          const why = [pct ? `top ${pct}%` : "standout", saveRate ? `${(saveRate * 100).toFixed(saveRate < 0.01 ? 2 : 1)}% saved` : ""].filter(Boolean).join(" · ");
+          const why = [pct ? `前 ${pct}%` : "热门", saveRate ? `书签率 ${(saveRate * 100).toFixed(saveRate < 0.01 ? 2 : 1)}%` : ""].filter(Boolean).join(" · ");
           art.querySelector("[data-rx-time]")?.setAttribute("data-rx-why", why);
         }
       }
@@ -8661,7 +8934,7 @@ ${chat_default}`;
         const b = document.createElement("button");
         b.type = "button";
         b.setAttribute("data-rx-tr", "");
-        b.textContent = "translate";
+        b.textContent = "翻译";
         right.before(b);
         return true;
       }
@@ -9045,7 +9318,6 @@ ${chat_default}`;
         },
         true
       );
-      const BEARER = "AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA";
       const trCache = /* @__PURE__ */ new Map();
       async function fetchTranslation(id) {
         const hit = trCache.get(id);
@@ -9113,7 +9385,7 @@ ${chat_default}`;
       function showTranslation(art, on2) {
         art.toggleAttribute("data-rx-translated", on2);
         const note = art.querySelector("[data-rx-trnote] button");
-        if (note) note.textContent = on2 ? "show original" : "show translation";
+        if (note) note.textContent = on2 ? "查看原文" : "查看翻译";
       }
       document.addEventListener(
         "click",
@@ -9138,10 +9410,10 @@ ${chat_default}`;
           if (!art || !id || !textEl) return open();
           if (b.hasAttribute("data-rx-busy")) return;
           b.setAttribute("data-rx-busy", "");
-          b.textContent = "translating…";
+          b.textContent = "翻译中…";
           void fetchTranslation(id).then((tr) => {
             b.removeAttribute("data-rx-busy");
-            b.textContent = "translate";
+            b.textContent = "翻译";
             if (!tr || !art.isConnected || postId(art) !== id) return tr ? void 0 : open();
             art.querySelector("[data-rx-trbox]")?.remove();
             const box = document.createElement("div");
@@ -9152,7 +9424,7 @@ ${chat_default}`;
             body.textContent = tr.text;
             const note = document.createElement("div");
             note.setAttribute("data-rx-trnote", "");
-            note.textContent = tr.from ? `translated from ${tr.from.toLowerCase()} · ` : "translated · ";
+            note.textContent = tr.from ? `翻译自 ${tr.from.toLowerCase()} · ` : "已翻译 · ";
             const tog = document.createElement("button");
             tog.type = "button";
             note.append(tog);
@@ -9178,8 +9450,8 @@ ${chat_default}`;
             );
             like?.click();
             if (adding) {
-              ui?.toast("kept", {
-                label: "undo",
+              ui?.toast("已收藏并喜欢", {
+                label: "撤销",
                 run: () => art.querySelector('[data-testid="removeBookmark"], [data-engagement-action="bookmark"] button[aria-pressed="true"]')?.click()
               });
             }

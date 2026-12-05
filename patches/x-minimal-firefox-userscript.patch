@@ -57,18 +57,38 @@ index 515dadb..ac1dc52 100644
        setEnabled(s.enabled);
        document.querySelector('[data-testid="xchatEmbedRoute"]')?.shadowRoot?.querySelector('style#x-minimal-chat')?.toggleAttribute('media', false);
        if (!s.enabled) document.querySelector('[data-testid="xchatEmbedRoute"]')?.shadowRoot?.querySelector('style#x-minimal-chat')?.setAttribute('media', 'not all');
-@@ -278,4 +279,21 @@ export default defineContentScript({
+@@ -278,4 +279,42 @@ export default defineContentScript({
 +    const classicGroundKey = 'rx:classic-ground';
 +    const nativeGround = () => document.cookie.match(/(?:^|;\s*)night_mode=([^;]*)/)?.[1] ?? null;
 +    function writeNativeGround(value: string | null) {
 +      const domain = location.hostname.replace(/^(www|pro)\./, '');
 +      document.cookie = `night_mode=${value ?? ''}; domain=.${domain}; path=/; max-age=${value === null ? 0 : 31536000}; secure; samesite=lax`;
 +    }
-+    function restoreNativeGround() {
++    function readClassicGround() {
++      for (const store of [localStorage, sessionStorage]) {
++        try {
++          const raw = store.getItem(classicGroundKey);
++          if (raw !== null) return JSON.parse(raw);
++        } catch {}
++      }
++      return null;
++    }
++    function writeClassicGround(record: { original: string | null; applied: string }) {
++      const raw = JSON.stringify(record);
++      try { localStorage.setItem(classicGroundKey, raw); } catch {}
++      try { sessionStorage.setItem(classicGroundKey, raw); } catch {}
++    }
++    function clearClassicGround() {
++      try { localStorage.removeItem(classicGroundKey); } catch {}
 +      try {
-+        const saved = JSON.parse(sessionStorage.getItem(classicGroundKey) ?? 'null');
 +        sessionStorage.removeItem(classicGroundKey);
 +        sessionStorage.removeItem('rx:ground');
++      } catch {}
++    }
++    function restoreNativeGround() {
++      try {
++        const saved = readClassicGround();
++        clearClassicGround();
 +        if (!saved || saved.applied !== nativeGround()) return;
 +        writeNativeGround(saved.original);
 +        if (nativeGround() === saved.original) location.reload();
@@ -79,27 +99,27 @@ index 515dadb..ac1dc52 100644
 +        if (!s.enabled) restoreNativeGround();
          themeDirty = true; // the setting may have changed: look again
          return classicTheme();
-@@ -337,3 +355,3 @@ export default defineContentScript({
+@@ -337,3 +376,3 @@ export default defineContentScript({
 -      if (s.enabled && bg && bg !== 'rgba(0, 0, 0, 0)') {
 +      if (s.enabled && !bare && bg && bg !== 'rgba(0, 0, 0, 0)') {
          const [r0 = 0, g0 = 0, b0 = 0] = bg.match(/\d+/g)?.map(Number) ?? [];
          const isDark = 0.2126 * r0 + 0.7152 * g0 + 0.0722 * b0 < 128;
-@@ -351,5 +369,13 @@ export default defineContentScript({
+@@ -351,5 +390,13 @@ export default defineContentScript({
            try {
 +            const current = nativeGround();
-+            const saved = JSON.parse(sessionStorage.getItem(classicGroundKey) ?? 'null');
++            const saved = readClassicGround();
 +            const applied = wantDark ? '2' : '0';
 +            if (current === applied) return;
-+            sessionStorage.setItem(classicGroundKey, JSON.stringify({
++            writeClassicGround({
 +              original: saved && saved.applied === current ? saved.original : current,
 +              applied,
-+            }));
++            });
              sessionStorage.setItem('rx:ground', want);
 -            document.cookie = `night_mode=${wantDark ? 2 : 0}; domain=.${location.hostname.replace(/^(www|pro)\./, '')}; path=/; max-age=31536000; secure; samesite=lax`;
 +            writeNativeGround(applied);
              location.reload();
              return;
-@@ -392,6 +418,12 @@ export default defineContentScript({
+@@ -392,6 +439,12 @@ export default defineContentScript({
        if (on) html.setAttribute(name, '');
        else html.removeAttribute(name);
      }
@@ -112,7 +132,7 @@ index 515dadb..ac1dc52 100644
  
      function detectApp() {
        if (app) return;
-@@ -480,6 +512,10 @@ export default defineContentScript({
+@@ -480,6 +533,10 @@ export default defineContentScript({
        ui.update(s);
        ui.route(location.pathname, route);
      };
@@ -123,7 +143,7 @@ index 515dadb..ac1dc52 100644
  
      // ── Routes ───────────────────────────────────────────────────────────────
  
-@@ -544,6 +580,7 @@ export default defineContentScript({
+@@ -544,6 +601,7 @@ export default defineContentScript({
        if (nowBare !== bare) {
          bare = nowBare;
          toggleAttr('data-rx', s.enabled && !bare);
@@ -131,7 +151,7 @@ index 515dadb..ac1dc52 100644
          syncSheets();
        }
        // Search results are posts (each with its own line); explore's tabs are modules.
-@@ -2255,7 +2292,7 @@ export default defineContentScript({
+@@ -2255,7 +2313,7 @@ export default defineContentScript({
      );
  
      function watchTranslations() {
@@ -140,7 +160,7 @@ index 515dadb..ac1dc52 100644
        for (const art of document.querySelectorAll<HTMLElement>('main article, [aria-modal="true"] article')) {
          const id = postId(art) ?? '';
          if (art.dataset.rxTrId === id) continue;
-@@ -2318,7 +2355,7 @@ export default defineContentScript({
+@@ -2318,7 +2376,7 @@ export default defineContentScript({
      // X's own button: "Show translation" in feeds, "Translate post" on a
      // post's page. It can render a beat after the post, so look a few times.
      function translatePost(art: HTMLElement, tries = 4) {
@@ -149,7 +169,7 @@ index 515dadb..ac1dc52 100644
        for (const el of art.querySelectorAll<HTMLElement>('span, button, [role="button"]')) {
          // Only X's own control: never words inside a post, a quoted post, a name or a link, which anyone can
          // write ("Show translation" as a display name or a reply would otherwise be clicked, and open it).
-@@ -2336,6 +2373,7 @@ export default defineContentScript({
+@@ -2336,6 +2394,7 @@ export default defineContentScript({
      // opens the post, where X's "Translate post" is clicked for you.
      const myLang = (html.lang || navigator.language || 'en').slice(0, 2).toLowerCase();
      function offerTranslate(art: Element): boolean {
@@ -157,7 +177,7 @@ index 515dadb..ac1dc52 100644
        // (An opened post too: X does not offer its own translation for every
        // language there. If X's line does turn up, this word is taken away.)
        if (art.parentElement?.closest('article')) return true;
-@@ -3028,7 +3066,7 @@ export default defineContentScript({
+@@ -3028,7 +3087,7 @@ export default defineContentScript({
          if (inset > 0 && inset < 120) box.style.setProperty('--rx-inset', `${inset}px`);
        }
      }
@@ -166,7 +186,7 @@ index 515dadb..ac1dc52 100644
      const schedule = () => {
        if (timer) return;
        timer = window.setTimeout(() => requestAnimationFrame(run), Math.max(0, 120 - (performance.now() - last)));
-@@ -3603,6 +3641,12 @@ function stamp(el: Element, name?: string | null, old?: string | null) {
+@@ -3603,6 +3662,12 @@ function stamp(el: Element, name?: string | null, old?: string | null) {
    }
  }
  function stampTree(root: Element) {
@@ -183,15 +203,16 @@ diff --git a/entrypoints/x.content/ui.ts b/entrypoints/x.content/ui.ts
 index 9cbac45..9595ba0 100644
 --- a/entrypoints/x.content/ui.ts
 +++ b/entrypoints/x.content/ui.ts
-@@ -39,6 +39,7 @@ export type Ui = {
+@@ -39,6 +39,8 @@ export type Ui = {
    railRight: () => number;
    toast: (msg: string, action?: { label: string; run: () => void }) => void;
    scrolling: (on: boolean) => void;
 +  openTune: () => void;
++  // PR #5 account mode is mounted in the page world and labelled in zh-CN.
  };
  
  type Cmd = {
-@@ -506,6 +507,13 @@ export function mountUi(d: Deps): Ui {
+@@ -506,6 +508,13 @@ export function mountUi(d: Deps): Ui {
    addEventListener(
      'keydown',
      (e) => {
@@ -205,7 +226,7 @@ index 9cbac45..9595ba0 100644
        const k = e.key.toLowerCase();
        if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && k === 'k') {
          e.preventDefault();
-@@ -551,6 +559,9 @@ export function mountUi(d: Deps): Ui {
+@@ -551,6 +560,9 @@ export function mountUi(d: Deps): Ui {
        asideEl.hidden = !parts.length;
        asideEl.innerHTML = `<span>set aside</span><span>${parts.join(' · ')}</span><button type="button">${isShown ? 'hide' : 'show'}</button>`;
      },
@@ -352,7 +373,7 @@ index 0000000..56144bc
 +  '// @name         X Minimal Reading Mode (x–minimal)',
 +  '// @name:zh-CN   X 极简阅读模式 (x–minimal)',
 +  '// @namespace    https://github.com/beckyeeky/myGMjs',
-+  `// @version      ${pkg.version}-mygmjs.1`,
++  `// @version      ${pkg.version}-mygmjs.3`,
 +  '// @description  Restyles X (Twitter) as one quiet column in dark or light with words in place of icons; conflict-safe Firefox/Tampermonkey fork of os6/x-minimal.',
 +  '// @description:zh-CN 将 X (Twitter) 重排为安静的单栏极简阅读视图（文字替代图标）；面向 Firefox + Tampermonkey 的 os6/x-minimal 防冲突适配版。',
 +  '// @author       Cody Collier (original); beckyeeky (userscript fork)',
@@ -376,6 +397,51 @@ index 0000000..56144bc
 +mkdirSync(outDir, { recursive: true });
 +writeFileSync(outFile, wrapped, 'utf8');
 +console.log(`Built ${outFile} (${(Buffer.byteLength(wrapped, 'utf8') / 1024).toFixed(1)} KB)`);
+diff --git a/lib/accounts.ts b/lib/accounts.ts
+new file mode 100644
+index 0000000..mygmjs3
+--- /dev/null
++++ b/lib/accounts.ts
+@@ -0,0 +1,55 @@
++// os6/x-minimal#5, adapted for the @grant none userscript: the script already
++// runs in the page world, so it calls X directly instead of bridging worlds.
++export const BEARER = 'AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA';
++
++const accountApi = () => `https://api.${/(?:^|\.)twitter\.com$/i.test(location.hostname) ? 'twitter' : 'x'}.com`;
++
++function accountHeaders(): Record<string, string> {
++  const ct0 = document.cookie.match(/(?:^|;\s*)ct0=([^;]+)/)?.[1] ?? '';
++  return {
++    authorization: `Bearer ${BEARER}`,
++    'x-csrf-token': ct0,
++    'x-twitter-active-user': 'yes',
++    'x-twitter-auth-type': 'OAuth2Session',
++  };
++}
++
++export async function listAccounts(me: string) {
++  const r = await fetch(`${accountApi()}/1.1/account/multi/list.json`, { credentials: 'include', headers: accountHeaders() });
++  if (!r.ok) throw new Error(`X 返回状态 ${r.status}`);
++  const j = await r.json() as { users?: Array<Record<string, unknown>> };
++  const who = me.toLowerCase();
++  return (Array.isArray(j.users) ? j.users : []).flatMap((u) => {
++    const id = typeof u.user_id === 'string' ? u.user_id : '';
++    const handle = typeof u.screen_name === 'string' ? u.screen_name : '';
++    if (!/^\d+$/.test(id) || !/^\w{1,20}$/.test(handle)) return [];
++    const avatar = typeof u.avatar_image_url === 'string' && u.avatar_image_url.startsWith('https://pbs.twimg.com/') ? u.avatar_image_url : '';
++    return [{ id, handle, avatar, name: typeof u.name === 'string' && u.name.trim() ? u.name : handle, verified: !!u.is_verified, current: handle.toLowerCase() === who }];
++  });
++}
++
++export async function switchAccount(id: string): Promise<void> {
++  const r = await fetch(`${accountApi()}/1.1/account/multi/switch.json`, {
++    method: 'POST',
++    credentials: 'include',
++    headers: { ...accountHeaders(), 'content-type': 'application/x-www-form-urlencoded' },
++    body: new URLSearchParams({ user_id: id }).toString(),
++  });
++  if (!r.ok) throw new Error(`X 返回状态 ${r.status}`);
++}
 diff --git a/userscript/entry.ts b/userscript/entry.ts
 new file mode 100644
 index 0000000..c30b203
@@ -405,6 +471,8 @@ index 0000000..71abff3
 --- /dev/null
 +++ b/userscript/shim.ts
 @@ -0,0 +1,173 @@
++// mygmjs.3 also clears html/body --rx-* variables and data-rx-* attributes when disabled,
++// keeps the command palette on its own :host([data-off]) variables, and localizes the UI in zh-CN.
 +// Lightweight browser.* shim for the standalone Firefox / cross-browser userscript build.
 +// Runs inside the userscript IIFE with `@grant none` (page MAIN world) so Firefox's
 +// XrayWrapper never blocks stamp.content.ts's Element.prototype.setAttribute hook or
