@@ -2,7 +2,7 @@
 // @name         X Enhancement Suite
 // @name:zh-CN   X (Twitter) 综合增强套件
 // @namespace    https://github.com/beckyeeky/myGMjs
-// @version      1.2.1
+// @version      1.2.2
 // @description  Unified, conflict-free X/Twitter enhancements: layout controls, media filter patch, right-side hover preview, tweet screenshot button, and Jingyu Telegram Bot button (individually toggleable).
 // @author       beckyeeky (incorporating X Preview by @pueka_3 and Telegram Bot button by jingyu)
 // @license      MIT
@@ -187,22 +187,24 @@
         ${IN_MINIMAL} .${SCREENSHOT_WRAP_CLASS} {
           display: inline-flex !important;
           align-items: center !important;
-          margin-left: 4px !important;
+          height: 20px !important;
+          margin-left: 0 !important;
         }
         ${IN_MINIMAL} .${SCREENSHOT_BTN_CLASS} {
           display: inline-flex !important;
           align-items: center !important;
           justify-content: center !important;
-          width: 24px !important;
-          height: 24px !important;
+          box-sizing: border-box !important;
+          width: 20px !important;
+          height: 20px !important;
           margin: 0 !important;
-          padding: 0 !important;
+          padding: 3px 0 0 !important;
           color: var(--rx-ink-3, rgb(113, 118, 123)) !important;
         }
         ${IN_MINIMAL} .${SCREENSHOT_BTN_CLASS} svg {
           display: block !important;
-          width: 15px !important;
-          height: 15px !important;
+          width: 13px !important;
+          height: 13px !important;
         }
       `);
     }
@@ -261,22 +263,24 @@
         ${IN_MINIMAL} .${TG_WRAP_CLASS} {
           display: inline-flex !important;
           align-items: center !important;
-          margin-left: 2px !important;
+          height: 20px !important;
+          margin-left: 0 !important;
         }
         ${IN_MINIMAL} .${TG_BTN_CLASS} {
           display: inline-flex !important;
           align-items: center !important;
           justify-content: center !important;
-          width: 24px !important;
-          height: 24px !important;
+          box-sizing: border-box !important;
+          width: 20px !important;
+          height: 20px !important;
           margin: 0 !important;
-          padding: 0 !important;
+          padding: 3px 0 0 !important;
           color: var(--rx-ink-3, rgb(113, 118, 123)) !important;
         }
         ${IN_MINIMAL} .${TG_BTN_CLASS} svg {
           display: block !important;
-          width: 15px !important;
-          height: 15px !important;
+          width: 13px !important;
+          height: 13px !important;
         }
       `);
     }
