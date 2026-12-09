@@ -45,7 +45,7 @@ function buildToolbarHtml({ withRight = true } = {}) {
   `;
 }
 
-function createFixture({ html, url = 'https://www.bilibili.com/video/BV1xx411c7mD/', fetchImpl, initialState } = {}) {
+function createFixture({ html, url = 'https://www.bilibili.com/video/BV1xx411c7mD/', fetchImpl, initialState, hydrated = true } = {}) {
   const dom = new JSDOM(`<!DOCTYPE html><html><head></head><body>${html || ''}</body></html>`, {
     url,
     runScripts: 'outside-only',
@@ -58,6 +58,10 @@ function createFixture({ html, url = 'https://www.bilibili.com/video/BV1xx411c7m
 
   if (initialState) {
     w.__INITIAL_STATE__ = initialState;
+    if (hydrated) {
+      const app = w.document.querySelector('#app');
+      if (app) app.__vue__ = {};
+    }
   }
 
   const createdFiles = [];
@@ -254,6 +258,56 @@ test('falls back to floating button when toolbar is missing, then upgrades to in
     assert.equal(inlineBtn.parentElement, doc.querySelector('.video-toolbar-right'));
     assert.equal(inlineBtn.nextElementSibling, doc.querySelector('.video-tool-more'));
     assert.equal(inlineBtn.querySelector('.bce-label').textContent, '导出评论');
+  } finally {
+    f.dom.window.close();
+  }
+});
+
+test('defers injection while #app[data-server-rendered="true"] is unhydrated, then mounts inline once Vue hydrates', async () => {
+  const ssrHtml = buildToolbarHtml({ withRight: true }).replace('<div id="app">', '<div id="app" data-server-rendered="true">');
+  const f = createFixture({
+    html: ssrHtml,
+    initialState: { aid: 123456, bvid: 'BV1xx411c7mD' },
+    hydrated: false,
+  });
+  try {
+    const doc = f.doc;
+    await tick(60);
+    assert.equal(doc.querySelector('#bce-button'), null, 'must not inject or show floating button before SSR hydration completes');
+
+    const app = doc.querySelector('#app');
+    const toolbar = doc.querySelector('#arc_toolbar_report');
+    app.removeAttribute('data-server-rendered');
+    toolbar.__vue__ = {};
+
+    const btn = await waitFor(() => doc.querySelector('#bce-button'));
+    assert.ok(btn, 'expected #bce-button to mount once Vue hydrates');
+    assert.equal(btn.parentElement, doc.querySelector('.video-toolbar-right'));
+    assert.equal(btn.nextElementSibling, doc.querySelector('.video-tool-more'));
+    assert.ok(btn.classList.contains('bce-inline'));
+  } finally {
+    f.dom.window.close();
+  }
+});
+
+test('defers injection when window.__INITIAL_STATE__ exists without Vue instance, then mounts via poller once __vue__ attaches', async () => {
+  const f = createFixture({
+    html: buildToolbarHtml({ withRight: true }),
+    initialState: { aid: 123456, bvid: 'BV1xx411c7mD' },
+    hydrated: false,
+  });
+  try {
+    const doc = f.doc;
+    await tick(60);
+    assert.equal(doc.querySelector('#bce-button'), null, 'must defer injection while __INITIAL_STATE__ is present without Vue instance');
+
+    doc.querySelector('#app').__vue__ = {};
+
+    const btn = await waitFor(() => doc.querySelector('#bce-button'));
+    assert.ok(btn, 'expected poller to mount #bce-button once __vue__ attaches');
+    assert.equal(btn.parentElement, doc.querySelector('.video-toolbar-right'));
+    assert.equal(btn.nextElementSibling, doc.querySelector('.video-tool-more'));
+    assert.ok(btn.classList.contains('bce-inline'));
   } finally {
     f.dom.window.close();
   }

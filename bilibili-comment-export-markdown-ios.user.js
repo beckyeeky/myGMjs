@@ -5,7 +5,7 @@
 // @license      MIT
 // @updateURL    https://raw.githubusercontent.com/beckyeeky/myGMjs/main/bilibili-comment-export-markdown-ios.user.js
 // @downloadURL  https://raw.githubusercontent.com/beckyeeky/myGMjs/main/bilibili-comment-export-markdown-ios.user.js
-// @version      1.1.0
+// @version      1.1.1
 // @description  导出当前 B 站视频全部评论及楼中楼为 Markdown；原生嵌入视频工具栏（移动端/无工具栏时自动回退悬浮按钮），针对 iPhone/iPad Safari 优化并优先调出系统分享/存储。
 // @match        https://www.bilibili.com/video/*
 // @match        https://www.bilibili.com/list/*
@@ -22,9 +22,13 @@
   const FLOATING_LABEL = '导出 Markdown';
   const BUSY_LABEL = '导出中…';
   const FALLBACK_DELAY = 1500;
+  const HYDRATION_POLL_MS = 250;
+  const HYDRATION_MAX_WAIT_MS = 8000;
   let exporting = false;
   let fallbackTimer = null;
   let syncTimer = null;
+  let hydrationTimer = null;
+  let hydrationWaitStart = 0;
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const $ = (s, root = document) => root.querySelector(s);
 
@@ -209,17 +213,32 @@
     else btn.className = 'bce-floating';
     syncButtonState(btn);
   }
+  function hasVueInstance(el) {
+    return Boolean(el && (el.__vue__ || el.__vueParentComponent || el.__vue_app__));
+  }
+  function isToolbarHydrated(toolbar) {
+    if (!toolbar) return false;
+    const app = $('#app');
+    if (toolbar.closest('[data-server-rendered="true"]') || app?.getAttribute('data-server-rendered') === 'true') {
+      return false;
+    }
+    if (window.__INITIAL_STATE__ && !hasVueInstance(toolbar) && !hasVueInstance(app)) {
+      if (!hydrationWaitStart) hydrationWaitStart = Date.now();
+      if (Date.now() - hydrationWaitStart < HYDRATION_MAX_WAIT_MS) return false;
+    }
+    return true;
+  }
   function findToolbarTarget() {
     const toolbar = $('#arc_toolbar_report') || $('.video-toolbar-container');
     if (!toolbar) return null;
     const right = $('.video-toolbar-right', toolbar);
     if (right) {
       const more = $('.video-tool-more', right);
-      return { mode: 'toolbar-right', parent: right, before: more && more.parentElement === right ? more : null };
+      return { toolbar, mode: 'toolbar-right', parent: right, before: more && more.parentElement === right ? more : null };
     }
     const leftMain = $('.video-toolbar-left-main', toolbar);
-    if (leftMain) return { mode: 'toolbar-left', parent: leftMain, before: null };
-    return { mode: 'toolbar-right', parent: toolbar, before: null };
+    if (leftMain) return { toolbar, mode: 'toolbar-left', parent: leftMain, before: null };
+    return { toolbar, mode: 'toolbar-right', parent: toolbar, before: null };
   }
   function syncMount(allowFloating = false) {
     if (typeof document === 'undefined' || !document) return false;
@@ -228,6 +247,15 @@
     let btn = $('#' + BTN_ID);
     if (target) {
       if (fallbackTimer) { clearTimeout(fallbackTimer); fallbackTimer = null; }
+      if (!isToolbarHydrated(target.toolbar)) {
+        if (!hydrationWaitStart) hydrationWaitStart = Date.now();
+        if (!hydrationTimer) {
+          hydrationTimer = setTimeout(() => { hydrationTimer = null; syncMount(false); }, HYDRATION_POLL_MS);
+        }
+        return false;
+      }
+      if (hydrationTimer) { clearTimeout(hydrationTimer); hydrationTimer = null; }
+      hydrationWaitStart = 0;
       if (!btn) btn = createButton();
       applyButtonMode(btn, target.mode);
       if (btn.parentElement !== target.parent || (target.before && btn.nextElementSibling !== target.before)) {
@@ -246,7 +274,7 @@
   function initMount() {
     ensureStyle();
     const mounted = syncMount(isMobilePage());
-    if (!mounted) {
+    if (!mounted && !findToolbarTarget()) {
       fallbackTimer = setTimeout(() => { fallbackTimer = null; syncMount(true); }, FALLBACK_DELAY);
     }
     const root = document.body || document.documentElement;
@@ -258,7 +286,7 @@
         clearTimeout(syncTimer);
         syncTimer = setTimeout(() => syncMount(!fallbackTimer), 150);
       });
-      observer.observe(root, { childList: true, subtree: true });
+      observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-server-rendered'] });
     }
     showDesktopHint();
   }
