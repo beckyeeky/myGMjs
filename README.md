@@ -39,6 +39,7 @@
 
 | 脚本 | 用途 | 安装 |
 | --- | --- | --- |
+| [Threads 镜屿 TG Bot](./Threads%20Jingyu%20Telegram%20Bot.user.js) | 在 Threads 串文底部添加发送到镜屿 Telegram Bot 的按钮，支持自动读取或手动配置 Cookie | [安装](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/Threads%20Jingyu%20Telegram%20Bot.user.js) |
 | [B 站评论导出（iOS）](./bilibili-comment-export-markdown-ios.user.js) | 从视频页或播放列表页导出评论和楼中楼为 Markdown，可通过系统分享或存储 | [安装](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/bilibili-comment-export-markdown-ios.user.js) |
 | [FF14 装备术语翻译](./FF14%20Equipment%20Term%20Translator.user.js) | 在 `ff14-fc.com` 将日文装备术语翻译为中文 | [安装](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/FF14%20Equipment%20Term%20Translator.user.js) |
 | [Google Sheets 文本选择](./Google%20Sheets%20HTML%20View%20Class%20Remover.user.js) | 在表格的 `htmlview` 页面恢复文本选择与复制 | [安装](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/Google%20Sheets%20HTML%20View%20Class%20Remover.user.js) |
