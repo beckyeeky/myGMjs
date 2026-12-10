@@ -975,3 +975,49 @@ test('X Enhancement Suite switches layout ownership without losing pending setti
     dom.window.close();
   }
 });
+
+test('X Enhancement Suite injects TG button on x-web photo tweets when telegramOnlyWithPhoto is enabled', () => {
+  let sentPayload = null;
+  const { dom, w, store } = bootSuite(
+    `
+      <li data-index="10">
+        <div role="link" data-href="/nanamonaneco/status/2130784566428446787">
+          <article>
+            <div>reposted</div>
+            <article>
+              <a href="/nanamonaneco/status/2130784566428446787">4小时</a>
+              <a data-engagement-action="media" href="/nanamonaneco/status/2130784566428446787/photo/1">
+                <img src="https://pbs.twimg.com/media/HZHBzwhaIAA9-wF?format=jpg&name=large" />
+              </a>
+              <div role="group" data-rxr-group=""></div>
+            </article>
+          </article>
+        </div>
+      </li>
+      <li data-index="11">
+        <div role="link" data-href="/alice/status/999">
+          <article>
+            <span>text only post</span>
+            <div role="group" data-rxr-group=""></div>
+          </article>
+        </div>
+      </li>
+    `,
+    { screenshotButton: true, telegramBotButton: true, telegramOnlyWithPhoto: true },
+  );
+  try {
+    store.set('botBaseUrl', 'https://bot.example.com');
+    store.set('botToken', 'tok_test');
+    w.GM_xmlhttpRequest = (opts) => {
+      sentPayload = JSON.parse(opts.data);
+      opts.onload({ status: 200, responseText: JSON.stringify({ ok: true }) });
+    };
+
+    const tgButtons = w.document.querySelectorAll('.jy-tg-btn');
+    assert.equal(tgButtons.length, 1);
+    tgButtons[0].click();
+    assert.deepEqual(sentPayload, { url: 'https://x.com/nanamonaneco/status/2130784566428446787' });
+  } finally {
+    dom.window.close();
+  }
+});

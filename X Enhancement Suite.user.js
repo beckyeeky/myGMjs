@@ -2,7 +2,7 @@
 // @name         X Enhancement Suite
 // @name:zh-CN   X (Twitter) 综合增强套件
 // @namespace    https://github.com/beckyeeky/myGMjs
-// @version      1.2.3
+// @version      1.2.4
 // @description  Unified, conflict-free X/Twitter enhancements: layout controls, media filter patch, right-side hover preview, tweet screenshot button, and Jingyu Telegram Bot button (individually toggleable).
 // @author       beckyeeky (incorporating X Preview by @pueka_3 and Telegram Bot button by jingyu)
 // @license      MIT
@@ -2381,6 +2381,20 @@
       if (match) return `https://x.com/${match[1]}/status/${match[2]}`;
     }
 
+    // X new x-web frontend: timestamp/permalink anchors have no <time> and may sit inside outer role="link"
+    const hostDataHref = article.closest?.('[data-href*="/status/"]')?.getAttribute('data-href') || '';
+    const hostMatch = statusRegex.exec(hostDataHref);
+    if (hostMatch) return `https://x.com/${hostMatch[1]}/status/${hostMatch[2]}`;
+
+    const permalinkAnchors = article.querySelectorAll(
+      'a[href*="/status/"]:not([href*="/photo/"]):not([href*="/video/"]):not([href*="/analytics"])',
+    );
+    for (const anchor of permalinkAnchors) {
+      if (anchor.closest('article') !== article) continue;
+      const match = statusRegex.exec(anchor.getAttribute('href') || '');
+      if (match) return `https://x.com/${match[1]}/status/${match[2]}`;
+    }
+
     const pageMatch = statusRegex.exec(window.location.pathname);
     if (pageMatch) {
       const authorLink = userNameSection?.querySelector('a[href^="/"]');
@@ -2553,6 +2567,17 @@
     return null;
   }
 
+  function hasTweetPhoto(article) {
+    if (!article || typeof article.querySelector !== 'function') return false;
+    if (article.querySelector('[data-testid="tweetPhoto"]')) return true;
+    // X new x-web frontend omits data-testid="tweetPhoto"
+    return Boolean(
+      article.querySelector(
+        '[data-engagement-action="media"][href*="/photo/"], a[href*="/status/"][href*="/photo/"] img, img[src*="pbs.twimg.com/media/"]',
+      ),
+    );
+  }
+
   function enhanceArticle(article) {
     if (!(article instanceof HTMLElement)) return;
     if (article.closest('.tm-screenshot-capture, [data-screenshot-ignore="1"]')) return;
@@ -2566,7 +2591,7 @@
     if (
       config.telegramBotButton &&
       !actionGroup.querySelector(`.${TG_BTN_CLASS}`) &&
-      (!config.telegramOnlyWithPhoto || article.querySelector('[data-testid="tweetPhoto"]'))
+      (!config.telegramOnlyWithPhoto || hasTweetPhoto(article))
     ) {
       actionGroup.appendChild(createTelegramButton(article, actionGroup));
     }
@@ -2591,7 +2616,7 @@
     } else if (config.telegramOnlyWithPhoto) {
       document.querySelectorAll(`.${TG_WRAP_CLASS}`).forEach((el) => {
         const article = el.closest('article');
-        if (article && !article.querySelector('[data-testid="tweetPhoto"]')) el.remove();
+        if (article && !hasTweetPhoto(article)) el.remove();
       });
     }
     scanActionBars(document);
