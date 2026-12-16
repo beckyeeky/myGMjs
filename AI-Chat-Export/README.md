@@ -3,8 +3,8 @@
 > 一键导出 **Google Gemini** / **Grok** 对话为 Markdown / HTML / JSON / Text / PNG 的油猴脚本
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Gemini](https://img.shields.io/badge/Gemini-v3.1.0-blue.svg)](https://github.com/beckyeeky/AI-Chat-Export)
-[![Grok](https://img.shields.io/badge/Grok-v1.1.0-orange.svg)](https://github.com/beckyeeky/AI-Chat-Export)
+[![Gemini](https://img.shields.io/badge/Gemini-v3.2.0-blue.svg)](https://github.com/beckyeeky/AI-Chat-Export)
+[![Grok](https://img.shields.io/badge/Grok-v1.2.0-orange.svg)](https://github.com/beckyeeky/AI-Chat-Export)
 
 本地处理、无后端、不上传对话数据。UI 与功能对齐：顶部工具栏、格式切换、复制/下载、截图、预览、设置面板、快捷键。
 
@@ -41,13 +41,13 @@
 ### 3. 使用
 
 1. 打开 [Gemini](https://gemini.google.com/app) 或 [Grok](https://grok.com) 任意对话
-2. 页面顶部中央会出现按钮栏：
+2. 页面顶部中央默认显示贴顶小把手（悬停自动展开，移开自动隐藏）：
 
    ```
-   [Markdown ▼] [📋 Copy] [💾 Save] [📷] [👁] [⚙️]
+   [Markdown ▼] [📋 Copy] [💾 Save] [📷] [👁] [⚙️] [📌/▲]
    ```
 
-3. 选择导出格式，点击 **Copy** 或 **Save** 即可
+3. 选择导出格式，点击 **Copy** 或 **Save** 即可；点击右侧固定/折叠按钮可在自动隐藏与手动折叠之间切换
 
 ---
 
@@ -73,6 +73,7 @@
 - **预览** — 导出前确认内容
 - **设置持久化** — `GM_setValue` / `localStorage`
 - **黑白主题适配** — 自动检测页面主题/背景亮度并实时跟随切换，支持手动指定浅色/深色
+- **工具栏自动隐藏与折叠** — 默认贴顶收起为小把手、悬停展开；支持固定展开后一键手动折叠或常驻展开
 - **快捷键** — `Ctrl/Cmd + Shift + C` 复制，`Ctrl/Cmd + Shift + S` 下载
 
 ### 设置面板
@@ -80,6 +81,7 @@
 | 设置项 | 说明 | 默认值 |
 |--------|------|--------|
 | 主题模式 | 自动（跟随页面）/ 浅色 / 深色 | 自动 |
+| 工具栏显示模式 | 自动隐藏（顶部悬停展开）/ 手动折叠 / 常驻展开 | 自动隐藏 |
 | 导出格式 | Markdown / HTML / JSON / Text | Markdown |
 | 文件名格式 | `{title}` `{date}` `{timestamp}` | `{date}_{title}` |
 | Q / A 标签 | Markdown 分节标题 | `## 🧑 Q:` / `## 🤖 A:` |
@@ -105,6 +107,7 @@
 
 已知限制：
 
+- `https://gemini.google.com/agent`（及 `/u/*/agent`）子页面暂不启用（已通过 `@exclude` 与运行时路由守卫排除）
 - Canvas 独立组件暂不支持
 - 图片保留 URL 引用，不内联 base64
 - 音频/视频不处理

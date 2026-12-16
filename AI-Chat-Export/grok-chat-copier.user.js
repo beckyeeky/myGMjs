@@ -2,7 +2,7 @@
 // @name         Grok Chat Copier - 一键复制对话
 // @name:zh-CN   Grok 对话一键复制助手
 // @namespace    https://github.com/beckyeeky/AI-Chat-Export
-// @version      1.1.0
+// @version      1.2.0
 // @author       AI-Chat-Export
 // @description  Export Grok conversations as Markdown/HTML/JSON/TXT/PNG. Auto-scroll, LaTeX, code blocks, tables, settings, preview.
 // @description:zh-CN 一键导出 Grok 对话为 Markdown/HTML/JSON/TXT/截图，支持设置/预览/自动滚动
@@ -55,6 +55,8 @@
     includeMeta:     true,
     showPreview:     false,
     theme:           'auto',         // auto | light | dark
+    toolbarMode:     'auto-hide',    // auto-hide | collapsible | always
+    toolbarCollapsed: false,
   };
 
   const getSetting = (key) => {
@@ -699,6 +701,8 @@ ${body}
       showToast('html2canvas 未加载，无法截图', 'error');
       return;
     }
+    busyCount++;
+    applyToolbarState();
     showProgress('📷 正在截图...');
     try {
       let target = document.querySelector('main') || document.body;
@@ -735,6 +739,10 @@ ${body}
       hideProgress();
       warn('Screenshot failed:', e);
       showToast('截图失败: ' + (e.message || ''), 'error');
+    } finally {
+      busyCount = Math.max(0, busyCount - 1);
+      applyToolbarState();
+      if (!isPointerInside && !isFocusInside) scheduleAutoHide();
     }
   };
 
@@ -993,8 +1001,46 @@ ${body}
       .gxc-toast.info { background: var(--gxc-toast-info); }
 
       .gxc-bar {
-        position: fixed; top: 10px; left: 50%; transform: translateX(-50%);
-        z-index: 2147483646; display: flex; align-items: center; gap: 6px;
+        position: fixed; top: 0; left: 50%; transform: translateX(-50%);
+        z-index: 2147483646; display: flex; flex-direction: column; align-items: center;
+        pointer-events: none;
+      }
+      .gxc-bar-panel {
+        display: flex; align-items: center; gap: 6px; padding: 10px 8px 6px;
+        pointer-events: auto;
+        transition: transform 0.22s cubic-bezier(0.16,1,0.3,1), opacity 0.18s ease, visibility 0.18s ease;
+        transform: translateY(0); opacity: 1; visibility: visible;
+      }
+      .gxc-bar[data-expanded="false"] .gxc-bar-panel {
+        transform: translateY(-120%); opacity: 0; visibility: hidden; pointer-events: none;
+      }
+      .gxc-handle {
+        position: absolute; top: 0; left: 50%; transform: translateX(-50%);
+        display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+        pointer-events: auto; cursor: pointer; outline: none;
+        background: var(--gxc-surface); color: var(--gxc-muted);
+        border: 1px solid var(--gxc-border); box-shadow: var(--gxc-shadow);
+        font: 500 12px/1 Inter, system-ui, -apple-system, sans-serif;
+        white-space: nowrap;
+        transition: transform 0.2s cubic-bezier(0.16,1,0.3,1), opacity 0.18s ease, color 0.18s ease, background 0.18s ease, border-color 0.18s ease;
+      }
+      .gxc-bar[data-mode="auto-hide"] .gxc-handle {
+        top: 0; height: 20px; padding: 0 14px; border-top: none;
+        border-radius: 0 0 10px 10px; opacity: 0.62;
+      }
+      .gxc-bar[data-mode="auto-hide"] .gxc-handle:hover {
+        opacity: 1; color: var(--gxc-accent-fg); background: var(--gxc-surface-hover); border-color: var(--gxc-accent);
+      }
+      .gxc-bar[data-mode="auto-hide"] .gxc-handle-label { display: none; }
+      .gxc-bar[data-mode="collapsible"] .gxc-handle {
+        top: 8px; padding: 6px 12px; border-radius: 20px; opacity: 0.88;
+      }
+      .gxc-bar[data-mode="collapsible"] .gxc-handle:hover {
+        opacity: 1; color: var(--gxc-accent-fg); background: var(--gxc-surface-hover); border-color: var(--gxc-accent);
+      }
+      .gxc-bar[data-expanded="true"] .gxc-handle {
+        opacity: 0; pointer-events: none; visibility: hidden;
+        transform: translateX(-50%) translateY(-100%);
       }
       .gxc-btn {
         display: inline-flex; align-items: center; gap: 6px;
@@ -1117,7 +1163,8 @@ ${body}
       if (typeof document === 'undefined') return;
       if (!style.isConnected) (document.head || document.documentElement).appendChild(style);
       if (initialized && (!btnBar || !btnBar.isConnected) && document.body) {
-        btnBar = null; copyBtn = null; dlBtn = null; formatSelect = null;
+        btnBar = null; barPanel = null; handleBtn = null; toggleBtn = null;
+        copyBtn = null; dlBtn = null; formatSelect = null;
         createButtonBar();
       }
       applyTheme();
@@ -1204,6 +1251,25 @@ ${body}
         ['line', { x1: '6', y1: '6', x2: '18', y2: '18' }],
       ],
     },
+    chevronDown: {
+      size: 14,
+      shapes: [
+        ['polyline', { points: '6 9 12 15 18 9' }],
+      ],
+    },
+    chevronUp: {
+      size: 16,
+      shapes: [
+        ['polyline', { points: '18 15 12 9 6 15' }],
+      ],
+    },
+    pin: {
+      size: 15,
+      shapes: [
+        ['line', { x1: '12', y1: '17', x2: '12', y2: '22' }],
+        ['path', { d: 'M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z' }],
+      ],
+    },
   };
 
   const createIcon = (name) => {
@@ -1261,13 +1327,91 @@ ${body}
   //  UI: 按钮栏
   // ===============================================================
   let initialized = false;
-  let btnBar = null, copyBtn = null, dlBtn = null, formatSelect = null;
+  let btnBar = null, barPanel = null, handleBtn = null, toggleBtn = null;
+  let copyBtn = null, dlBtn = null, formatSelect = null;
+  let hoverExpanded = false, isPointerInside = false, isFocusInside = false;
+  let busyCount = 0, hideTimer = null;
+
+  const clearHideTimer = () => {
+    if (hideTimer) {
+      clearTimeout(hideTimer);
+      hideTimer = null;
+    }
+  };
+
+  const scheduleAutoHide = () => {
+    clearHideTimer();
+    if (getSetting('toolbarMode') !== 'auto-hide') return;
+    hideTimer = setTimeout(() => {
+      hideTimer = null;
+      if (typeof document === 'undefined') return;
+      if (getSetting('toolbarMode') !== 'auto-hide') return;
+      if (isPointerInside || isFocusInside || busyCount > 0 || document.querySelector('.gxc-overlay')) return;
+      try {
+        if (barPanel?.matches?.(':hover') || handleBtn?.matches?.(':hover')) return;
+      } catch { /* ignore */ }
+      hoverExpanded = false;
+      applyToolbarState();
+    }, 260);
+  };
+
+  const applyToolbarState = () => {
+    if (!btnBar) return;
+    const rawMode = getSetting('toolbarMode');
+    const mode = (rawMode === 'auto-hide' || rawMode === 'collapsible' || rawMode === 'always') ? rawMode : 'auto-hide';
+    const collapsed = !!getSetting('toolbarCollapsed');
+    const hasOverlay = typeof document !== 'undefined' && !!document.querySelector('.gxc-overlay');
+    const expanded = mode === 'always'
+      ? true
+      : mode === 'collapsible'
+        ? !collapsed
+        : (hoverExpanded || isFocusInside || busyCount > 0 || hasOverlay);
+
+    btnBar.dataset.mode = mode;
+    btnBar.dataset.expanded = String(expanded);
+
+    if (handleBtn) {
+      handleBtn.setAttribute('aria-expanded', String(expanded));
+      handleBtn.title = mode === 'auto-hide' ? '悬停或点击展开导出工具栏' : '展开导出工具栏';
+    }
+    if (toggleBtn) {
+      if (mode === 'auto-hide') {
+        setButtonContent(toggleBtn, 'pin');
+        toggleBtn.title = '固定展开（退出自动隐藏）';
+        toggleBtn.setAttribute('aria-label', '固定展开');
+      } else {
+        setButtonContent(toggleBtn, 'chevronUp');
+        toggleBtn.title = '折叠工具栏';
+        toggleBtn.setAttribute('aria-label', '折叠工具栏');
+      }
+    }
+  };
 
   const createButtonBar = () => {
     if (!document.body || (btnBar && btnBar.isConnected)) return;
     btnBar = document.createElement('div');
     btnBar.className = 'gxc-bar';
     btnBar.dataset.theme = resolveTheme();
+
+    handleBtn = document.createElement('button');
+    handleBtn.type = 'button';
+    handleBtn.className = 'gxc-handle';
+    handleBtn.appendChild(createIcon('chevronDown'));
+    handleBtn.appendChild(el('span', { className: 'gxc-handle-label' }, 'Export'));
+    handleBtn.addEventListener('click', () => {
+      const mode = getSetting('toolbarMode');
+      clearHideTimer();
+      if (mode === 'auto-hide') {
+        hoverExpanded = true;
+        applyToolbarState();
+      } else if (mode === 'collapsible') {
+        setSetting('toolbarCollapsed', false);
+        applyToolbarState();
+      }
+    });
+
+    barPanel = document.createElement('div');
+    barPanel.className = 'gxc-bar-panel';
 
     formatSelect = document.createElement('select');
     formatSelect.className = 'gxc-select';
@@ -1318,13 +1462,74 @@ ${body}
     setBtn.title = '设置';
     setBtn.addEventListener('click', openSettings);
 
-    btnBar.appendChild(formatSelect);
-    btnBar.appendChild(copyBtn);
-    btnBar.appendChild(dlBtn);
-    btnBar.appendChild(ssBtn);
-    btnBar.appendChild(pvBtn);
-    btnBar.appendChild(setBtn);
+    toggleBtn = document.createElement('button');
+    toggleBtn.type = 'button';
+    toggleBtn.className = 'gxc-btn gxc-btn-icon gxc-btn-collapse';
+    toggleBtn.addEventListener('click', () => {
+      const mode = getSetting('toolbarMode');
+      clearHideTimer();
+      if (mode === 'auto-hide') {
+        setSetting('toolbarMode', 'collapsible');
+        setSetting('toolbarCollapsed', false);
+        hoverExpanded = false;
+        applyToolbarState();
+        showToast('📌 工具栏已固定展开', 'info', 1800);
+      } else {
+        if (mode === 'always') setSetting('toolbarMode', 'collapsible');
+        setSetting('toolbarCollapsed', true);
+        hoverExpanded = false;
+        isPointerInside = false;
+        isFocusInside = false;
+        applyToolbarState();
+      }
+    });
+
+    const onEnter = () => {
+      isPointerInside = true;
+      clearHideTimer();
+      if (getSetting('toolbarMode') === 'auto-hide') {
+        hoverExpanded = true;
+        applyToolbarState();
+      }
+    };
+    const onLeave = (e) => {
+      if (e.relatedTarget && btnBar && btnBar.contains(e.relatedTarget)) return;
+      isPointerInside = false;
+      scheduleAutoHide();
+    };
+
+    btnBar.addEventListener('mouseenter', onEnter);
+    btnBar.addEventListener('mouseleave', onLeave);
+    handleBtn.addEventListener('mouseenter', onEnter);
+    barPanel.addEventListener('mouseenter', onEnter);
+    barPanel.addEventListener('mouseleave', onLeave);
+
+    btnBar.addEventListener('focusin', () => {
+      isFocusInside = true;
+      clearHideTimer();
+      applyToolbarState();
+    });
+    btnBar.addEventListener('focusout', () => {
+      setTimeout(() => {
+        if (typeof document === 'undefined' || !btnBar) return;
+        if (btnBar.contains(document.activeElement)) return;
+        isFocusInside = false;
+        applyToolbarState();
+        if (!isPointerInside) scheduleAutoHide();
+      }, 0);
+    });
+
+    barPanel.appendChild(formatSelect);
+    barPanel.appendChild(copyBtn);
+    barPanel.appendChild(dlBtn);
+    barPanel.appendChild(ssBtn);
+    barPanel.appendChild(pvBtn);
+    barPanel.appendChild(setBtn);
+    barPanel.appendChild(toggleBtn);
+    btnBar.appendChild(handleBtn);
+    btnBar.appendChild(barPanel);
     document.body.appendChild(btnBar);
+    applyToolbarState();
   };
 
   const setBtnLoading = (btn, loading, iconName, label) => {
@@ -1384,6 +1589,19 @@ ${body}
             ),
           ),
           el('div', { className: 'gxc-setting-row' },
+            el('div', { className: 'gxc-setting-label' }, '工具栏显示模式'),
+            el('div', { className: 'gxc-radio-group', id: 'gxc-toolbar-mode-group' },
+              [
+                { value: 'auto-hide',   label: '自动隐藏 (顶部悬停展开)' },
+                { value: 'collapsible', label: '手动折叠' },
+                { value: 'always',      label: '常驻展开' },
+              ].map(m => el('label', { className: 'gxc-radio' },
+                el('input', { type: 'radio', name: 'gxc-toolbar-mode', value: m.value, checked: S.toolbarMode === m.value }),
+                ' ' + m.label,
+              )),
+            ),
+          ),
+          el('div', { className: 'gxc-setting-row' },
             el('div', { className: 'gxc-setting-label' }, '导出格式'),
             el('div', { className: 'gxc-radio-group', id: 'gxc-fmt-group' },
               [
@@ -1427,7 +1645,11 @@ ${body}
 
     document.body.appendChild(overlay);
 
-    const close = () => overlay.remove();
+    const close = () => {
+      overlay.remove();
+      applyToolbarState();
+      if (!isPointerInside && !isFocusInside) scheduleAutoHide();
+    };
     closeBtn.addEventListener('click', close);
     overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
 
@@ -1441,8 +1663,10 @@ ${body}
 
     resetBtn.addEventListener('click', () => {
       for (const k of Object.keys(DEFAULTS)) setSetting(k, DEFAULTS[k]);
+      hoverExpanded = false;
       close();
       applyTheme();
+      applyToolbarState();
       showToast('✓ 已恢复默认设置', 'success');
       if (formatSelect) formatSelect.value = DEFAULTS.exportFormat;
     });
@@ -1450,7 +1674,10 @@ ${body}
     saveBtn.addEventListener('click', () => {
       const fmt = overlay.querySelector('input[name="gxc-fmt"]:checked')?.value || 'md';
       const theme = overlay.querySelector('input[name="gxc-theme"]:checked')?.value || DEFAULTS.theme;
+      const toolbarMode = overlay.querySelector('input[name="gxc-toolbar-mode"]:checked')?.value || DEFAULTS.toolbarMode;
       setSetting('theme', theme);
+      setSetting('toolbarMode', toolbarMode);
+      if (toolbarMode !== S.toolbarMode) setSetting('toolbarCollapsed', false);
       setSetting('exportFormat', fmt);
       setSetting('filenameFormat', overlay.querySelector('#gxc-filename').value || DEFAULTS.filenameFormat);
       setSetting('qLabel', overlay.querySelector('#gxc-qlabel').value || DEFAULTS.qLabel);
@@ -1461,8 +1688,11 @@ ${body}
       setSetting('includeMeta', overlay.querySelector('#gxc-meta').checked);
       setSetting('showPreview', overlay.querySelector('#gxc-preview').checked);
       if (formatSelect) formatSelect.value = fmt;
+      hoverExpanded = false;
       close();
       applyTheme();
+      applyToolbarState();
+      if (toolbarMode === 'auto-hide' && !isPointerInside && !isFocusInside) scheduleAutoHide();
       showToast('✓ 设置已保存', 'success');
     });
   };
@@ -1491,7 +1721,11 @@ ${body}
     );
     document.body.appendChild(overlay);
 
-    const close = () => overlay.remove();
+    const close = () => {
+      overlay.remove();
+      applyToolbarState();
+      if (!isPointerInside && !isFocusInside) scheduleAutoHide();
+    };
     closeBtn.addEventListener('click', close);
     overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
 
@@ -1537,6 +1771,8 @@ ${body}
   //  事件处理
   // ===============================================================
   const handleCopy = async () => {
+    busyCount++;
+    applyToolbarState();
     setBtnLoading(copyBtn, true);
     try {
       const { content, ext, turnCount } = await exportConversation();
@@ -1555,11 +1791,16 @@ ${body}
       warn('Export failed:', err);
       showToast(err.message || '导出失败', 'error');
     } finally {
+      busyCount = Math.max(0, busyCount - 1);
       setBtnLoading(copyBtn, false, 'copy', 'Copy');
+      applyToolbarState();
+      if (!isPointerInside && !isFocusInside) scheduleAutoHide();
     }
   };
 
   const handleDownload = async () => {
+    busyCount++;
+    applyToolbarState();
     setBtnLoading(dlBtn, true);
     try {
       const { content, ext, mime, turnCount } = await exportConversation();
@@ -1575,7 +1816,10 @@ ${body}
       warn('Download failed:', err);
       showToast(err.message || '下载失败', 'error');
     } finally {
+      busyCount = Math.max(0, busyCount - 1);
       setBtnLoading(dlBtn, false, 'save', 'Save');
+      applyToolbarState();
+      if (!isPointerInside && !isFocusInside) scheduleAutoHide();
     }
   };
 
@@ -1613,7 +1857,7 @@ ${body}
   const init = () => {
     if (initialized) return;
     initialized = true;
-    log('Initializing v1.1.0...');
+    log('Initializing v1.2.0...');
     injectStyles();
     turndownService = initTurndown();
     if (!turndownService) warn('Fallback mode (no Turndown)');
@@ -1641,7 +1885,8 @@ ${body}
       lastUrl = location.href;
       setTimeout(() => {
         if (!btnBar || !btnBar.isConnected) {
-          btnBar = null; copyBtn = null; dlBtn = null; formatSelect = null;
+          btnBar = null; barPanel = null; handleBtn = null; toggleBtn = null;
+          copyBtn = null; dlBtn = null; formatSelect = null;
           createButtonBar();
         }
         applyTheme();

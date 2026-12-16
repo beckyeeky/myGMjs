@@ -161,8 +161,9 @@ test('Gemini Chat Copier mounts toolbar and works under strict Trusted Types', a
 
     const bar = doc.querySelector('.gcc-bar');
     assert.ok(bar, '.gcc-bar toolbar should be mounted');
-    assert.equal(bar.querySelectorAll('button').length, 5);
-    assert.equal(bar.querySelectorAll('button svg').length, 5, 'all 5 buttons should have SVG icons');
+    assert.equal(bar.querySelectorAll('.gcc-bar-panel button').length, 6);
+    assert.equal(bar.querySelectorAll('button').length, 7);
+    assert.equal(bar.querySelectorAll('button svg').length, 7, 'all 7 buttons should have SVG icons');
     assert.ok(f.logs.some(l => l.includes('Ready ✓')), 'Ready log should be emitted');
 
     // Copy action extracts multiline <br> user prompt + model response and restores button content
@@ -235,8 +236,9 @@ test('Grok Chat Copier mounts toolbar and works under strict Trusted Types', asy
 
     const bar = doc.querySelector('.gxc-bar');
     assert.ok(bar, '.gxc-bar toolbar should be mounted');
-    assert.equal(bar.querySelectorAll('button').length, 5);
-    assert.equal(bar.querySelectorAll('button svg').length, 5);
+    assert.equal(bar.querySelectorAll('.gxc-bar-panel button').length, 6);
+    assert.equal(bar.querySelectorAll('button').length, 7);
+    assert.equal(bar.querySelectorAll('button svg').length, 7);
     assert.ok(f.logs.some(l => l.includes('Ready ✓')));
 
     const copyBtn = bar.querySelector('.gxc-btn-primary');
@@ -360,6 +362,163 @@ test('Grok Chat Copier adapts to page light/dark theme and manual overrides', as
     bar.querySelector('button[title="设置"]').click();
     doc.querySelector('#gxc-reset').click();
     assert.equal(bar.dataset.theme, 'dark');
+  } finally {
+    f.cleanup();
+  }
+});
+
+test('Gemini and Grok toolbars support auto-hide and manual collapse dual modes', async () => {
+  const configs = [
+    {
+      name: 'Gemini',
+      url: 'https://gemini.google.com/app/dual-mode',
+      scriptSrc: geminiSrc,
+      prefix: 'gcc',
+      html: `<!doctype html><html><head></head><body><main><div class="conversation-container">
+        <user-query><div class="query-text">Q</div></user-query>
+        <model-response><message-content><div class="markdown markdown-main-panel"><p>A</p></div></message-content></model-response>
+      </div></main></body></html>`,
+    },
+    {
+      name: 'Grok',
+      url: 'https://grok.com/c/dual-mode',
+      scriptSrc: grokSrc,
+      prefix: 'gxc',
+      html: `<!doctype html><html><head></head><body><main>
+        <div id="response-1" class="message-row items-end" data-message-author-role="user"><div class="message-bubble">Q</div></div>
+        <div id="response-2" class="message-row items-start" data-message-author-role="assistant"><div class="response-content-markdown"><p>A</p></div></div>
+      </main></body></html>`,
+    },
+  ];
+
+  for (const cfg of configs) {
+    const f = await createFixture({ url: cfg.url, scriptSrc: cfg.scriptSrc, html: cfg.html });
+    try {
+      const doc = f.w.document;
+      const p = cfg.prefix;
+      const bar = doc.querySelector(`.${p}-bar`);
+      const handle = doc.querySelector(`.${p}-handle`);
+      const toggle = doc.querySelector(`.${p}-btn-collapse`);
+
+      assert.ok(bar && handle && toggle, `${cfg.name} toolbar handle and toggle must exist`);
+      assert.equal(bar.dataset.mode, 'auto-hide');
+      assert.equal(bar.dataset.expanded, 'false');
+
+      // Hovering handle expands toolbar; leaving bar collapses it back
+      handle.dispatchEvent(new f.w.MouseEvent('mouseenter', { bubbles: false }));
+      assert.equal(bar.dataset.expanded, 'true');
+
+      bar.dispatchEvent(new f.w.MouseEvent('mouseleave', { bubbles: false }));
+      await waitFor(() => bar.dataset.expanded === 'false');
+      assert.equal(bar.dataset.expanded, 'false');
+
+      // Pinning in auto-hide switches to collapsible expanded mode
+      handle.dispatchEvent(new f.w.MouseEvent('mouseenter', { bubbles: false }));
+      assert.equal(bar.dataset.expanded, 'true');
+      toggle.click();
+      assert.equal(bar.dataset.mode, 'collapsible');
+      assert.equal(bar.dataset.expanded, 'true');
+      assert.equal(JSON.parse(f.store.get(`${p}_toolbarMode`)), 'collapsible');
+
+      // Clicking collapse folds toolbar and persists toolbarCollapsed
+      toggle.click();
+      assert.equal(bar.dataset.expanded, 'false');
+      assert.equal(JSON.parse(f.store.get(`${p}_toolbarCollapsed`)), true);
+
+      // Clicking handle re-expands in collapsible mode
+      handle.click();
+      assert.equal(bar.dataset.expanded, 'true');
+      assert.equal(JSON.parse(f.store.get(`${p}_toolbarCollapsed`)), false);
+
+      // Settings modal switches to always-expanded and Reset restores auto-hide
+      doc.querySelector(`.${p}-bar button[title="设置"]`).click();
+      const alwaysRadio = doc.querySelector(`input[name="${p}-toolbar-mode"][value="always"]`);
+      assert.ok(alwaysRadio);
+      alwaysRadio.checked = true;
+      doc.querySelector(`#${p}-save`).click();
+      assert.equal(bar.dataset.mode, 'always');
+      assert.equal(bar.dataset.expanded, 'true');
+
+      doc.querySelector(`.${p}-bar button[title="设置"]`).click();
+      doc.querySelector(`#${p}-reset`).click();
+      assert.equal(bar.dataset.mode, 'auto-hide');
+      assert.equal(bar.dataset.expanded, 'false');
+      assert.equal(f.errors.length, 0);
+    } finally {
+      f.cleanup();
+    }
+  }
+});
+
+test('Gemini Chat Copier is disabled on /agent subpages (direct load and SPA navigation)', async () => {
+  assert.match(geminiSrc, /\/\/\s*@exclude\s+https:\/\/gemini\.google\.com\/agent\b/);
+  assert.match(geminiSrc, /\/\/\s*@exclude\s+https:\/\/gemini\.google\.com\/agent\/\*/);
+  assert.match(geminiSrc, /\/\/\s*@exclude\s+https:\/\/gemini\.google\.com\/u\/\*\/agent\b/);
+  assert.match(geminiSrc, /\/\/\s*@exclude\s+https:\/\/gemini\.google\.com\/u\/\*\/agent\/\*/);
+
+  for (const agentUrl of [
+    'https://gemini.google.com/agent',
+    'https://gemini.google.com/u/0/agent/task-123',
+  ]) {
+    const f = await createFixture({
+      url: agentUrl,
+      title: 'Gemini Agent',
+      scriptSrc: geminiSrc,
+      html: `<!doctype html><html><head></head><body><main><div class="conversation-container">
+        <user-query><div class="query-text">Should not copy</div></user-query>
+        <model-response><message-content><div class="markdown markdown-main-panel"><p>Agent output</p></div></message-content></model-response>
+      </div></main></body></html>`,
+    });
+    try {
+      const doc = f.w.document;
+      await tick(60);
+      assert.equal(doc.querySelector('.gcc-bar'), null, `toolbar should not mount on ${agentUrl}`);
+      assert.equal(doc.getElementById('gcc-styles'), null, `styles should not inject on ${agentUrl}`);
+
+      doc.dispatchEvent(new f.w.KeyboardEvent('keydown', { key: 'C', ctrlKey: true, shiftKey: true, bubbles: true }));
+      await tick(40);
+      assert.equal(f.getClipboard(), '', `Ctrl+Shift+C should be disabled on ${agentUrl}`);
+      assert.equal(f.errors.length, 0);
+    } finally {
+      f.cleanup();
+    }
+  }
+
+  // SPA navigation from /app -> /agent unmounts toolbar and overlays, and /agent -> /app remounts
+  const f = await createFixture({
+    url: 'https://gemini.google.com/app/test-chat',
+    title: 'Gemini Chat',
+    scriptSrc: geminiSrc,
+    html: `<!doctype html><html><head></head><body><main><div class="conversation-container">
+      <user-query><div class="query-text">Hi</div></user-query>
+      <model-response><message-content><div class="markdown markdown-main-panel"><p>Hello</p></div></message-content></model-response>
+    </div></main></body></html>`,
+  });
+
+  try {
+    const doc = f.w.document;
+    assert.ok(doc.querySelector('.gcc-bar'), 'toolbar should mount on /app');
+
+    // Open settings modal, then navigate to /agent
+    doc.querySelector('.gcc-bar button[title="设置"]').click();
+    assert.ok(doc.querySelector('.gcc-overlay'));
+
+    f.w.history.pushState({}, '', '/agent');
+    f.w.dispatchEvent(new f.w.PopStateEvent('popstate'));
+    await waitFor(() => !doc.querySelector('.gcc-bar'));
+    assert.equal(doc.querySelector('.gcc-bar'), null, 'toolbar must unmount on SPA navigation to /agent');
+    assert.equal(doc.querySelector('.gcc-overlay'), null, 'overlay must close on SPA navigation to /agent');
+
+    // Keep-alive tick must NOT remount on /agent
+    await tick(60);
+    assert.equal(doc.querySelector('.gcc-bar'), null);
+
+    // Navigating back to /app remounts cleanly
+    f.w.history.pushState({}, '', '/app/test-chat');
+    f.w.dispatchEvent(new f.w.PopStateEvent('popstate'));
+    const remounted = await waitFor(() => doc.querySelector('.gcc-bar'));
+    assert.ok(remounted, 'toolbar should remount when navigating back to /app');
+    assert.equal(f.errors.length, 0);
   } finally {
     f.cleanup();
   }
