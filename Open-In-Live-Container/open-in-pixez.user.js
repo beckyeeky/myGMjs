@@ -5,9 +5,9 @@
 // @author       Beck
 // @match        https://www.pixiv.net/*
 // @run-at       document-start
-// @downloadURL  https://raw.githubusercontent.com/beckyeeky/Open-In-Live-Container/main/open-in-pixez.user.js
-// @updateURL    https://raw.githubusercontent.com/beckyeeky/Open-In-Live-Container/main/open-in-pixez.user.js
-// @homepage     https://github.com/beckyeeky/Open-In-Live-Container
+// @downloadURL  https://raw.githubusercontent.com/beckyeeky/myGMjs/main/Open-In-Live-Container/open-in-pixez.user.js
+// @updateURL    https://raw.githubusercontent.com/beckyeeky/myGMjs/main/Open-In-Live-Container/open-in-pixez.user.js
+// @homepage     https://github.com/beckyeeky/myGMjs/tree/main/Open-In-Live-Container
 // @grant        none
 // ==/UserScript==
 

@@ -49,12 +49,12 @@ This improved version fixes critical issues and adds SPA (Single Page Applicatio
 
 3. **Install Scripts**
    - Tap the script links below in Safari:
-   - [🐦 Twitter/X](https://raw.githubusercontent.com/beckyeeky/Open-In-Live-Container/main/open-in-twitter-live-container.user.js)
-   - [🚀 Apollo](https://raw.githubusercontent.com/beckyeeky/Open-In-Live-Container/main/open-in-apollo-live-container.user.js)
-   - [📺 YouTube](https://raw.githubusercontent.com/beckyeeky/Open-In-Live-Container/main/open-in-youtube-live-container.user.js)
-   - [📷 Instagram](https://raw.githubusercontent.com/beckyeeky/Open-In-Live-Container/main/open-in-instagram-live-container.user.js)
-   - [🎵 Spotify](https://raw.githubusercontent.com/beckyeeky/Open-In-Live-Container/main/open-in-spotify-live-container.user.js)
-   - [🎨 PixEz](https://raw.githubusercontent.com/beckyeeky/Open-In-Live-Container/main/open-in-pixez.user.js)
+   - [🐦 Twitter/X](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/Open-In-Live-Container/open-in-twitter-live-container.user.js)
+   - [🚀 Apollo](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/Open-In-Live-Container/open-in-apollo-live-container.user.js)
+   - [📺 YouTube](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/Open-In-Live-Container/open-in-youtube-live-container.user.js)
+   - [📷 Instagram](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/Open-In-Live-Container/open-in-instagram-live-container.user.js)
+   - [🎵 Spotify](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/Open-In-Live-Container/open-in-spotify-live-container.user.js)
+   - [🎨 PixEz](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/Open-In-Live-Container/open-in-pixez.user.js)
    - Tap **AA** → **Userscripts** → **Install**
 
 4. **Test**

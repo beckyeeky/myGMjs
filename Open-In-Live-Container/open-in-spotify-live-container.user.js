@@ -4,9 +4,9 @@
 // @author       aazz18 + nathandaven (improved by beckyeeky)
 // @match        *://*.spotify.com/*
 // @run-at       document-start
-// @downloadURL  https://github.com/beckyeeky/Open-In-Live-Container/raw/main/open-in-spotify-live-container.user.js
-// @updateURL    https://github.com/beckyeeky/Open-In-Live-Container/raw/main/open-in-spotify-live-container.user.js
-// @homepage     https://github.com/beckyeeky/Open-In-Live-Container
+// @downloadURL  https://raw.githubusercontent.com/beckyeeky/myGMjs/main/Open-In-Live-Container/open-in-spotify-live-container.user.js
+// @updateURL    https://raw.githubusercontent.com/beckyeeky/myGMjs/main/Open-In-Live-Container/open-in-spotify-live-container.user.js
+// @homepage     https://github.com/beckyeeky/myGMjs/tree/main/Open-In-Live-Container
 // ==/UserScript==
 
 /**
