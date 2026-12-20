@@ -523,3 +523,122 @@ test('Gemini Chat Copier is disabled on /agent subpages (direct load and SPA nav
     f.cleanup();
   }
 });
+
+test('Gemini Chat Copier extracts luminous aria-hidden query-text-line prompts and registers turndownPluginGfm.gfm', async () => {
+  const f = await createFixture({
+    url: 'https://gemini.google.com/app/luminous-prompt',
+    title: 'Techno Religion - Google Gemini',
+    scriptSrc: geminiSrc,
+    html: `<!doctype html><html><head></head><body>
+      <main>
+        <div class="conversation-container message-actions-hover-boundary turn-content-visibility ng-star-inserted" id="c1a66593d2fe4113">
+          <user-query>
+            <span class="user-query-container">
+              <user-query-content class="user-query-container enable-luminous-prompt-bubble">
+                <div class="user-query-container">
+                  <div class="query-content ng-star-inserted" id="user-query-content-0">
+                    <div class="query-bubble-anchor ng-star-inserted">
+                      <span class="user-query-bubble-with-background ng-star-inserted">
+                        <span class="horizontal-container ng-star-inserted">
+                          <div class="query-text gds-body-l" dir="ltr">
+                            <h5 class="cdk-visually-hidden screen-reader-user-query-label">你说 你觉得ai有没有可能变成一种类似宗教体系的存在\n一种技术宗教</h5>
+                            <p dir="auto" class="query-text-line ng-star-inserted" aria-hidden="true"><span class="ng-star-inserted">你觉得ai有没有可能变成一种类似宗教体系的存在</span></p>
+                            <p dir="auto" class="query-text-line ng-star-inserted" aria-hidden="true"><span class="ng-star-inserted">一种技术宗教</span></p>
+                          </div>
+                        </span>
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </user-query-content>
+            </span>
+          </user-query>
+          <model-response>
+            <response-container>
+              <div class="response-content">
+                <model-response-content>
+                  <structured-content-container>
+                    <div class="container">
+                      <message-content>
+                        <div class="markdown markdown-main-panel md-content" id="model-response-message-contentr_c1a66593d2fe4113">
+                          <p>不仅有可能，而且在社会学结构上，AI 已经具备了演变为“技术宗教”的几乎全部前置条件。</p>
+                        </div>
+                      </message-content>
+                    </div>
+                  </structured-content-container>
+                </model-response-content>
+              </div>
+            </response-container>
+          </model-response>
+        </div>
+        <div class="conversation-container" id="fallback-aria-hidden">
+          <user-query>
+            <div class="query-text">
+              <h5 class="cdk-visually-hidden screen-reader-user-query-label">你说 第一段 第二段</h5>
+              <div aria-hidden="true"><p>第一段</p><p>第二段</p></div>
+            </div>
+          </user-query>
+          <model-response>
+            <message-content>
+              <div class="markdown markdown-main-panel"><p>Fallback answer</p></div>
+            </message-content>
+          </model-response>
+        </div>
+      </main>
+    </body></html>`,
+  });
+
+  try {
+    const doc = f.w.document;
+    const copyBtn = doc.querySelector('.gcc-btn-primary');
+    copyBtn.click();
+    const copied = await waitFor(() => f.getClipboard());
+
+    assert.match(copied, /## 🧑 Q:\n\n你觉得ai有没有可能变成一种类似宗教体系的存在\n一种技术宗教/);
+    assert.doesNotMatch(copied, /你说\s+你觉得/);
+    assert.match(copied, /## 🤖 A:\n\n不仅有可能，而且在社会学结构上/);
+    assert.match(copied, /## 🧑 Q:\n\n第一段\n第二段/);
+    assert.match(copied, /## 🤖 A:\n\nFallback answer/);
+    assert.equal(f.errors.length, 0);
+  } finally {
+    f.cleanup();
+  }
+
+  // Verify turndownPluginGfm.gfm is passed to td.use when available (and plain {} is ignored)
+  const usedPlugins = [];
+  const gfmFn = function gfmPlugin() {};
+  const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'https://gemini.google.com/app/gfm', runScripts: 'outside-only' });
+  const w = dom.window;
+  w.GM_getValue = () => undefined;
+  w.GM_setValue = () => {};
+  w.GM_setClipboard = () => {};
+  w.TurndownService = class {
+    use(plugin) {
+      assert.equal(typeof plugin, 'function', 'td.use must only receive a plugin function');
+      usedPlugins.push(plugin);
+      return this;
+    }
+    addRule() { return this; }
+    turndown(n) { return (n.textContent || '').trim(); }
+  };
+  w.turndownPluginGfm = { gfm: gfmFn };
+  w.TurndownPluginGfm = {};
+  w.html2canvas = async () => ({ toDataURL: () => '' });
+  const nativeSetTimeout = w.setTimeout.bind(w);
+  const nativeSetInterval = w.setInterval.bind(w);
+  const intervals = new Set();
+  w.setTimeout = (fn, ms, ...args) => nativeSetTimeout(fn, Math.min(Number(ms) || 0, 10), ...args);
+  w.setInterval = (fn, ms, ...args) => {
+    const id = nativeSetInterval(fn, Math.min(Number(ms) || 0, 40), ...args);
+    intervals.add(id);
+    return id;
+  };
+  try {
+    w.eval(geminiSrc);
+    await tick(40);
+    assert.deepEqual(usedPlugins, [gfmFn], 'turndownPluginGfm.gfm should be registered with TurndownService');
+  } finally {
+    for (const id of intervals) w.clearInterval(id);
+    w.close();
+  }
+});

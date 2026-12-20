@@ -2,7 +2,7 @@
 // @name         Gemini Chat Copier - 一键复制对话
 // @name:zh-CN   Gemini 对话一键复制助手
 // @namespace    https://github.com/beckyeeky/AI-Chat-Export
-// @version      3.2.0
+// @version      3.2.1
 // @author       AI-Chat-Export
 // @description  Export Gemini conversations as Markdown/HTML/JSON/TXT/PNG. Auto-scroll, LaTeX, code blocks, tables, settings, preview.
 // @description:zh-CN 一键导出 Gemini 对话为 Markdown/HTML/JSON/TXT/截图，支持设置/预览/自动滚动
@@ -102,7 +102,13 @@
       headingStyle: 'atx', codeBlockStyle: 'fenced', bulletListMarker: '-',
       emDelimiter: '*', strongDelimiter: '**', linkStyle: 'inlined',
     });
-    if (typeof TurndownPluginGfm !== 'undefined') td.use(TurndownPluginGfm);
+    const gfmPlugin =
+      (typeof turndownPluginGfm !== 'undefined' && turndownPluginGfm && turndownPluginGfm.gfm) ||
+      (typeof TurndownPluginGfm !== 'undefined' && (
+        (TurndownPluginGfm && TurndownPluginGfm.gfm) ||
+        (typeof TurndownPluginGfm === 'function' ? TurndownPluginGfm : null)
+      ));
+    if (gfmPlugin) td.use(gfmPlugin);
 
     // 代码块
     td.addRule('geminiCodeBlock', {
@@ -208,14 +214,49 @@
   const extractUserText = (el) => {
     if (!el) return '';
     const qt = el.querySelector('div.query-text') || el;
+    const normalizeMultiline = (text) => cleanNBSP(text || '')
+      .replace(/[ \t]+$/gm, '')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+
+    // 1. 新版 Gemini DOM: 可见正文位于 <p class="query-text-line" aria-hidden="true"> 内，
+    //    而 <h5 class="cdk-visually-hidden screen-reader-user-query-label"> 仅供读屏使用（含“你说 ”前缀）
+    const lineEls = qt.querySelectorAll('p.query-text-line');
+    if (lineEls.length > 0) {
+      const lines = Array.from(lineEls).map(lineEl => {
+        const lineClone = lineEl.cloneNode(true);
+        lineClone.querySelectorAll('[class*="visually-hidden"], svg, mat-icon, gem-icon, button').forEach(e => e.remove());
+        lineClone.querySelectorAll('br').forEach(b => b.replaceWith('\n'));
+        return normalizeMultiline(lineClone.textContent || '');
+      });
+      const joined = normalizeMultiline(lines.join('\n'));
+      if (joined) return joined;
+    }
+
+    // 2. 兼容旧版 DOM: 移除 visually-hidden 与 aria-hidden="true"
     const clone = qt.cloneNode(true);
     clone.querySelectorAll('[class*="visually-hidden"], [aria-hidden="true"]').forEach(e => e.remove());
     const brs = clone.querySelectorAll('br');
-    if (brs.length > 0) {
-      brs.forEach(b => b.replaceWith('\n'));
-      return cleanNBSP(clone.textContent || '').replace(/[ \t]+$/gm, '').trim();
+    const primary = brs.length > 0
+      ? (brs.forEach(b => b.replaceWith('\n')), normalizeMultiline(clone.textContent || ''))
+      : cleanNBSP(clone.textContent || '').replace(/\s+/g, ' ').trim();
+    if (primary) return primary;
+
+    // 3. 兜底: 若可见文本整体被标记为 aria-hidden="true"（无 .query-text-line 类），
+    //    仅移除 visually-hidden 与图标/按钮，并保留换行与段落分隔
+    const fallbackClone = qt.cloneNode(true);
+    fallbackClone.querySelectorAll('[class*="visually-hidden"], svg, mat-icon, gem-icon, button').forEach(e => e.remove());
+    fallbackClone.querySelectorAll('br').forEach(b => b.replaceWith('\n'));
+    const fallbackPs = fallbackClone.querySelectorAll('p');
+    if (fallbackPs.length > 1) {
+      fallbackPs.forEach((p, idx) => {
+        if (idx < fallbackPs.length - 1) p.after('\n');
+      });
     }
-    return cleanNBSP(clone.textContent || '').replace(/\s+/g, ' ').trim();
+    const raw = fallbackClone.textContent || '';
+    return (fallbackPs.length > 0 || raw.includes('\n'))
+      ? normalizeMultiline(raw)
+      : cleanNBSP(raw).replace(/\s+/g, ' ').trim();
   };
 
   const extractModelHTML = (el) => {
@@ -1609,7 +1650,7 @@ ${body}
   const init = () => {
     if (initialized) return;
     initialized = true;
-    log('Initializing v3.2.0...');
+    log('Initializing v3.2.1...');
     turndownService = initTurndown();
     if (!turndownService) warn('Fallback mode (no Turndown)');
     else log('Turndown ready ✓');
