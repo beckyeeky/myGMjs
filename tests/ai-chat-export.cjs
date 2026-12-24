@@ -83,6 +83,9 @@ async function createFixture({ url, html, scriptSrc, title, gmSetClipboard, clip
   let clipboardText = '';
   const logs = [];
   const errors = [];
+  const downloads = [];
+  const blobs = new Map();
+  let blobSeq = 0;
 
   w.console.log = (...args) => logs.push(args.join(' '));
   w.console.warn = (...args) => logs.push(args.join(' '));
@@ -101,6 +104,23 @@ async function createFixture({ url, html, scriptSrc, title, gmSetClipboard, clip
       value: { writeText: clipboardWriteText },
     });
   }
+
+  const NativeBlob = w.Blob;
+  w.Blob = function (parts = [], opts) {
+    const b = new NativeBlob(parts, opts);
+    b._text = parts.map(p => String(p)).join("");
+    return b;
+  };
+  w.URL.createObjectURL = (blob) => {
+    const id = `blob:mock-${++blobSeq}`;
+    blobs.set(id, blob);
+    return id;
+  };
+  w.URL.revokeObjectURL = () => {};
+  w.HTMLAnchorElement.prototype.click = function () {
+    const blob = blobs.get(this.href) || null;
+    downloads.push({ filename: this.download, href: this.href, text: blob ? blob._text : "" });
+  };
 
   const turndownRules = [];
   w.TurndownService = class {
@@ -144,6 +164,7 @@ async function createFixture({ url, html, scriptSrc, title, gmSetClipboard, clip
     store,
     logs,
     errors,
+    downloads,
     getClipboard: () => clipboardText,
     cleanup() {
       for (const id of intervals) w.clearInterval(id);
@@ -939,6 +960,209 @@ test('Grok Chat Copier unmounts on x.com SPA navigation away from /i/grok and re
     f.w.dispatchEvent(new f.w.PopStateEvent('popstate'));
     const remounted = await waitFor(() => doc.querySelector('.gxc-bar'));
     assert.ok(remounted, 'toolbar should remount when returning to /i/grok');
+    assert.equal(f.errors.length, 0);
+  } finally {
+    f.cleanup();
+  }
+});
+
+function instrumentExtraction(w) {
+  const stats = {
+    deepClones: 0,
+    clonedNodes: [],
+    turndownCalls: 0,
+    reset() {
+      this.deepClones = 0;
+      this.clonedNodes.length = 0;
+      this.turndownCalls = 0;
+    },
+  };
+
+  const origCloneNode = w.Node.prototype.cloneNode;
+  w.Node.prototype.cloneNode = function (deep) {
+    if (deep) {
+      stats.deepClones++;
+      stats.clonedNodes.push(this);
+    }
+    return origCloneNode.call(this, deep);
+  };
+
+  const origTurndown = w.TurndownService.prototype.turndown;
+  w.TurndownService.prototype.turndown = function (node) {
+    stats.turndownCalls++;
+    return origTurndown.call(this, node);
+  };
+
+  return stats;
+}
+
+test('Gemini Chat Copier uses single-clone format-aware extraction for Markdown, HTML, JSON, and TXT', async () => {
+  const turnsHtml = Array.from({ length: 4 }, (_, i) => `
+    <div class="conversation-container">
+      <user-query>
+        <div class="query-text">Prompt ${i + 1}<br>Line B</div>
+      </user-query>
+      <model-response>
+        ${i === 3
+          ? `<div class="plain-fallback">Plain fallback ${i + 1}<span class="visually-hidden">secret</span></div>`
+          : `<message-content>
+              <div class="markdown markdown-main-panel">
+                <p>Answer ${i + 1} [cite: ${i + 1}]</p>
+                <div class="action-bar"><button>Copy</button></div>
+              </div>
+            </message-content>`}
+      </model-response>
+    </div>
+  `).join('');
+
+  const f = await createFixture({
+    url: 'https://gemini.google.com/app/single-clone-test',
+    title: 'Perf Test - Google Gemini',
+    scriptSrc: geminiSrc,
+    html: `<!doctype html><html><head></head><body><main>${turnsHtml}</main></body></html>`,
+  });
+
+  try {
+    const doc = f.w.document;
+    const stats = instrumentExtraction(f.w);
+    const select = doc.querySelector('.gcc-select');
+    const copyBtn = doc.querySelector('.gcc-btn-primary');
+    const dlBtn = doc.querySelector('button[title="下载对话文件"]');
+
+    // 1. Markdown download: 4 user + 4 model = 8 deep clones, 3 turndown calls (4th turn is plain-text fallback)
+    stats.reset();
+    dlBtn.click();
+    const mdDl = await waitFor(() => f.downloads[0]);
+    const mdText = mdDl.text;
+    assert.equal(stats.deepClones, 8, 'Gemini MD should clone each user and model turn once (8 total)');
+    assert.equal(stats.turndownCalls, 3, 'Gemini MD should call turndown once per markdown panel');
+    assert.match(mdText, /Prompt 1\nLine B/);
+    assert.match(mdText, /Answer 1/);
+    assert.doesNotMatch(mdText, /\[cite: 1\]/, 'stripCitations must remain active');
+    assert.match(mdText, /Plain fallback 4/);
+    assert.doesNotMatch(mdText, /secret/);
+
+    // 2. HTML download: 4 user + 4 model = 8 deep clones, 0 turndown calls, preserves both HTML and plain fallback
+    select.value = 'html';
+    select.dispatchEvent(new f.w.Event('change', { bubbles: true }));
+    stats.reset();
+    dlBtn.click();
+    const htmlDl = await waitFor(() => f.downloads[1]);
+    const htmlText = htmlDl.text;
+    assert.equal(stats.deepClones, 8, 'Gemini HTML should clone each user and model turn once (8 total)');
+    assert.equal(stats.turndownCalls, 0, 'Gemini HTML export must skip Turndown completely');
+    assert.match(htmlText, /<p>Answer 1 \[cite: 1\]<\/p>/);
+    assert.doesNotMatch(htmlText, /action-bar/);
+    assert.match(htmlText, /Plain fallback 4/);
+    assert.doesNotMatch(htmlText, /secret/);
+
+    // 3. JSON copy: 8 deep clones, 3 turndown calls
+    select.value = 'json';
+    select.dispatchEvent(new f.w.Event('change', { bubbles: true }));
+    f.clearClipboard();
+    stats.reset();
+    copyBtn.click();
+    const jsonText = await waitFor(() => f.getClipboard());
+    assert.equal(stats.deepClones, 8, 'Gemini JSON should clone each turn once');
+    assert.equal(stats.turndownCalls, 3);
+    const parsed = JSON.parse(jsonText);
+    assert.equal(parsed.messageCount, 8);
+    assert.equal(parsed.messages[7].content, 'Plain fallback 4');
+
+    // 4. TXT copy: 8 deep clones, 3 turndown calls
+    select.value = 'txt';
+    select.dispatchEvent(new f.w.Event('change', { bubbles: true }));
+    f.clearClipboard();
+    stats.reset();
+    copyBtn.click();
+    const txtText = await waitFor(() => f.getClipboard());
+    assert.equal(stats.deepClones, 8, 'Gemini TXT should clone each turn once');
+    assert.equal(stats.turndownCalls, 3);
+    assert.match(txtText, /Answer 2/);
+    assert.match(txtText, /Plain fallback 4/);
+
+    assert.equal(f.errors.length, 0);
+  } finally {
+    f.cleanup();
+  }
+});
+
+test('Grok Chat Copier uses single-clone extraction and single-pass fallback title resolution', async () => {
+  const turnsHtml = Array.from({ length: 4 }, (_, i) => `
+    <div id="response-${i * 2 + 1}" class="message-row items-end" data-message-author-role="user">
+      <div class="message-bubble">First topic ${i + 1}<br>Detail line</div>
+    </div>
+    <div id="response-${i * 2 + 2}" class="message-row items-start" data-message-author-role="assistant">
+      <div class="response-content-markdown"><p>Grok reply ${i + 1} [cite: ${i + 1}]</p><button>Copy</button></div>
+    </div>
+  `).join('');
+
+  const f = await createFixture({
+    url: 'https://grok.com/c/fallback-title-test',
+    title: 'Grok',
+    scriptSrc: grokSrc,
+    html: `<!doctype html><html><head></head><body><main>${turnsHtml}</main></body></html>`,
+  });
+
+  try {
+    const doc = f.w.document;
+    const stats = instrumentExtraction(f.w);
+    const select = doc.querySelector('.gxc-select');
+    const dlBtn = doc.querySelector('button[title="下载对话文件"]');
+    const previewBtn = doc.querySelector('button[title="预览导出内容"]');
+    const shotBtn = doc.querySelector('button[title="截图保存为 PNG"]');
+
+    // 1. Markdown download on generic "Grok" title: 4 user + 4 assistant = 8 clones, 4 turndown calls
+    stats.reset();
+    dlBtn.click();
+    const mdDl = await waitFor(() => f.downloads[0]);
+    const mdText = mdDl.text;
+    assert.equal(stats.deepClones, 8, 'Grok MD fallback download must clone each turn once (8 total, not 36)');
+    assert.equal(stats.turndownCalls, 4, 'Grok MD fallback download must run turndown once per assistant turn');
+    assert.match(mdDl.filename, /First_topic_1_Detail_line\.md$/);
+    assert.match(mdText, /# First topic 1 Detail line/);
+    assert.match(mdText, /First topic 1\nDetail line/);
+    assert.match(mdText, /Grok reply 1/);
+    assert.doesNotMatch(mdText, /\[cite: 1\]/);
+
+    // 2. HTML download on generic "Grok" title: 8 clones, 0 turndown calls
+    select.value = 'html';
+    select.dispatchEvent(new f.w.Event('change', { bubbles: true }));
+    stats.reset();
+    dlBtn.click();
+    const htmlDl = await waitFor(() => f.downloads[1]);
+    const htmlText = htmlDl.text;
+    assert.equal(stats.deepClones, 8, 'Grok HTML fallback download must clone each turn once');
+    assert.equal(stats.turndownCalls, 0, 'Grok HTML fallback download must execute 0 turndown calls');
+    assert.match(htmlDl.filename, /First_topic_1_Detail_line\.html$/);
+    assert.match(htmlText, /<title>First topic 1 Detail line<\/title>/);
+    assert.match(htmlText, /<p>Grok reply 1 \[cite: 1\]<\/p>/);
+    assert.doesNotMatch(htmlText, /<button>/);
+
+    // 3. Preview modal download reuses resolved title without re-extracting
+    stats.reset();
+    previewBtn.click();
+    const pvDlBtn = await waitFor(() => doc.querySelector('#gxc-pv-dl'));
+    assert.equal(stats.deepClones, 8, 'Grok preview should clone each turn once');
+    assert.equal(stats.turndownCalls, 0, 'Grok HTML preview should execute 0 turndown calls');
+    pvDlBtn.click();
+    const pvDl = await waitFor(() => f.downloads[2]);
+    assert.equal(stats.deepClones, 8, 'Clicking download in preview modal must reuse resolved title with 0 extra clones');
+    assert.match(pvDl.filename, /First_topic_1_Detail_line\.html$/);
+
+    // 4. PNG screenshot on generic "Grok" title: 0 assistant clones, 1 user clone, 0 turndown calls
+    stats.reset();
+    shotBtn.click();
+    const pngDl = await waitFor(() => f.downloads[3]);
+    assert.match(pngDl.filename, /First_topic_1_Detail_line\.png$/);
+    assert.equal(stats.turndownCalls, 0, 'Grok PNG screenshot must execute 0 turndown calls');
+    assert.equal(stats.deepClones, 1, 'Grok PNG screenshot fallback title should clone only the first user node');
+    assert.equal(
+      stats.clonedNodes.some(n => n.closest?.('[data-message-author-role="assistant"]')),
+      false,
+      'Grok PNG screenshot must execute 0 assistant clones',
+    );
+
     assert.equal(f.errors.length, 0);
   } finally {
     f.cleanup();
