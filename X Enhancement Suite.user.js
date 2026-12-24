@@ -2,7 +2,7 @@
 // @name         X Enhancement Suite
 // @name:zh-CN   X (Twitter) 综合增强套件
 // @namespace    https://github.com/beckyeeky/myGMjs
-// @version      1.2.4
+// @version      1.2.5
 // @description  Unified, conflict-free X/Twitter enhancements: layout controls, media filter patch, right-side hover preview, tweet screenshot button, and Jingyu Telegram Bot button (individually toggleable).
 // @author       beckyeeky (incorporating X Preview by @pueka_3 and Telegram Bot button by jingyu)
 // @license      MIT
@@ -17,6 +17,7 @@
 // @grant        GM_xmlhttpRequest
 // @connect      *
 // @require      https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js
+// @require      https://raw.githubusercontent.com/beckyeeky/myGMjs/main/dist/jingyu-bot-client.js
 // @run-at       document-start
 // ==/UserScript==
 
@@ -53,24 +54,11 @@
     telegramOnlyWithPhoto: false,
   };
 
-  function gmGet(key, fallback) {
-    try {
-      if (typeof GM_getValue === 'function') return GM_getValue(key, fallback);
-    } catch (_) {}
-    return fallback;
+  const botClient = globalThis.__JINGYU_BOT_CLIENT__;
+  if (!botClient) {
+    throw new Error('[X Enhancement Suite] Missing required helper: dist/jingyu-bot-client.js');
   }
-
-  function gmSet(key, value) {
-    try {
-      if (typeof GM_setValue === 'function') GM_setValue(key, value);
-    } catch (_) {}
-  }
-
-  function gmMenu(title, fn) {
-    try {
-      if (typeof GM_registerMenuCommand === 'function') GM_registerMenuCommand(title, fn);
-    } catch (_) {}
-  }
+  const { gmGet, gmSet, gmMenu } = botClient;
 
   function loadConfig() {
     const raw = gmGet(CONFIG_KEY, null);
@@ -2331,31 +2319,8 @@
   const ICON_DONE =
     '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.64 18.952l-5.55-4.861 1.317-1.504 3.951 3.459 8.459-10.948L19.4 6.32 9.64 18.952z"/></svg>';
 
-  function getBotConfig() {
-    return {
-      botBaseUrl: String(gmGet('botBaseUrl', '') || '').trim().replace(/\/+$/, ''),
-      botToken: String(gmGet('botToken', '') || '').trim(),
-    };
-  }
-
-  function promptBotConfig() {
-    const current = getBotConfig();
-    const botBaseUrl = window.prompt(
-      '1/2 请输入 Bot Worker 地址（例如 https://jingyu-telegram-bot.xxx.workers.dev）：',
-      current.botBaseUrl,
-    );
-    if (botBaseUrl === null) return false;
-
-    const botToken = window.prompt(
-      '2/2 请输入在 TG 私聊 Bot 发送 /tagrule token 获取的凭据（mi_tag_...）：',
-      current.botToken,
-    );
-    if (botToken === null) return false;
-
-    gmSet('botBaseUrl', botBaseUrl.trim().replace(/\/+$/, ''));
-    gmSet('botToken', botToken.trim());
-    return true;
-  }
+  const promptBotConfig = () => botClient.promptBotConfig();
+  const sendToBot = (tweetUrl) => botClient.sendXPush(tweetUrl);
 
   function extractTweetUrl(article, actionGroup) {
     const statusRegex = /\/([^/]+)\/status\/(\d+)/;
@@ -2407,55 +2372,6 @@
     }
 
     return null;
-  }
-
-  function sendToBot(tweetUrl) {
-    return new Promise((resolve, reject) => {
-      let botCfg = getBotConfig();
-      if (!botCfg.botBaseUrl || !botCfg.botToken) {
-        if (!promptBotConfig()) {
-          reject(new Error('已取消配置'));
-          return;
-        }
-        botCfg = getBotConfig();
-      }
-      if (!botCfg.botBaseUrl || !botCfg.botToken) {
-        reject(new Error('Bot 配置不完整，请在油猴菜单中重新设置'));
-        return;
-      }
-      if (typeof GM_xmlhttpRequest !== 'function') {
-        reject(new Error('GM_xmlhttpRequest 不可用'));
-        return;
-      }
-
-      GM_xmlhttpRequest({
-        method: 'POST',
-        url: `${botCfg.botBaseUrl}/v1/x-push`,
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${botCfg.botToken}`,
-        },
-        data: JSON.stringify({ url: tweetUrl }),
-        timeout: 25000,
-        onload(res) {
-          if (res.status >= 200 && res.status < 300) {
-            resolve();
-          } else if (res.status === 401) {
-            reject(
-              new Error('凭据无效或已过期/撤销 (401)，请在 TG 私聊发送 /tagrule token 获取新凭据并在油猴菜单更新'),
-            );
-          } else {
-            reject(new Error(`HTTP ${res.status}: ${res.responseText || res.statusText}`));
-          }
-        },
-        onerror() {
-          reject(new Error('网络请求失败，请检查 Worker 地址是否正确'));
-        },
-        ontimeout() {
-          reject(new Error('请求超时（25s）'));
-        },
-      });
-    });
   }
 
   function createTelegramButton(article, actionGroup) {

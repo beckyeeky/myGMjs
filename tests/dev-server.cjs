@@ -300,3 +300,22 @@ test('sandboxed bundle (Xray exportFunction/cloneInto) and @grant none script sh
     dom.window.close();
   }
 });
+
+test('serves dist/jingyu-bot-client.js under /raw/ and deduplicates it across bundled bot scripts', async () => {
+  const rawRes = await request('/raw/dist/jingyu-bot-client.js');
+  assert.equal(rawRes.status, 200);
+  assert.match(rawRes.body, /__JINGYU_BOT_CLIENT__/);
+
+  const query =
+    's=X%20Enhancement%20Suite.user.js' +
+    '&s=X%20Image%20Waterfall.user.js' +
+    '&s=Threads%20Jingyu%20Telegram%20Bot.user.js';
+  const wrapperRes = await request(`/bundle/bot-all.dev.user.js?${query}`);
+  assert.equal(wrapperRes.status, 200);
+  assert.doesNotMatch(wrapperRes.body, /dist\/jingyu-bot-client\.js/);
+
+  const bundleRes = await request(`/bundle.js?${query}&mode=bundle&bundle=bot-all`);
+  assert.equal(bundleRes.status, 200);
+  const depMatches = bundleRes.body.match(/\/\/ --- dependency: dist\/jingyu-bot-client\.js ---/g) || [];
+  assert.equal(depMatches.length, 1, 'Expected dist/jingyu-bot-client.js to be inlined exactly once');
+});

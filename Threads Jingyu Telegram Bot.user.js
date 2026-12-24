@@ -2,7 +2,7 @@
 // @name         Threads Jingyu Telegram Bot
 // @name:zh-CN   Threads 一键发送到镜屿 Telegram Bot
 // @namespace    https://github.com/beckyeeky/myGMjs
-// @version      1.0.0
+// @version      1.0.1
 // @description  在 Threads 串文底部操作栏增加镜屿 Telegram Bot 一键发送按钮，支持通过设置面板自动读取或手动填写 Cookie 以供 Bot 解析图片。
 // @author       beckyeeky (adapted from jingyu's X Telegram Bot userscript)
 // @license      MIT
@@ -18,6 +18,7 @@
 // @grant        GM_registerMenuCommand
 // @grant        GM_cookie
 // @connect      *
+// @require      https://raw.githubusercontent.com/beckyeeky/myGMjs/main/dist/jingyu-bot-client.js
 // @run-at       document-idle
 // ==/UserScript==
 
@@ -60,24 +61,11 @@
   let toastTimer = null;
   let rescanTimer = null;
 
-  function gmGet(key, fallback) {
-    try {
-      if (typeof GM_getValue === 'function') return GM_getValue(key, fallback);
-    } catch (_) {}
-    return fallback;
+  const botClient = globalThis.__JINGYU_BOT_CLIENT__;
+  if (!botClient) {
+    throw new Error('[Threads Jingyu Telegram Bot] Missing required helper: dist/jingyu-bot-client.js');
   }
-
-  function gmSet(key, value) {
-    try {
-      if (typeof GM_setValue === 'function') GM_setValue(key, value);
-    } catch (_) {}
-  }
-
-  function gmMenu(title, fn) {
-    try {
-      if (typeof GM_registerMenuCommand === 'function') GM_registerMenuCommand(title, fn);
-    } catch (_) {}
-  }
+  const { gmGet, gmSet, gmMenu } = botClient;
 
   function normalizeBaseUrl(raw) {
     return String(raw || '').trim().replace(/\/+$/, '');
@@ -1138,10 +1126,6 @@
       throw createAbortError('请先提供 Threads Cookie');
     }
 
-    if (typeof GM_xmlhttpRequest !== 'function') {
-      throw new Error('GM_xmlhttpRequest 不可用');
-    }
-
     const body = {
       source: 'threads',
       url: payload.url,
@@ -1160,34 +1144,14 @@
 
     const endpoint = normalizeEndpointPath(cfg.endpointPath);
 
-    return new Promise((resolve, reject) => {
-      GM_xmlhttpRequest({
-        method: 'POST',
-        url: `${cfg.botBaseUrl}${endpoint}`,
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${cfg.botToken}`,
-        },
-        data: JSON.stringify(body),
-        timeout: 25000,
-        onload(res) {
-          if (res.status >= 200 && res.status < 300) {
-            resolve();
-          } else if (res.status === 401) {
-            reject(
-              new Error('凭据无效或已过期/撤销 (401)，请在 TG 私聊发送 /tagrule token 获取新凭据并更新'),
-            );
-          } else {
-            reject(new Error(parseErrorResponse(res)));
-          }
-        },
-        onerror() {
-          reject(new Error('网络请求失败，请检查 Worker 地址是否正确'));
-        },
-        ontimeout() {
-          reject(new Error('请求超时（25s）'));
-        },
-      });
+    return botClient.postWorkerJson({
+      baseUrl: cfg.botBaseUrl,
+      endpoint,
+      token: cfg.botToken,
+      payload: body,
+      unauthorizedMessage:
+        '凭据无效或已过期/撤销 (401)，请在 TG 私聊发送 /tagrule token 获取新凭据并更新',
+      formatHttpError: parseErrorResponse,
     });
   }
 

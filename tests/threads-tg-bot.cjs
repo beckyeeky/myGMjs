@@ -6,6 +6,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { JSDOM } = require('jsdom');
 
+const botClientSource = fs.readFileSync(
+  path.join(__dirname, '..', 'dist', 'jingyu-bot-client.js'),
+  'utf8',
+);
 const scriptSource = fs.readFileSync(
   path.join(__dirname, '..', 'Threads Jingyu Telegram Bot.user.js'),
   'utf8',
@@ -104,6 +108,7 @@ function bootThreads(html, options = {}) {
     xhrCalls.push(opts);
   };
 
+  w.eval(botClientSource);
   w.eval(scriptSource);
   return { dom, w, store, menus, xhrCalls };
 }
