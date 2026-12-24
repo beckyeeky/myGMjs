@@ -1371,7 +1371,7 @@ test('X Enhancement Suite shows non-blocking error toast with Retry on missing r
     assert.equal(toast.getAttribute('data-toast-type'), 'error');
     const retryBtn = toast.querySelector('.x-suite-toast-action');
     assert.ok(retryBtn);
-    assert.equal(retryBtn.textContent, 'Retry');
+    assert.equal(retryBtn.textContent, '重试');
 
     // Provide renderer and click Retry -> modal opens
     w.html2canvas = async () => {
@@ -1945,6 +1945,85 @@ test('X Enhancement Suite settings modal validates width units inline and blocks
   }
 });
 
+test('X Enhancement Suite contains zero window.alert or window.prompt calls', () => {
+  assert.doesNotMatch(suiteSource, /\bwindow\.(?:alert|prompt)\s*\(/);
+  assert.doesNotMatch(suiteSource, /\bpromptBotConfig\b/);
+});
+
+test('X Enhancement Suite embeds masked Telegram Bot credentials with HTTPS validation and focus routing', () => {
+  const { dom, w, store, menus } = bootSuite('<main></main>');
+  try {
+    // Opening from Tampermonkey menu focuses Worker URL input
+    const openBotMenu = menus.get('✈️ 配置镜屿 TG Bot 参数');
+    assert.equal(typeof openBotMenu, 'function');
+    openBotMenu();
+
+    const overlay = w.document.querySelector('#x-suite-settings-overlay');
+    const dialog = w.document.querySelector('#x-suite-settings-dialog');
+    assert.ok(overlay);
+    assert.ok(dialog);
+    assert.equal(overlay.getAttribute('data-rx-ignore'), '1');
+    assert.equal(overlay.getAttribute('data-screenshot-ignore'), '1');
+
+    const urlInput = dialog.querySelector('[data-bot-key="botBaseUrl"]');
+    const tokenInput = dialog.querySelector('[data-bot-key="botToken"]');
+    const toggleBtn = dialog.querySelector('button[data-action="toggle-bot-token"]');
+    const validationEl = dialog.querySelector('[data-bot-validation]');
+    const saveBtn = dialog.querySelector('button[data-action="save"]');
+
+    assert.equal(w.document.activeElement, urlInput);
+    assert.equal(tokenInput.type, 'password');
+
+    // Visibility toggle reveals and re-masks token
+    toggleBtn.click();
+    assert.equal(tokenInput.type, 'text');
+    assert.equal(toggleBtn.getAttribute('aria-pressed'), 'true');
+    toggleBtn.click();
+    assert.equal(tokenInput.type, 'password');
+    assert.equal(toggleBtn.getAttribute('aria-pressed'), 'false');
+
+    // Rejects non-HTTPS Worker URL inline without closing dialog
+    urlInput.value = 'http://insecure.example.com';
+    tokenInput.value = 'mi_tag_secret';
+    saveBtn.click();
+    assert.equal(overlay.isConnected, true);
+    assert.match(validationEl.textContent, /HTTPS/);
+    assert.equal(urlInput.getAttribute('aria-invalid'), 'true');
+    assert.equal(store.get('botBaseUrl'), undefined);
+
+    // Rejects empty token inline without closing dialog
+    urlInput.value = 'https://bot.example.workers.dev/';
+    tokenInput.value = '   ';
+    saveBtn.click();
+    assert.equal(overlay.isConnected, true);
+    assert.match(validationEl.textContent, /Token/);
+    assert.equal(tokenInput.getAttribute('aria-invalid'), 'true');
+
+    // Saves valid HTTPS URL (trimmed) and token, shows success toast
+    tokenInput.value = 'mi_tag_valid_123';
+    saveBtn.click();
+    assert.equal(overlay.isConnected, false);
+    assert.equal(store.get('botBaseUrl'), 'https://bot.example.workers.dev');
+    assert.equal(store.get('botToken'), 'mi_tag_valid_123');
+
+    const toast = w.document.querySelector('#x-suite-toast');
+    assert.ok(toast);
+    assert.equal(toast.dataset.type, 'success');
+    assert.equal(toast.getAttribute('role'), 'status');
+    assert.equal(toast.getAttribute('aria-live'), 'polite');
+    assert.equal(toast.getAttribute('data-rx-ignore'), '1');
+    assert.equal(toast.getAttribute('data-screenshot-ignore'), '1');
+
+    // Clicking "配置 TG Bot 凭据" inside Settings dialog focuses credential section (token when URL is set)
+    menus.get('⚙️ X 综合增强套件设置')();
+    const reopenedDialog = w.document.querySelector('#x-suite-settings-dialog');
+    reopenedDialog.querySelector('button[data-action="tg-cred"]').click();
+    assert.equal(w.document.activeElement, reopenedDialog.querySelector('[data-bot-key="botToken"]'));
+  } finally {
+    dom.window.close();
+  }
+});
+
 test('X Enhancement Suite settings modal uses range slider for screenshotQuality with live value label', () => {
   const { dom, w, store, menus } = bootSuite('<main></main>', {
     screenshotFormat: 'jpeg',
@@ -1968,6 +2047,59 @@ test('X Enhancement Suite settings modal uses range slider for screenshotQuality
 
     dialog.querySelector('button[data-action="save"]').click();
     assert.equal(store.get('x_suite_config_v1').screenshotQuality, 95);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('X Enhancement Suite resets Telegram button to idle on setup cancel and sends tweet on save', async () => {
+  const { dom, w, store } = bootSuite(
+    `<article>
+      <div data-testid="User-Name"><a href="/alice/status/123456"><time>1m</time></a></div>
+      <div role="group"></div>
+    </article>`,
+    { screenshotButton: false, telegramBotButton: true, telegramOnlyWithPhoto: false },
+  );
+  const xhrCalls = [];
+  w.GM_xmlhttpRequest = (opts) => {
+    xhrCalls.push(opts);
+    opts.onload({ status: 200, responseText: 'ok' });
+  };
+  try {
+    const tgBtn = w.document.querySelector('.jy-tg-btn');
+    assert.ok(tgBtn);
+
+    // 1. Click while unconfigured -> opens settings dialog; closing resets to idle without error state or error toast
+    tgBtn.click();
+    await tick();
+    assert.ok(w.document.querySelector('#x-suite-settings-dialog'));
+    assert.equal(tgBtn.dataset.state, 'loading');
+
+    w.document.querySelector('#x-suite-settings-dialog button[data-action="close"]').click();
+    await tick();
+    assert.equal(w.document.querySelector('#x-suite-settings-dialog'), null);
+    assert.equal(tgBtn.dataset.state, undefined);
+    assert.equal(w.document.querySelector('#x-suite-toast'), null);
+    assert.equal(xhrCalls.length, 0);
+
+    // 2. Click again -> save valid credentials -> sends tweet and transitions to done + success toast
+    tgBtn.click();
+    await tick();
+    const dialog = w.document.querySelector('#x-suite-settings-dialog');
+    assert.ok(dialog);
+    dialog.querySelector('[data-bot-key="botBaseUrl"]').value = 'https://tg-worker.example.workers.dev';
+    dialog.querySelector('[data-bot-key="botToken"]').value = 'mi_tag_fresh';
+    dialog.querySelector('button[data-action="save"]').click();
+    await tick();
+
+    assert.equal(store.get('botBaseUrl'), 'https://tg-worker.example.workers.dev');
+    assert.equal(store.get('botToken'), 'mi_tag_fresh');
+    assert.equal(xhrCalls.length, 1);
+    assert.equal(tgBtn.dataset.state, 'done');
+    const toast = w.document.querySelector('#x-suite-toast');
+    assert.ok(toast);
+    assert.equal(toast.dataset.type, 'success');
+    assert.match(toast.textContent, /已推送至 Telegram Bot/);
   } finally {
     dom.window.close();
   }
@@ -2005,6 +2137,141 @@ test('X Enhancement Suite settings modal requires two-step inline confirmation b
     assert.equal(w.document.getElementById('x-suite-settings-dialog'), null);
     assert.equal(store.get('x_suite_config_v1').primaryColumnMaxWidth, '760px');
     assert.equal(store.get('x_suite_config_v1').hideSidebar, false);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('X Enhancement Suite shows actionable 401 Reconfigure toast that opens Bot credential inputs', async () => {
+  const { dom, w, store } = bootSuite(
+    `<article>
+      <div data-testid="User-Name"><a href="/alice/status/777777"><time>1m</time></a></div>
+      <div role="group"></div>
+    </article>`,
+    { screenshotButton: false, telegramBotButton: true, telegramOnlyWithPhoto: false },
+  );
+  store.set('botBaseUrl', 'https://tg-worker.example.workers.dev');
+  store.set('botToken', 'expired_tok');
+  w.console.error = () => {};
+  w.GM_xmlhttpRequest = (opts) => {
+    opts.onload({ status: 401, responseText: 'Unauthorized' });
+  };
+  try {
+    const tgBtn = w.document.querySelector('.jy-tg-btn');
+    tgBtn.click();
+    await tick();
+
+    assert.equal(tgBtn.dataset.state, 'error');
+    const toast = w.document.querySelector('#x-suite-toast');
+    assert.ok(toast);
+    assert.equal(toast.dataset.type, 'error');
+    assert.equal(toast.getAttribute('role'), 'status');
+    assert.equal(toast.getAttribute('aria-live'), 'polite');
+    assert.match(toast.textContent, /401/);
+
+    const actionBtn = toast.querySelector('.x-suite-toast-action');
+    assert.ok(actionBtn);
+    assert.equal(actionBtn.textContent, '重新配置');
+
+    actionBtn.click();
+    const dialog = w.document.querySelector('#x-suite-settings-dialog');
+    assert.ok(dialog);
+    assert.equal(w.document.activeElement, dialog.querySelector('[data-bot-key="botToken"]'));
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('X Enhancement Suite transitions screenshot button through loading/done/error states with completion and Retry toasts', async () => {
+  const dom = new JSDOM(
+    `<!doctype html><html><head></head><body style="background-color: rgb(21, 32, 43)">
+      <article style="background-color: transparent">
+        <div data-testid="tweetText">Screenshot feedback test</div>
+        <div role="group"></div>
+      </article>
+    </body></html>`,
+    { url: 'https://x.com/home', runScripts: 'outside-only' },
+  );
+  const w = dom.window;
+  let attempts = 0;
+  let releasePending = null;
+  let shouldFail = true;
+  w.console.warn = () => {};
+  w.console.error = () => {};
+  w.GM_getValue = (_k, fallback) => fallback;
+  w.GM_setValue = () => {};
+  w.GM_registerMenuCommand = () => {};
+  w.URL.createObjectURL = () => 'blob:mock';
+  w.URL.revokeObjectURL = () => {};
+  w.HTMLCanvasElement.prototype.getContext = () => createMockCanvasContext();
+  w.HTMLCanvasElement.prototype.toBlob = (cb, mime) => cb(new w.Blob(['ok'], { type: mime }));
+  w.HTMLAnchorElement.prototype.click = () => {};
+  Object.defineProperty(w.HTMLImageElement.prototype, 'complete', { value: true, configurable: true });
+  w.html2canvas = () => {
+    attempts += 1;
+    if (shouldFail) {
+      return Promise.reject(new Error('Renderer temporarily unavailable'));
+    }
+    return new Promise((resolve) => {
+      releasePending = () => resolve(w.document.createElement('canvas'));
+    });
+  };
+
+  try {
+    w.eval(suiteSource);
+    const shotBtn = w.document.querySelector('.tm-screenshot-btn');
+    assert.ok(shotBtn);
+
+    // 1. Failure shows error state and actionable Retry toast
+    shotBtn.click();
+    await tick();
+    assert.equal(attempts, 1);
+    assert.equal(shotBtn.dataset.state, 'error');
+    const errToast = w.document.querySelector('#x-suite-toast');
+    assert.ok(errToast);
+    assert.equal(errToast.dataset.type, 'error');
+    assert.match(errToast.textContent, /Renderer temporarily unavailable/);
+    const retryBtn = errToast.querySelector('.x-suite-toast-action');
+    assert.ok(retryBtn);
+    assert.equal(retryBtn.textContent, '重试');
+
+    // 2. Clicking Retry enters loading state, then done state + preview modal + Download completion toast
+    shouldFail = false;
+    retryBtn.click();
+    await tick();
+    assert.equal(attempts, 2);
+    assert.equal(shotBtn.dataset.state, 'loading');
+    assert.ok(typeof releasePending === 'function');
+
+    releasePending();
+    await tick();
+    assert.equal(shotBtn.dataset.state, 'done');
+    const previewOverlay = w.document.querySelector('#x-suite-preview-overlay');
+    assert.ok(previewOverlay, 'Preview modal should open after Retry succeeds');
+    previewOverlay.querySelector('button[data-action="download"]').click();
+    const okToast = w.document.querySelector('#x-suite-toast');
+    assert.ok(okToast);
+    assert.equal(okToast.dataset.type, 'success');
+    assert.match(okToast.textContent, /推文截图已保存/);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('X Enhancement Suite defines Minimal Reading Mode ::before state labels for both screenshot and TG buttons', () => {
+  const { dom, w } = bootSuite('<main></main>', {
+    screenshotButton: true,
+    telegramBotButton: true,
+  });
+  try {
+    const css = w.document.querySelector('#x-suite-style').textContent;
+    const min = ':root:is\\(\\[data-rx\\], \\[data-x-minimal-active="1"\\]\\)';
+    assert.match(css, new RegExp(`${min}\\s+\\.tm-screenshot-btn\\[data-state="loading"\\]::before\\s*\\{\\s*content:\\s*'截图中\\.\\.\\.'`));
+    assert.match(css, new RegExp(`${min}\\s+\\.tm-screenshot-btn\\[data-state="done"\\]::before\\s*\\{\\s*content:\\s*'已截图'`));
+    assert.match(css, new RegExp(`${min}\\s+\\.tm-screenshot-btn\\[data-state="error"\\]::before\\s*\\{\\s*content:\\s*'截图失败'`));
+    assert.match(css, new RegExp(`${min}\\s+\\.jy-tg-btn\\[data-state="loading"\\]::before\\s*\\{\\s*content:\\s*'推送中\\.\\.\\.'`));
+    assert.match(css, new RegExp(`${min}\\s+\\.jy-tg-btn\\[data-state="done"\\]::before\\s*\\{\\s*content:\\s*'已发TG'`));
+    assert.match(css, new RegExp(`${min}\\s+\\.jy-tg-btn\\[data-state="error"\\]::before\\s*\\{\\s*content:\\s*'发送失败'`));
   } finally {
     dom.window.close();
   }
