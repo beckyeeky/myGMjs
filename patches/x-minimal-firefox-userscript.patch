@@ -151,13 +151,41 @@ index 515dadb..ac1dc52 100644
          syncSheets();
        }
        // Search results are posts (each with its own line); explore's tabs are modules.
-@@ -2255,7 +2313,7 @@ export default defineContentScript({
+@@ -889,14 +947,12 @@ export default defineContentScript({
+     let partsPath = location.pathname;
+     let recountAt = 0;
+-    let sweptAt = 0;
+     function scan() {
+       if (location.pathname !== partsPath) {
+         partsPath = location.pathname;
+         recountAt = performance.now() + 1500;
++        if (document.body) sweepMarks(document.body);
+       } else if (recountAt && performance.now() > recountAt) {
+         recountAt = 0;
+         recountParts();
+-      } else if (performance.now() - sweptAt > 1e3 && document.body) {
+-        sweptAt = performance.now();
+-        sweepMarks(document.body);
+       }
+@@ -2206,10 +2262,10 @@ export default defineContentScript({
+-    function signals() {
++    function signals(only?: Iterable<HTMLElement>) {
+       if (!s.signal) return;
+-      for (const art of document.querySelectorAll<HTMLElement>('main article')) {
+-        if (art.parentElement?.closest('article')) continue;
++      for (const art of only ?? document.querySelectorAll<HTMLElement>('main article')) {
++        if (!art.isConnected || art.parentElement?.closest('article')) continue;
+         const href = art.querySelector('time')?.closest('a')?.getAttribute('href') ?? art.closest<HTMLElement>('[data-href]')?.dataset.href;
+@@ -2255,10 +2311,11 @@ export default defineContentScript({
      );
  
-     function watchTranslations() {
+-    function watchTranslations() {
 -      if (!s.enabled || !s.translate) return;
+-      for (const art of document.querySelectorAll<HTMLElement>('main article, [aria-modal="true"] article')) {
++    function watchTranslations(only?: Iterable<HTMLElement>) {
 +      if (!s.enabled || !s.translate || html.dataset.xGrokTranslatorReady === '1') return;
-       for (const art of document.querySelectorAll<HTMLElement>('main article, [aria-modal="true"] article')) {
++      for (const art of only ?? document.querySelectorAll<HTMLElement>('main article, [aria-modal="true"] article')) {
++        if (!art.isConnected) continue;
          const id = postId(art) ?? '';
          if (art.dataset.rxTrId === id) continue;
 @@ -2318,7 +2376,7 @@ export default defineContentScript({
@@ -177,15 +205,64 @@ index 515dadb..ac1dc52 100644
        // (An opened post too: X does not offer its own translation for every
        // language there. If X's line does turn up, this word is taken away.)
        if (art.parentElement?.closest('article')) return true;
-@@ -3028,7 +3087,7 @@ export default defineContentScript({
+@@ -3028,7 +3085,7 @@ export default defineContentScript({
          if (inset > 0 && inset < 120) box.style.setProperty('--rx-inset', `${inset}px`);
        }
      }
 -    const QUIET = '[data-testid="videoPlayer"], [data-testid="videoComponent"], [role="tooltip"], [role="progressbar"]';
-+    const QUIET = '[data-testid="videoPlayer"], [data-testid="videoComponent"], [role="tooltip"], [role="progressbar"], [data-rx-ignore], .tm-screenshot-capture, #minis-x-waterfall-host, #x-suite-settings-overlay, #x-suite-toast, #tm-preview-container, #grok-tl-picker-overlay, #grok-tl-toast';
++    const QUIET = '[data-testid="videoPlayer"], [data-testid="videoComponent"], [role="tooltip"], [role="progressbar"], [data-rx-ignore], rx-sheets, style#x-minimal, .tm-screenshot-capture, #minis-x-waterfall-host, #x-suite-settings-overlay, #x-suite-toast, #tm-preview-container, #grok-tl-picker-overlay, #grok-tl-toast';
      const schedule = () => {
        if (timer) return;
        timer = window.setTimeout(() => requestAnimationFrame(run), Math.max(0, 120 - (performance.now() - last)));
+@@ -3100,11 +3157,14 @@ export default defineContentScript({
+     function onMutations(records: MutationRecord[]) {
++      let routeChanged = false;
+       if (location.href !== href && document.body) {
++        routeChanged = true;
+         detectApp();
+         checkRoute();
+       }
+       let relevant = false;
+       let inLayers = false;
++      let structural = routeChanged;
+       const layersEl = document.getElementById('layers');
+       const posts = new Set<HTMLElement>();
+       const rows = new Set<HTMLElement>();
+@@ -3142,10 +3202,12 @@ export default defineContentScript({
+         if (t.closest?.('[role="group"]')) {
+           const ra = t.closest<HTMLElement>('article');
+           if (ra) rows.add(ra);
++          else structural = true;
+           continue;
+         }
+         const art = t.closest?.<HTMLElement>('article, [role="dialog"]');
+         if (art) dirty.add(art);
+         if (art?.tagName === 'ARTICLE') posts.add(art);
++        else structural = true;
+         for (const n of r.addedNodes) {
+@@ -3206,6 +3268,15 @@ export default defineContentScript({
+         timed('obs.ledger', () => ledger(posts));
+         timed('obs.code', () => codeText(posts));
+         moreMarks(posts);
++        timed('obs.signals', () => signals(posts));
++        timed('obs.watchTranslations', () => watchTranslations(posts));
++      }
++      if (s.enabled && app && rows.size) {
++        const rowOnly = posts.size ? [...rows].filter((a) => !posts.has(a)) : rows;
++        if (rowOnly.length || rowOnly.size) {
++          timed('obs.ledger', () => ledger(rowOnly));
++          timed('obs.signals', () => signals(rowOnly));
++        }
+       }
+       if (s.enabled && app) {
+@@ -3234,7 +3305,8 @@ export default defineContentScript({
+           hoverCardParts();
+         }
+       }
+-      schedule();
++      const needsScan = !app || structural || inLayers || newComposer || folded || upsell || suggested || newRow || (!posts.size && !rows.size);
++      if (needsScan) schedule();
+     }
 @@ -3603,6 +3662,12 @@ function stamp(el: Element, name?: string | null, old?: string | null) {
    }
  }
@@ -373,7 +450,7 @@ index 0000000..56144bc
 +  '// @name         X Minimal Reading Mode (x–minimal)',
 +  '// @name:zh-CN   X 极简阅读模式 (x–minimal)',
 +  '// @namespace    https://github.com/beckyeeky/myGMjs',
-+  `// @version      ${pkg.version}-mygmjs.3`,
++  `// @version      ${pkg.version}-mygmjs.5`,
 +  '// @description  Restyles X (Twitter) as one quiet column in dark or light with words in place of icons; conflict-safe Firefox/Tampermonkey fork of os6/x-minimal.',
 +  '// @description:zh-CN 将 X (Twitter) 重排为安静的单栏极简阅读视图（文字替代图标）；面向 Firefox + Tampermonkey 的 os6/x-minimal 防冲突适配版。',
 +  '// @author       Cody Collier (original); beckyeeky (userscript fork)',

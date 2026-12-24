@@ -2,7 +2,7 @@
 // @name         X Minimal Reading Mode (x–minimal)
 // @name:zh-CN   X 极简阅读模式 (x–minimal)
 // @namespace    https://github.com/beckyeeky/myGMjs
-// @version      1.0.4-mygmjs.4
+// @version      1.0.4-mygmjs.5
 // @description  Restyles X (Twitter) as one quiet column in dark or light with words in place of icons; conflict-safe Firefox/Tampermonkey fork of os6/x-minimal.
 // @description:zh-CN 将 X (Twitter) 重排为安静的单栏极简阅读视图（文字替代图标）；面向 Firefox + Tampermonkey 的 os6/x-minimal 防冲突适配版。
 // @author       Cody Collier (original); beckyeeky (userscript fork)
@@ -7742,17 +7742,14 @@ ${chat_default}`;
       const SHOWROW = /^show (replies|more replies|probable spam|additional replies.*|\d+ more repl(y|ies))$/i;
       let partsPath = location.pathname;
       let recountAt = 0;
-      let sweptAt = 0;
       function scan() {
         if (location.pathname !== partsPath) {
           partsPath = location.pathname;
           recountAt = performance.now() + 1500;
+          if (document.body) sweepMarks(document.body);
         } else if (recountAt && performance.now() > recountAt) {
           recountAt = 0;
           recountParts();
-        } else if (performance.now() - sweptAt > 1e3 && document.body) {
-          sweptAt = performance.now();
-          sweepMarks(document.body);
         }
         sheetsLast();
         detectApp();
@@ -8794,10 +8791,10 @@ ${chat_default}`;
         const m = label.match(new RegExp(`([\\d,.]+)\\s*${word}`, "i"));
         return m ? Number(m[1].replace(/,/g, "")) || 0 : 0;
       }
-      function signals() {
+      function signals(only) {
         if (!s.signal) return;
-        for (const art of document.querySelectorAll("main article")) {
-          if (art.parentElement?.closest("article")) continue;
+        for (const art of only ?? document.querySelectorAll("main article")) {
+          if (!art.isConnected || art.parentElement?.closest("article")) continue;
           const href2 = art.querySelector("time")?.closest("a")?.getAttribute("href") ?? art.closest("[data-href]")?.dataset.href;
           const id = href2?.match(/\/status\/(\d+)/)?.[1];
           if (!id || art.dataset.rxSigId === id) continue;
@@ -8844,9 +8841,10 @@ ${chat_default}`;
         },
         { rootMargin: "0px 0px 600px 0px" }
       );
-      function watchTranslations() {
+      function watchTranslations(only) {
         if (!s.enabled || !s.translate || html2.dataset.xGrokTranslatorReady === "1") return;
-        for (const art of document.querySelectorAll('main article, [aria-modal="true"] article')) {
+        for (const art of only ?? document.querySelectorAll('main article, [aria-modal="true"] article')) {
+          if (!art.isConnected) continue;
           const id = postId(art) ?? "";
           if (art.dataset.rxTrId === id) continue;
           art.dataset.rxTrId = id;
@@ -9486,7 +9484,7 @@ ${chat_default}`;
           if (inset > 0 && inset < 120) box.style.setProperty("--rx-inset", `${inset}px`);
         }
       }
-      const QUIET = '[data-testid="videoPlayer"], [data-testid="videoComponent"], [role="tooltip"], [role="progressbar"], [data-rx-ignore], .tm-screenshot-capture, #minis-x-waterfall-host, #x-suite-settings-overlay, #x-suite-toast, #tm-preview-container, #grok-tl-picker-overlay, #grok-tl-toast';
+      const QUIET = '[data-testid="videoPlayer"], [data-testid="videoComponent"], [role="tooltip"], [role="progressbar"], [data-rx-ignore], rx-sheets, style#x-minimal, .tm-screenshot-capture, #minis-x-waterfall-host, #x-suite-settings-overlay, #x-suite-toast, #tm-preview-container, #grok-tl-picker-overlay, #grok-tl-toast';
       const schedule = () => {
         if (timer) return;
         timer = window.setTimeout(() => requestAnimationFrame(run), Math.max(0, 120 - (performance.now() - last)));
@@ -9558,12 +9556,15 @@ ${chat_default}`;
         row.setAttribute("data-rx-sortrow", "");
       }
       function onMutations(records) {
+        let routeChanged = false;
         if (location.href !== href && document.body) {
+          routeChanged = true;
           detectApp();
           checkRoute();
         }
         let relevant = false;
         let inLayers = false;
+        let structural = routeChanged;
         const layersEl = document.getElementById("layers");
         const posts = /* @__PURE__ */ new Set();
         const rows = /* @__PURE__ */ new Set();
@@ -9601,11 +9602,13 @@ ${chat_default}`;
           if (t.closest?.('[role="group"]')) {
             const ra = t.closest("article");
             if (ra) rows.add(ra);
+            else structural = true;
             continue;
           }
           const art = t.closest?.('article, [role="dialog"]');
           if (art) dirty.add(art);
           if (art?.tagName === "ARTICLE") posts.add(art);
+          else structural = true;
           for (const n of r.addedNodes) {
             if (n.nodeType !== 1 || art) continue;
             const el = n;
@@ -9673,6 +9676,15 @@ ${chat_default}`;
           timed("obs.ledger", () => ledger(posts));
           timed("obs.code", () => codeText(posts));
           moreMarks(posts);
+          timed("obs.signals", () => signals(posts));
+          timed("obs.watchTranslations", () => watchTranslations(posts));
+        }
+        if (s.enabled && app && rows.size) {
+          const rowOnly = posts.size ? [...rows].filter((a) => !posts.has(a)) : rows;
+          if (rowOnly.length || rowOnly.size) {
+            timed("obs.ledger", () => ledger(rowOnly));
+            timed("obs.signals", () => signals(rowOnly));
+          }
         }
         if (s.enabled && app) {
           timed("obs.modules", () => modules());
@@ -9695,7 +9707,8 @@ ${chat_default}`;
             hoverCardParts();
           }
         }
-        schedule();
+        const needsScan = !app || structural || inLayers || newComposer || folded || upsell || suggested || newRow || !posts.size && !rows.size;
+        if (needsScan) schedule();
       }
       setInterval(() => {
         if (location.href !== href) schedule();
