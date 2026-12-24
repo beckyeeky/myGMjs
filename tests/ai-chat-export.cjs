@@ -113,10 +113,11 @@ async function createFixture({ url, html, scriptSrc, title, gmSetClipboard, clip
   }
 
   const NativeBlob = w.Blob;
-  w.Blob = function (parts = [], opts) {
-    const b = new NativeBlob(parts, opts);
-    b._text = parts.map(p => String(p)).join("");
-    return b;
+  w.Blob = class MockBlob extends NativeBlob {
+    constructor(parts = [], opts) {
+      super(parts, opts);
+      this._text = Array.isArray(parts) ? parts.map(p => String(p)).join('') : '';
+    }
   };
   w.URL.createObjectURL = (blob) => {
     const id = `blob:mock-${++blobSeq}`;
@@ -126,7 +127,15 @@ async function createFixture({ url, html, scriptSrc, title, gmSetClipboard, clip
   w.URL.revokeObjectURL = () => {};
   w.HTMLAnchorElement.prototype.click = function () {
     const blob = blobs.get(this.href) || null;
-    downloads.push({ filename: this.download, href: this.href, text: blob ? blob._text : "", type: blob ? blob.type : "" });
+    const text = blob ? blob._text : '';
+    downloads.push({
+      filename: this.download,
+      href: this.href,
+      blob,
+      text,
+      type: blob ? blob.type : '',
+      textPromise: Promise.resolve(text),
+    });
   };
 
   const turndownRules = [];
@@ -152,7 +161,7 @@ async function createFixture({ url, html, scriptSrc, title, gmSetClipboard, clip
     }
   };
   w.TurndownPluginGfm = {};
-  w.html2canvas = async () => ({ toDataURL: () => 'data:image/png;base64,AA==' });
+  w.html2canvas = async () => ({ width: 800, height: 600, toDataURL: () => 'data:image/png;base64,AA==' });
 
   w.scrollTo = () => {};
   // jsdom has no layout-backed innerText.
@@ -215,9 +224,9 @@ test('Gemini Chat Copier mounts toolbar and works under strict Trusted Types', a
 
     const bar = doc.querySelector('.gcc-bar');
     assert.ok(bar, '.gcc-bar toolbar should be mounted');
-    assert.equal(bar.querySelectorAll('.gcc-bar-panel button').length, 6);
-    assert.equal(bar.querySelectorAll('button').length, 7);
-    assert.equal(bar.querySelectorAll('button svg').length, 7, 'all 7 buttons should have SVG icons');
+    assert.equal(bar.querySelectorAll('.gcc-bar-panel button').length, 7);
+    assert.equal(bar.querySelectorAll('button').length, 8);
+    assert.equal(bar.querySelectorAll('button svg').length, 8, 'all 8 buttons should have SVG icons');
     assert.ok(f.logs.some(l => l.includes('Ready ✓')), 'Ready log should be emitted');
 
     // Copy action extracts multiline <br> user prompt + model response and restores button content
@@ -290,9 +299,9 @@ test('Grok Chat Copier mounts toolbar and works under strict Trusted Types', asy
 
     const bar = doc.querySelector('.gxc-bar');
     assert.ok(bar, '.gxc-bar toolbar should be mounted');
-    assert.equal(bar.querySelectorAll('.gxc-bar-panel button').length, 6);
-    assert.equal(bar.querySelectorAll('button').length, 7);
-    assert.equal(bar.querySelectorAll('button svg').length, 7);
+    assert.equal(bar.querySelectorAll('.gxc-bar-panel button').length, 7);
+    assert.equal(bar.querySelectorAll('button').length, 8);
+    assert.equal(bar.querySelectorAll('button svg').length, 8);
     assert.ok(f.logs.some(l => l.includes('Ready ✓')));
 
     const copyBtn = bar.querySelector('.gxc-btn-primary');
@@ -578,6 +587,453 @@ test('Gemini Chat Copier is disabled on /agent subpages (direct load and SPA nav
   }
 });
 
+// =========================================================================
+//  Segmented PNG Capture Tests (Gemini & Grok)
+// =========================================================================
+function setBoxMetrics(el, { top = 0, width = 1000, height = 100, scrollHeight = height, clientHeight = height, scrollWidth = width, clientWidth = width }) {
+  el.getBoundingClientRect = () => ({
+    top,
+    bottom: top + height,
+    left: 0,
+    right: width,
+    width,
+    height,
+    x: 0,
+    y: top,
+  });
+  Object.defineProperty(el, 'scrollHeight', { configurable: true, get: () => scrollHeight });
+  Object.defineProperty(el, 'clientHeight', { configurable: true, get: () => clientHeight });
+  Object.defineProperty(el, 'scrollWidth', { configurable: true, get: () => scrollWidth });
+  Object.defineProperty(el, 'clientWidth', { configurable: true, get: () => clientWidth });
+}
+
+function captureDownloads(w) {
+  const downloads = [];
+  const origClick = w.HTMLAnchorElement.prototype.click;
+  w.HTMLAnchorElement.prototype.click = function () {
+    downloads.push({ download: this.download, href: this.href });
+  };
+  return {
+    downloads,
+    restore() { w.HTMLAnchorElement.prototype.click = origClick; },
+  };
+}
+
+const SCREENSHOT_PLATFORMS = [
+  {
+    name: 'Gemini',
+    prefix: 'gcc',
+    url: 'https://gemini.google.com/app/ss-test',
+    title: 'Long Chat - Google Gemini',
+    scriptSrc: geminiSrc,
+    buildHtml(turnSpecs, extraBody = '') {
+      const turnsHtml = turnSpecs.map((t, i) => `
+        <div class="conversation-container" data-turn="${i}">
+          <user-query><div class="query-text">User ${i}</div></user-query>
+          <model-response><message-content><div class="markdown markdown-main-panel">
+            <p>Model ${i}</p>${t.extraHtml || ''}
+          </div></message-content></model-response>
+        </div>`).join('');
+      return `<!doctype html><html><head></head><body>
+        <main><chat-window><infinite-scroller style="overflow:auto; max-height:600px;">
+          ${turnsHtml}
+        </infinite-scroller></chat-window></main>${extraBody}
+      </body></html>`;
+    },
+    getTarget: (doc) => doc.querySelector('chat-window'),
+    getScroller: (doc) => doc.querySelector('infinite-scroller'),
+    getTurnNodes: (doc) => Array.from(doc.querySelectorAll('.conversation-container')),
+  },
+  {
+    name: 'Grok',
+    prefix: 'gxc',
+    url: 'https://grok.com/c/ss-test',
+    title: 'Long Chat - Grok',
+    scriptSrc: grokSrc,
+    buildHtml(turnSpecs, extraBody = '') {
+      const turnsHtml = turnSpecs.map((t, i) => `
+        <div id="response-${i * 2 + 1}" class="message-row items-end" data-message-author-role="user" data-turn-u="${i}">
+          <div class="message-bubble">User ${i}</div>
+        </div>
+        <div id="response-${i * 2 + 2}" class="message-row items-start" data-message-author-role="assistant" data-turn-m="${i}">
+          <div class="response-content-markdown"><p>Grok ${i}</p>${t.extraHtml || ''}</div>
+        </div>`).join('');
+      return `<!doctype html><html><head></head><body>
+        <main style="overflow:auto; max-height:600px;">
+          ${turnsHtml}
+        </main>${extraBody}
+      </body></html>`;
+    },
+    getTarget: (doc) => doc.querySelector('main'),
+    getScroller: (doc) => doc.querySelector('main'),
+    getTurnNodes: (doc) => {
+      const out = [];
+      for (let i = 0; ; i++) {
+        const u = doc.querySelector(`[data-turn-u="${i}"]`);
+        const m = doc.querySelector(`[data-turn-m="${i}"]`);
+        if (!u && !m) break;
+        out.push({ u, m });
+      }
+      return out;
+    },
+  },
+];
+
+function applyTurnBoxes(platform, doc, turnSpecs) {
+  const nodes = platform.getTurnNodes(doc);
+  turnSpecs.forEach((spec, i) => {
+    const n = nodes[i];
+    if (platform.name === 'Gemini') {
+      setBoxMetrics(n, { top: spec.top, width: 1000, height: spec.bottom - spec.top });
+    } else {
+      const mid = spec.top + Math.floor((spec.bottom - spec.top) * 0.3);
+      setBoxMetrics(n.u, { top: spec.top, width: 1000, height: mid - spec.top });
+      setBoxMetrics(n.m, { top: mid, width: 1000, height: spec.bottom - mid });
+    }
+  });
+}
+
+function isProgressHidden(doc, prefix) {
+  const el = doc.querySelector(`.${prefix}-progress`);
+  return !el || el.style.display === 'none';
+}
+
+test('Gemini and Grok short chats download a single PNG and restore scroll container state', async () => {
+  for (const p of SCREENSHOT_PLATFORMS) {
+    const turnSpecs = [
+      { top: 0, bottom: 400 },
+      { top: 420, bottom: 900 },
+    ];
+    const f = await createFixture({
+      url: p.url,
+      title: p.title,
+      scriptSrc: p.scriptSrc,
+      html: p.buildHtml(turnSpecs),
+    });
+    const dl = captureDownloads(f.w);
+    try {
+      const doc = f.w.document;
+      const target = p.getTarget(doc);
+      const scroller = p.getScroller(doc);
+
+      Object.defineProperty(f.w, 'devicePixelRatio', { configurable: true, value: 2 });
+      setBoxMetrics(target, { top: 0, width: 1000, height: 900, scrollHeight: 900, clientHeight: 500 });
+      if (scroller !== target) {
+        setBoxMetrics(scroller, { top: 0, width: 1000, height: 500, scrollHeight: 900, clientHeight: 500 });
+      }
+      applyTurnBoxes(p, doc, turnSpecs);
+
+      scroller.style.overflow = 'auto';
+      scroller.style.maxHeight = '500px';
+      scroller.scrollTop = 250;
+
+      let sawScrollTopZero = false;
+      let currentScrollTop = 250;
+      Object.defineProperty(scroller, 'scrollTop', {
+        configurable: true,
+        get: () => currentScrollTop,
+        set: (v) => {
+          currentScrollTop = v;
+          if (v === 0) sawScrollTopZero = true;
+        },
+      });
+
+      const calls = [];
+      f.w.html2canvas = async (_el, opts) => {
+        calls.push(opts);
+        return { width: 2000, height: 1800, toDataURL: () => 'data:image/png;base64,iVBORw0KGgo=' };
+      };
+
+      const ssBtn = doc.querySelector(`.${p.prefix}-bar button[title="截图保存为 PNG"]`);
+      assert.ok(ssBtn, `${p.name} screenshot button must exist`);
+      ssBtn.click();
+
+      await waitFor(() => dl.downloads.length === 1 && isProgressHidden(doc, p.prefix), 3000);
+      assert.equal(sawScrollTopZero, true, `${p.name} autoScroll should scroll to top before capture`);
+      assert.equal(calls.length, 1, `${p.name} short chat should call html2canvas once`);
+      assert.equal(calls[0].y, undefined, `${p.name} single-part capture should capture full target`);
+      assert.equal(dl.downloads.length, 1);
+      assert.match(dl.downloads[0].download, /^\d{4}-\d{2}-\d{2}_Long_Chat\.png$/);
+      assert.doesNotMatch(dl.downloads[0].download, /_part\d+\.png$/);
+
+      // Scroll container styles and scrollTop restored
+      assert.equal(scroller.style.overflow, 'auto');
+      assert.equal(scroller.style.maxHeight, '500px');
+      assert.equal(scroller.scrollTop, 250);
+      assert.equal(isProgressHidden(doc, p.prefix), true);
+      assert.equal(f.errors.length, 0);
+    } finally {
+      dl.restore();
+      f.cleanup();
+    }
+  }
+});
+
+test('Gemini and Grok long chats split at turn boundaries and download sequential numbered PNGs', async () => {
+  for (const p of SCREENSHOT_PLATFORMS) {
+    // At width=1000 and dpr=2, maxPartCssHeight = 16000 / 2 = 8000.
+    // Turns: [0..3500], [3600..7200], [7300..13000], [13100..19500]
+    // Expected parts:
+    //   Part 1: turns 0+1 -> y=0, height=7200
+    //   Part 2: turn 2    -> y=7300, height=5700
+    //   Part 3: turn 3    -> y=13100, height=6400
+    const turnSpecs = [
+      { top: 0, bottom: 3500 },
+      { top: 3600, bottom: 7200 },
+      { top: 7300, bottom: 13000 },
+      { top: 13100, bottom: 19500 },
+    ];
+    const f = await createFixture({
+      url: p.url,
+      title: p.title,
+      scriptSrc: p.scriptSrc,
+      html: p.buildHtml(turnSpecs),
+    });
+    const dl = captureDownloads(f.w);
+    try {
+      const doc = f.w.document;
+      const target = p.getTarget(doc);
+      const scroller = p.getScroller(doc);
+
+      Object.defineProperty(f.w, 'devicePixelRatio', { configurable: true, value: 2 });
+      setBoxMetrics(target, { top: 0, width: 1000, height: 19500, scrollHeight: 19500, clientHeight: 600 });
+      if (scroller !== target) {
+        setBoxMetrics(scroller, { top: 0, width: 1000, height: 600, scrollHeight: 19500, clientHeight: 600 });
+      }
+      applyTurnBoxes(p, doc, turnSpecs);
+
+      const calls = [];
+      const progressSnapshots = [];
+      f.w.html2canvas = async (_el, opts) => {
+        calls.push({ x: opts.x, y: opts.y, width: opts.width, height: opts.height, scale: opts.scale });
+        const prog = doc.querySelector(`.${p.prefix}-progress`);
+        if (prog) progressSnapshots.push(prog.textContent);
+        return {
+          width: Math.round((opts.width || 1000) * opts.scale),
+          height: Math.round((opts.height || 1000) * opts.scale),
+          toDataURL: () => 'data:image/png;base64,iVBORw0KGgo=',
+        };
+      };
+
+      doc.querySelector(`.${p.prefix}-bar button[title="截图保存为 PNG"]`).click();
+      await waitFor(() => dl.downloads.length === 3 && isProgressHidden(doc, p.prefix), 4000);
+
+      assert.equal(calls.length, 3, `${p.name} should split 4 tall turns into 3 parts`);
+      assert.deepEqual(calls.map(c => [c.y, c.height]), [
+        [0, 7200],
+        [7300, 5700],
+        [13100, 6400],
+      ], `${p.name} parts must split cleanly at turn boundaries`);
+
+      for (const c of calls) {
+        assert.ok(c.height * c.scale <= 16000, `${p.name} output height must stay <= 16000px`);
+      }
+
+      assert.deepEqual(
+        dl.downloads.map(d => d.download.replace(/^\d{4}-\d{2}-\d{2}_/, '')),
+        ['Long_Chat_part1.png', 'Long_Chat_part2.png', 'Long_Chat_part3.png'],
+        `${p.name} should download sequential numbered PNG files`
+      );
+      assert.ok(progressSnapshots.some(t => t.includes('(1/3)')));
+      assert.ok(progressSnapshots.some(t => t.includes('(3/3)')));
+      assert.equal(isProgressHidden(doc, p.prefix), true);
+      assert.equal(f.errors.length, 0);
+    } finally {
+      dl.restore();
+      f.cleanup();
+    }
+  }
+});
+
+test('Gemini and Grok slice a single oversized turn into bounded sub-parts', async () => {
+  for (const p of SCREENSHOT_PLATFORMS) {
+    // One turn of height 18500 at dpr=2 (maxPartCssHeight=8000) -> 3 slices: 8000, 8000, 2500
+    const turnSpecs = [{ top: 0, bottom: 18500 }];
+    const f = await createFixture({
+      url: p.url,
+      title: p.title,
+      scriptSrc: p.scriptSrc,
+      html: p.buildHtml(turnSpecs),
+    });
+    const dl = captureDownloads(f.w);
+    try {
+      const doc = f.w.document;
+      const target = p.getTarget(doc);
+      const scroller = p.getScroller(doc);
+
+      Object.defineProperty(f.w, 'devicePixelRatio', { configurable: true, value: 2 });
+      setBoxMetrics(target, { top: 0, width: 1000, height: 18500, scrollHeight: 18500, clientHeight: 600 });
+      if (scroller !== target) {
+        setBoxMetrics(scroller, { top: 0, width: 1000, height: 600, scrollHeight: 18500, clientHeight: 600 });
+      }
+      applyTurnBoxes(p, doc, turnSpecs);
+
+      const slices = [];
+      f.w.html2canvas = async (_el, opts) => {
+        slices.push([opts.y, opts.height]);
+        return { width: 2000, height: opts.height * 2, toDataURL: () => 'data:image/png;base64,iVBORw0KGgo=' };
+      };
+
+      doc.querySelector(`.${p.prefix}-bar button[title="截图保存为 PNG"]`).click();
+      await waitFor(() => dl.downloads.length === 3 && isProgressHidden(doc, p.prefix), 4000);
+
+      assert.deepEqual(slices, [
+        [0, 8000],
+        [8000, 8000],
+        [16000, 2500],
+      ], `${p.name} oversized turn must be sliced into bounded sub-parts`);
+      assert.equal(f.errors.length, 0);
+    } finally {
+      dl.restore();
+      f.cleanup();
+    }
+  }
+});
+
+test('Gemini and Grok restore scroll styles, scrollTop, progress banner, and busyCount when html2canvas throws', async () => {
+  for (const p of SCREENSHOT_PLATFORMS) {
+    const turnSpecs = [{ top: 0, bottom: 800 }];
+    const f = await createFixture({
+      url: p.url,
+      title: p.title,
+      scriptSrc: p.scriptSrc,
+      html: p.buildHtml(turnSpecs),
+    });
+    const dl = captureDownloads(f.w);
+    try {
+      const doc = f.w.document;
+      const target = p.getTarget(doc);
+      const scroller = p.getScroller(doc);
+      const bar = doc.querySelector(`.${p.prefix}-bar`);
+
+      setBoxMetrics(target, { top: 0, width: 1000, height: 800, scrollHeight: 800, clientHeight: 400 });
+      if (scroller !== target) {
+        setBoxMetrics(scroller, { top: 0, width: 1000, height: 400, scrollHeight: 800, clientHeight: 400 });
+      }
+      applyTurnBoxes(p, doc, turnSpecs);
+
+      scroller.style.overflow = 'scroll';
+      scroller.style.maxHeight = '420px';
+      scroller.scrollTop = 310;
+
+      f.w.html2canvas = async () => {
+        throw new Error('simulated canvas failure');
+      };
+
+      doc.querySelector(`.${p.prefix}-bar button[title="截图保存为 PNG"]`).click();
+      const toast = await waitFor(() => doc.querySelector(`.${p.prefix}-toast.error`), 3000);
+
+      assert.ok(toast, `${p.name} should show error toast on failure`);
+      assert.match(toast.textContent, /simulated canvas failure/);
+      assert.equal(dl.downloads.length, 0);
+      assert.equal(scroller.style.overflow, 'scroll', `${p.name} must restore overflow in finally`);
+      assert.equal(scroller.style.maxHeight, '420px', `${p.name} must restore maxHeight in finally`);
+      assert.equal(scroller.scrollTop, 310, `${p.name} must restore scrollTop in finally`);
+      assert.equal(isProgressHidden(doc, p.prefix), true, `${p.name} must hide progress banner in finally`);
+
+      // Verify busyCount was reset (toolbar auto-hides back to expanded=false)
+      await waitFor(() => bar.dataset.expanded === 'false', 1500);
+      assert.equal(bar.dataset.expanded, 'false', `${p.name} busyCount must be reset so auto-hide works`);
+
+      // Verify subsequent capture is not stuck and rejects 0x0 canvas cleanly
+      f.w.html2canvas = async () => ({ width: 0, height: 0, toDataURL: () => 'data:,' });
+      doc.querySelector(`.${p.prefix}-bar button[title="截图保存为 PNG"]`).click();
+      const invalidToast = await waitFor(() => {
+        const t = doc.querySelector(`.${p.prefix}-toast.error`);
+        return t && t.textContent.includes('0×0') ? t : null;
+      }, 3000);
+      assert.ok(invalidToast, `${p.name} must reject 0x0 canvas with clear error toast`);
+      assert.equal(dl.downloads.length, 0);
+      assert.equal(f.errors.length, 0);
+    } finally {
+      dl.restore();
+      f.cleanup();
+    }
+  }
+});
+
+test('Gemini and Grok replace CORS-blocked images with placeholders in onclone without mutating live DOM', async () => {
+  for (const p of SCREENSHOT_PLATFORMS) {
+    const sameOriginUrl = new URL('/assets/ok.png', p.url).href;
+    const blockedUrl = 'https://blocked-cors.example.com/chart.png';
+    const turnSpecs = [
+      {
+        top: 0,
+        bottom: 600,
+        extraHtml: `<img class="ok-img" src="${sameOriginUrl}" alt="Safe"><img class="cors-img" src="${blockedUrl}" alt="Blocked Chart" width="240" height="120">`,
+      },
+    ];
+    const f = await createFixture({
+      url: p.url,
+      title: p.title,
+      scriptSrc: p.scriptSrc,
+      html: p.buildHtml(turnSpecs),
+    });
+    const dl = captureDownloads(f.w);
+    try {
+      const doc = f.w.document;
+      const target = p.getTarget(doc);
+      const scroller = p.getScroller(doc);
+
+      setBoxMetrics(target, { top: 0, width: 1000, height: 600, scrollHeight: 600, clientHeight: 400 });
+      if (scroller !== target) {
+        setBoxMetrics(scroller, { top: 0, width: 1000, height: 400, scrollHeight: 600, clientHeight: 400 });
+      }
+      applyTurnBoxes(p, doc, turnSpecs);
+
+      // Mark same-origin image as loaded
+      const okImg = doc.querySelector('img.ok-img');
+      Object.defineProperty(okImg, 'complete', { configurable: true, get: () => true });
+      Object.defineProperty(okImg, 'naturalWidth', { configurable: true, get: () => 200 });
+
+      // Simulate CORS error when probing blockedUrl
+      f.w.Image = class MockImage {
+        set src(val) {
+          this._src = val;
+          setTimeout(() => {
+            if (val.includes('blocked-cors.example.com')) this.onerror?.();
+            else this.onload?.();
+          }, 0);
+        }
+      };
+
+      let clonedBlockedImgsRemaining = -1;
+      let clonedOkImgsRemaining = -1;
+      let placeholderText = '';
+
+      f.w.html2canvas = async (el, opts) => {
+        const clonedDoc = doc.implementation.createHTMLDocument('clone');
+        const clonedTarget = clonedDoc.importNode(el, true);
+        clonedDoc.body.appendChild(clonedTarget);
+        if (typeof opts.onclone === 'function') {
+          opts.onclone(clonedDoc, clonedTarget);
+        }
+        clonedBlockedImgsRemaining = clonedTarget.querySelectorAll('img.cors-img').length;
+        clonedOkImgsRemaining = clonedTarget.querySelectorAll('img.ok-img').length;
+        const ph = clonedTarget.querySelector(`.${p.prefix}-img-placeholder`);
+        placeholderText = ph ? ph.textContent : '';
+        return { width: 1000, height: 600, toDataURL: () => 'data:image/png;base64,iVBORw0KGgo=' };
+      };
+
+      doc.querySelector(`.${p.prefix}-bar button[title="截图保存为 PNG"]`).click();
+      await waitFor(() => dl.downloads.length === 1 && isProgressHidden(doc, p.prefix), 3000);
+
+      assert.equal(clonedBlockedImgsRemaining, 0, `${p.name} blocked cross-origin img must be replaced in clone`);
+      assert.equal(clonedOkImgsRemaining, 1, `${p.name} same-origin loaded img must be preserved in clone`);
+      assert.match(placeholderText, /Blocked Chart/, `${p.name} placeholder should include alt text`);
+
+      // Live page DOM must remain untouched (no placeholder or removed img)
+      assert.equal(doc.querySelectorAll('img.cors-img').length, 1, `${p.name} live DOM img must not be mutated`);
+      assert.equal(doc.querySelector(`.${p.prefix}-img-placeholder`), null, `${p.name} must not leave placeholder in live DOM`);
+      assert.equal(dl.downloads.length, 1);
+      assert.equal(f.errors.length, 0);
+    } finally {
+      dl.restore();
+      f.cleanup();
+    }
+  }
+});
+
 test('Gemini Chat Copier extracts luminous aria-hidden query-text-line prompts and registers turndownPluginGfm.gfm', async () => {
   const f = await createFixture({
     url: 'https://gemini.google.com/app/luminous-prompt',
@@ -751,11 +1207,21 @@ test('Gemini Chat Copier v3.3.0 supports /u/*/app, /gem/*, /share/*, query-text-
 
     assert.match(copied, /title: "Quantum Notes"/);
     assert.match(copied, /First paragraph\nSecond paragraph/);
-    assert.doesNotMatch(copied, /Hidden chain of thought/);
+    assert.match(copied, /<details>\n<summary>Thinking<\/summary>\n\nHidden chain of thought\n\n<\/details>/);
+    assert.equal((copied.match(/Hidden chain of thought/g) || []).length, 1, 'model-thoughts must not duplicate into main answer');
     assert.doesNotMatch(copied, /Disclaimer text/);
     assert.match(copied, /\$E=mc\^2\$/);
     assert.match(copied, /\$\$\\int_0\^1 x\\,dx = \\frac\{1\}\{2\}\$\$/);
     assert.match(copied, /```c\+\+\nint main\(\) \{ return 0; \}\n```/);
+
+    // When includeThinking is disabled, model-thoughts is filtered out completely
+    doc.querySelector('.gcc-bar button[title="设置"]').click();
+    doc.querySelector('#gcc-thinking').checked = false;
+    doc.querySelector('#gcc-save').click();
+    f.clearClipboard();
+    copyBtn.click();
+    const copiedNoThinking = await waitFor(() => f.getClipboard());
+    assert.doesNotMatch(copiedNoThinking, /Hidden chain of thought/);
     assert.equal(f.errors.length, 0);
   } finally {
     f.cleanup();
@@ -1260,7 +1726,6 @@ test('Gemini and Grok avoid whole-document MutationObserver and fire 0 streaming
     }
   }
 });
-
 test('Gemini and Grok pause keep-alive in hidden tabs and resume with immediate sync on visibilitychange', async () => {
   const configs = [
     {
@@ -1872,6 +2337,473 @@ test('Gemini and Grok preview downloads pass exact MIME types and modals close o
       doc.dispatchEvent(hostEsc);
       assert.equal(hostEsc.defaultPrevented, false, `${cfg.name} must not intercept unrelated host Escape events`);
       assert.equal(f.errors.length, 0);
+    } finally {
+      f.cleanup();
+    }
+  }
+});
+
+test('Gemini Chat Copier exports thinking blocks across formats and respects includeThinking toggle', async () => {
+  const html = `<!doctype html><html><head></head><body>
+    <main>
+      <div class="conversation-container">
+        <user-query><div class="query-text">Solve 2 + 2</div></user-query>
+        <model-response>
+          <model-thoughts>
+            <button class="thoughts-header-button">Thought for 12s</button>
+            <div class="thoughts-content">
+              <div class="markdown"><p>Step 1: Add 2 and 2 to get 4.</p></div>
+            </div>
+          </model-thoughts>
+          <message-content>
+            <div class="markdown markdown-main-panel"><p>The answer is 4.</p></div>
+          </message-content>
+        </model-response>
+      </div>
+    </main>
+  </body></html>`;
+
+  const f = await createFixture({
+    url: 'https://gemini.google.com/app/thinking-test',
+    title: 'Thinking Test - Google Gemini',
+    scriptSrc: geminiSrc,
+    html,
+  });
+
+  try {
+    const doc = f.w.document;
+    const bar = doc.querySelector('.gcc-bar');
+    const select = bar.querySelector('.gcc-select');
+    const copyBtn = bar.querySelector('.gcc-btn-primary');
+
+    const copyFormat = async (fmt) => {
+      select.value = fmt;
+      select.dispatchEvent(new f.w.Event('change', { bubbles: true }));
+      const prev = f.getClipboard();
+      f.clearClipboard();
+      copyBtn.click();
+      const out = await waitFor(() => f.getClipboard());
+      assert.ok(out && out !== prev, `expected non-empty output for ${fmt}`);
+      return out;
+    };
+
+    // 1. Default includeThinking=true exports across all 4 formats
+    const md = await copyFormat('md');
+    assert.match(md, /<details>\n<summary>Thought for 12s<\/summary>\n\nStep 1: Add 2 and 2 to get 4\.\n\n<\/details>\n\nThe answer is 4\./);
+    assert.equal((md.match(/Step 1: Add 2 and 2 to get 4\./g) || []).length, 1, 'reasoning should not be duplicated');
+
+    const htmlOut = await copyFormat('html');
+    assert.match(htmlOut, /<details class="thinking-block"><summary>Thought for 12s<\/summary><div class="thinking-body markdown-body">\s*<div class="markdown"><p>Step 1: Add 2 and 2 to get 4\.<\/p><\/div>\s*<\/div><\/details>/);
+    assert.match(htmlOut, /details\.thinking-block \{[^}]*var\(--border\)/);
+    assert.match(htmlOut, /The answer is 4\./);
+
+    const jsonOut = JSON.parse(await copyFormat('json'));
+    assert.equal(jsonOut.messages.length, 2);
+    assert.equal('thinking' in jsonOut.messages[0], false);
+    assert.equal(jsonOut.messages[1].role, 'assistant');
+    assert.equal(jsonOut.messages[1].content, 'The answer is 4.');
+    assert.equal(jsonOut.messages[1].thinking, 'Step 1: Add 2 and 2 to get 4.');
+
+    const txtOut = await copyFormat('txt');
+    assert.match(txtOut, /Gemini:\n\[Thinking\] \(Thought for 12s\)\nStep 1: Add 2 and 2 to get 4\.\n\nThe answer is 4\./);
+
+    // 1b. Selective export via Outline modal (extractAllTurns('all')) preserves thinking in md & html
+    select.value = 'md';
+    select.dispatchEvent(new f.w.Event('change', { bubbles: true }));
+    bar.querySelector('.gcc-btn-outline').click();
+    let ov = await waitFor(() => doc.querySelector('.gcc-outline-overlay'));
+    f.clearClipboard();
+    ov.querySelector('#gcc-outline-copy').click();
+    const outlineMd = await waitFor(() => f.getClipboard());
+    assert.match(outlineMd, /<summary>Thought for 12s<\/summary>/);
+    assert.match(outlineMd, /Step 1: Add 2 and 2 to get 4\./);
+
+    // 2. Settings toggle persists false and omits thinking across all formats
+    bar.querySelector('button[title="设置"]').click();
+    const toggle = doc.querySelector('#gcc-thinking');
+    assert.ok(toggle, '#gcc-thinking toggle should exist in Settings');
+    assert.equal(toggle.checked, true);
+    toggle.checked = false;
+    doc.querySelector('#gcc-save').click();
+    assert.equal(JSON.parse(f.store.get('gcc_includeThinking')), false);
+
+    const mdOff = await copyFormat('md');
+    assert.doesNotMatch(mdOff, /<details>/);
+    assert.doesNotMatch(mdOff, /Step 1: Add 2 and 2/);
+    assert.match(mdOff, /The answer is 4\./);
+
+    const htmlOff = await copyFormat('html');
+    assert.doesNotMatch(htmlOff, /thinking-block/);
+    assert.doesNotMatch(htmlOff, /Step 1: Add 2 and 2/);
+
+    const jsonOff = JSON.parse(await copyFormat('json'));
+    assert.equal('thinking' in jsonOff.messages[1], false);
+    assert.equal(jsonOff.messages[1].content, 'The answer is 4.');
+
+    const txtOff = await copyFormat('txt');
+    assert.doesNotMatch(txtOff, /\[Thinking\]/);
+    assert.doesNotMatch(txtOff, /Step 1: Add 2 and 2/);
+
+    // 3. Reset restores includeThinking to true
+    bar.querySelector('button[title="设置"]').click();
+    doc.querySelector('#gcc-reset').click();
+    assert.equal(JSON.parse(f.store.get('gcc_includeThinking')), true);
+    assert.equal(f.errors.length, 0);
+  } finally {
+    f.cleanup();
+  }
+});
+
+test('Grok Chat Copier exports Think Mode blocks across formats without leaking into primary response', async () => {
+  const html = `<!doctype html><html><head></head><body>
+    <main>
+      <div id="response-1" class="message-row items-end" data-message-author-role="user">
+        <div class="message-bubble">Why is the sky blue?</div>
+      </div>
+      <div id="response-2" class="message-row items-start" data-message-author-role="assistant">
+        <div class="thinking-container">
+          <button>Thought for 8s</button>
+          <div class="thinking-content">
+            <div class="response-content-markdown"><p>Consider Rayleigh scattering of short wavelengths.</p></div>
+          </div>
+        </div>
+        <div class="response-content-markdown"><p>Because of Rayleigh scattering.</p></div>
+      </div>
+    </main>
+  </body></html>`;
+
+  const f = await createFixture({
+    url: 'https://grok.com/c/think-mode',
+    title: 'Rayleigh - Grok',
+    scriptSrc: grokSrc,
+    html,
+  });
+
+  try {
+    const doc = f.w.document;
+    const bar = doc.querySelector('.gxc-bar');
+    const select = bar.querySelector('.gxc-select');
+    const copyBtn = bar.querySelector('.gxc-btn-primary');
+
+    const copyFormat = async (fmt) => {
+      select.value = fmt;
+      select.dispatchEvent(new f.w.Event('change', { bubbles: true }));
+      f.clearClipboard();
+      copyBtn.click();
+      return waitFor(() => f.getClipboard());
+    };
+
+    const md = await copyFormat('md');
+    assert.match(md, /<details>\n<summary>Thought for 8s<\/summary>\n\nConsider Rayleigh scattering of short wavelengths\.\n\n<\/details>\n\nBecause of Rayleigh scattering\./);
+    assert.equal((md.match(/Consider Rayleigh scattering/g) || []).length, 1);
+
+    const htmlOut = await copyFormat('html');
+    assert.match(htmlOut, /<details class="thinking-block"><summary>Thought for 8s<\/summary>/);
+    assert.match(htmlOut, /Consider Rayleigh scattering of short wavelengths\./);
+    assert.match(htmlOut, /Because of Rayleigh scattering\./);
+
+    const jsonOut = JSON.parse(await copyFormat('json'));
+    assert.equal(jsonOut.messages[1].content, 'Because of Rayleigh scattering.');
+    assert.equal(jsonOut.messages[1].thinking, 'Consider Rayleigh scattering of short wavelengths.');
+
+    const txtOut = await copyFormat('txt');
+    assert.match(txtOut, /Grok:\n\[Thinking\] \(Thought for 8s\)\nConsider Rayleigh scattering of short wavelengths\.\n\nBecause of Rayleigh scattering\./);
+
+    // Disable thinking in Settings and verify omission + Reset restoration
+    bar.querySelector('button[title="设置"]').click();
+    const toggle = doc.querySelector('#gxc-thinking');
+    assert.ok(toggle);
+    assert.equal(toggle.checked, true);
+    toggle.checked = false;
+    doc.querySelector('#gxc-save').click();
+    assert.equal(JSON.parse(f.store.get('gxc_includeThinking')), false);
+
+    const jsonOff = JSON.parse(await copyFormat('json'));
+    assert.equal('thinking' in jsonOff.messages[1], false);
+    assert.equal(jsonOff.messages[1].content, 'Because of Rayleigh scattering.');
+
+    bar.querySelector('button[title="设置"]').click();
+    doc.querySelector('#gxc-reset').click();
+    assert.equal(JSON.parse(f.store.get('gxc_includeThinking')), true);
+    assert.equal(f.errors.length, 0);
+  } finally {
+    f.cleanup();
+  }
+});
+
+test('Collapsed empty reasoning panels and standard chats skip thinking cleanly without DOM mutation', async () => {
+  const cases = [
+    {
+      name: 'Gemini collapsed empty thinking',
+      url: 'https://gemini.google.com/app/collapsed',
+      scriptSrc: geminiSrc,
+      prefix: 'gcc',
+      html: `<!doctype html><html><head></head><body><main><div class="conversation-container">
+        <user-query><div class="query-text">Hi</div></user-query>
+        <model-response>
+          <model-thoughts>
+            <button class="thoughts-header-button">Thought for 5s</button>
+            <div class="thoughts-content"></div>
+          </model-thoughts>
+          <message-content><div class="markdown markdown-main-panel"><p>Plain answer</p></div></message-content>
+        </model-response>
+      </div></main></body></html>`,
+    },
+    {
+      name: 'Grok collapsed empty thinking',
+      url: 'https://grok.com/c/collapsed',
+      scriptSrc: grokSrc,
+      prefix: 'gxc',
+      html: `<!doctype html><html><head></head><body><main>
+        <div id="response-1" class="message-row items-end" data-message-author-role="user"><div class="message-bubble">Hi</div></div>
+        <div id="response-2" class="message-row items-start" data-message-author-role="assistant">
+          <div class="thinking-container"><button>Thought for 5s</button><div class="thinking-content"></div></div>
+          <div class="response-content-markdown"><p>Plain answer</p></div>
+        </div>
+      </main></body></html>`,
+    },
+  ];
+
+  for (const c of cases) {
+    const f = await createFixture({ url: c.url, scriptSrc: c.scriptSrc, html: c.html });
+    try {
+      const doc = f.w.document;
+      let clicked = false;
+      const toggleBtn = doc.querySelector('main button');
+      toggleBtn.addEventListener('click', () => { clicked = true; });
+
+      const bar = doc.querySelector(`.${c.prefix}-bar`);
+      const select = bar.querySelector(`.${c.prefix}-select`);
+      const copyBtn = bar.querySelector(`.${c.prefix}-btn-primary`);
+
+      select.value = 'json';
+      select.dispatchEvent(new f.w.Event('change', { bubbles: true }));
+      copyBtn.click();
+      const rawJson = await waitFor(() => f.getClipboard());
+      const parsed = JSON.parse(rawJson);
+
+      assert.equal(clicked, false, `${c.name}: must not click page controls`);
+      assert.equal('thinking' in parsed.messages[1], false, `${c.name}: must omit empty thinking field`);
+      assert.equal(parsed.messages[1].content, 'Plain answer');
+      assert.ok(f.logs.some(l => /no rendered content/i.test(l)), `${c.name}: should log warning for empty collapsed thinking`);
+      assert.equal(f.errors.length, 0);
+    } finally {
+      f.cleanup();
+    }
+  }
+});
+
+test('Gemini and Grok searchable outline modal supports filtering, bulk actions, jump, selective export across all formats, and auto-hide restore', async () => {
+  const configs = [
+    {
+      name: 'Gemini',
+      url: 'https://gemini.google.com/app/outline-test',
+      title: 'SQLite WAL Notes - Google Gemini',
+      scriptSrc: geminiSrc,
+      prefix: 'gcc',
+      html: `<!doctype html><html><head></head><body><main>
+        <div class="conversation-container" id="turn-1">
+          <user-query><div class="query-text">Compare SQLite WAL mode vs PostgreSQL</div></user-query>
+          <model-response><message-content><div class="markdown markdown-main-panel"><p>SQLite WAL mode excels for local storage.</p></div></message-content></model-response>
+        </div>
+        <div class="conversation-container" id="turn-2">
+          <user-query><div class="query-text">Show a benchmark script in Python</div></user-query>
+          <model-response><message-content><div class="markdown markdown-main-panel"><p>Here is a Python benchmark snippet.</p></div></message-content></model-response>
+        </div>
+        <div class="conversation-container" id="turn-3">
+          <user-query><div class="query-text">How to handle concurrent WAL writers?</div></user-query>
+          <model-response><message-content><div class="markdown markdown-main-panel"><p>Configure busy_timeout for SQLite writers.</p></div></message-content></model-response>
+        </div>
+        <div class="conversation-container" id="turn-4">
+          <user-query><div class="query-text">What backup strategy avoids locking?</div></user-query>
+          <model-response><message-content><div class="markdown markdown-main-panel"><p>Use VACUUM INTO for safe backups.</p></div></message-content></model-response>
+        </div>
+      </main></body></html>`,
+    },
+    {
+      name: 'Grok',
+      url: 'https://grok.com/c/outline-test',
+      title: 'SQLite WAL Notes - Grok',
+      scriptSrc: grokSrc,
+      prefix: 'gxc',
+      html: `<!doctype html><html><head></head><body><main>
+        <div id="response-1" class="message-row items-end" data-message-author-role="user"><div class="message-bubble">Compare SQLite WAL mode vs PostgreSQL</div></div>
+        <div id="response-2" class="message-row items-start" data-message-author-role="assistant"><div class="response-content-markdown"><p>SQLite WAL mode excels for local storage.</p></div></div>
+        <div id="response-3" class="message-row items-end" data-message-author-role="user"><div class="message-bubble">Show a benchmark script in Python</div></div>
+        <div id="response-4" class="message-row items-start" data-message-author-role="assistant"><div class="response-content-markdown"><p>Here is a Python benchmark snippet.</p></div></div>
+        <div id="response-5" class="message-row items-end" data-message-author-role="user"><div class="message-bubble">How to handle concurrent WAL writers?</div></div>
+        <div id="response-6" class="message-row items-start" data-message-author-role="assistant"><div class="response-content-markdown"><p>Configure busy_timeout for SQLite writers.</p></div></div>
+        <div id="response-7" class="message-row items-end" data-message-author-role="user"><div class="message-bubble">What backup strategy avoids locking?</div></div>
+        <div id="response-8" class="message-row items-start" data-message-author-role="assistant"><div class="response-content-markdown"><p>Use VACUUM INTO for safe backups.</p></div></div>
+      </main></body></html>`,
+    },
+  ];
+
+  for (const cfg of configs) {
+    const f = await createFixture({ url: cfg.url, title: cfg.title, scriptSrc: cfg.scriptSrc, html: cfg.html });
+    try {
+      const doc = f.w.document;
+      const p = cfg.prefix;
+      const bar = doc.querySelector(`.${p}-bar`);
+      const outlineBtn = bar.querySelector(`.${p}-btn-outline`);
+      const formatSelect = bar.querySelector(`.${p}-select`);
+      assert.ok(outlineBtn, `${cfg.name} outline button should exist`);
+
+      // Track scrollIntoView calls on host DOM nodes without mutating them
+      const scrolled = [];
+      const hostNodes = cfg.name === 'Gemini'
+        ? Array.from(doc.querySelectorAll('user-query'))
+        : [doc.getElementById('response-1'), doc.getElementById('response-3'), doc.getElementById('response-5'), doc.getElementById('response-7')];
+      hostNodes.forEach((node, idx) => {
+        node.scrollIntoView = (opts) => scrolled.push({ idx, opts });
+      });
+
+      // Open outline modal
+      outlineBtn.click();
+      const overlay = await waitFor(() => doc.querySelector(`.${p}-outline-overlay`));
+      assert.ok(overlay, `${cfg.name} outline modal should open`);
+      assert.ok(outlineBtn.classList.contains('is-active'), 'outline button should show active state');
+      assert.equal(bar.dataset.expanded, 'true', 'toolbar stays expanded while modal is open');
+
+      const rows = Array.from(overlay.querySelectorAll(`.${p}-outline-row`));
+      assert.equal(rows.length, 4, 'should list all 4 turns');
+      assert.equal(overlay.querySelector(`#${p}-outline-count`).textContent, '4 / 4 selected');
+
+      // Jump action scrolls host node without toggling checkbox
+      const jump2 = rows[1].querySelector(`.${p}-outline-jump`);
+      jump2.click();
+      assert.equal(scrolled.length, 1);
+      assert.equal(scrolled[0].idx, 1);
+      assert.equal(rows[1].querySelector('input[type="checkbox"]').checked, true, 'Jump must not toggle checkbox');
+
+      // Filter by keyword "wal" (case-insensitive) -> matches turns 1 and 3
+      const searchInput = overlay.querySelector(`#${p}-outline-search`);
+      searchInput.value = 'WAL';
+      searchInput.dispatchEvent(new f.w.Event('input', { bubbles: true }));
+      assert.equal(rows[0].style.display, 'flex');
+      assert.equal(rows[1].style.display, 'none');
+      assert.equal(rows[2].style.display, 'flex');
+      assert.equal(rows[3].style.display, 'none');
+
+      // Clear only clears currently visible rows (1 and 3); hidden rows (2 and 4) keep checked state!
+      overlay.querySelector(`#${p}-outline-clear`).click();
+      assert.equal(overlay.querySelector(`#${p}-outline-count`).textContent, '2 / 4 selected');
+      assert.equal(rows[0].querySelector('input').checked, false);
+      assert.equal(rows[1].querySelector('input').checked, true);
+      assert.equal(rows[2].querySelector('input').checked, false);
+      assert.equal(rows[3].querySelector('input').checked, true);
+
+      // Invert on visible rows -> checks 1 and 3 again (now 4 / 4)
+      overlay.querySelector(`#${p}-outline-invert`).click();
+      assert.equal(overlay.querySelector(`#${p}-outline-count`).textContent, '4 / 4 selected');
+
+      // Clear search to view all rows, then clear all -> blocks export buttons
+      searchInput.value = '';
+      searchInput.dispatchEvent(new f.w.Event('input', { bubbles: true }));
+      overlay.querySelector(`#${p}-outline-clear`).click();
+      assert.match(overlay.querySelector(`#${p}-outline-count`).textContent, /^0 \/ 4 selected/);
+      assert.equal(overlay.querySelector(`#${p}-outline-copy`).disabled, true);
+      assert.equal(overlay.querySelector(`#${p}-outline-save`).disabled, true);
+      assert.equal(overlay.querySelector(`#${p}-outline-preview`).disabled, true);
+
+      // Select turns 1 and 4 (indices 0 and 3)
+      const cb0 = rows[0].querySelector('input');
+      const cb3 = rows[3].querySelector('input');
+      cb0.checked = true;
+      cb0.dispatchEvent(new f.w.Event('change', { bubbles: true }));
+      cb3.checked = true;
+      cb3.dispatchEvent(new f.w.Event('change', { bubbles: true }));
+      assert.equal(overlay.querySelector(`#${p}-outline-count`).textContent, '2 / 4 selected');
+      assert.equal(overlay.querySelector(`#${p}-outline-copy`).textContent, 'Copy Selected (2)');
+      assert.equal(overlay.querySelector(`#${p}-outline-copy`).disabled, false);
+
+      // Copy Selected in Markdown
+      f.clearClipboard();
+      overlay.querySelector(`#${p}-outline-copy`).click();
+      const copiedMd = await waitFor(() => f.getClipboard());
+      assert.match(copiedMd, /messages: 2/);
+      assert.match(copiedMd, /2 组对话/);
+      assert.match(copiedMd, /Compare SQLite WAL mode vs PostgreSQL/);
+      assert.match(copiedMd, /VACUUM INTO/);
+      assert.doesNotMatch(copiedMd, /benchmark script in Python/);
+      assert.doesNotMatch(copiedMd, /busy_timeout/);
+      assert.equal(doc.querySelector(`.${p}-outline-overlay`), null, 'modal should close after copy');
+      assert.equal(outlineBtn.classList.contains('is-active'), false);
+
+      // Test JSON, HTML, and Text selective exports via Save Selected
+      for (const fmt of ['json', 'html', 'txt']) {
+        formatSelect.value = fmt;
+        formatSelect.dispatchEvent(new f.w.Event('change', { bubbles: true }));
+        outlineBtn.click();
+        const ov = await waitFor(() => doc.querySelector(`.${p}-outline-overlay`));
+        const r = Array.from(ov.querySelectorAll(`.${p}-outline-row`));
+        ov.querySelector(`#${p}-outline-clear`).click();
+        // Check turn 2 only (index 1)
+        const cb1 = r[1].querySelector('input');
+        cb1.checked = true;
+        cb1.dispatchEvent(new f.w.Event('change', { bubbles: true }));
+        assert.equal(ov.querySelector(`#${p}-outline-save`).textContent, `Save Selected (.${fmt})`);
+
+        const prevDlLen = f.downloads.length;
+        ov.querySelector(`#${p}-outline-save`).click();
+        await waitFor(() => f.downloads.length > prevDlLen);
+        const dl = f.downloads[f.downloads.length - 1];
+        assert.ok(dl.filename.endsWith(`.${fmt}`), `expected .${fmt} filename, got ${dl.filename}`);
+        const text = await dl.textPromise;
+        assert.match(text, /benchmark script in Python/);
+        assert.doesNotMatch(text, /VACUUM INTO/);
+        if (fmt === 'json') {
+          const parsed = JSON.parse(text);
+          assert.equal(parsed.messageCount, 2);
+          assert.equal(parsed.messages.length, 2);
+        } else if (fmt === 'html') {
+          assert.match(text, /1 组对话/);
+        } else if (fmt === 'txt') {
+          assert.match(text, /消息数: 1 组对话/);
+        }
+      }
+
+      // Reset format back to md and test Preview Selected button
+      formatSelect.value = 'md';
+      formatSelect.dispatchEvent(new f.w.Event('change', { bubbles: true }));
+      outlineBtn.click();
+      let ov = await waitFor(() => doc.querySelector(`.${p}-outline-overlay`));
+      ov.querySelector(`#${p}-outline-clear`).click();
+      const firstCb = ov.querySelector(`.${p}-outline-checkbox`);
+      firstCb.checked = true;
+      firstCb.dispatchEvent(new f.w.Event('change', { bubbles: true }));
+      ov.querySelector(`#${p}-outline-preview`).click();
+      const pvBox = await waitFor(() => doc.querySelector(`.${p}-overlay .${p}-preview`));
+      assert.ok(pvBox, 'Preview Selected should open preview modal');
+      assert.match(pvBox.textContent, /messages: 1/);
+      assert.match(pvBox.textContent, /Compare SQLite WAL mode vs PostgreSQL/);
+      assert.doesNotMatch(pvBox.textContent, /VACUUM INTO/);
+      doc.querySelector(`.${p}-modal-close`).click();
+
+      // Test Escape key closes outline modal and restores auto-hide
+      outlineBtn.click();
+      ov = await waitFor(() => doc.querySelector(`.${p}-outline-overlay`));
+      assert.ok(ov);
+      doc.dispatchEvent(new f.w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      assert.equal(doc.querySelector(`.${p}-outline-overlay`), null, 'Escape should close outline modal');
+      await waitFor(() => bar.dataset.expanded === 'false');
+      assert.equal(bar.dataset.expanded, 'false', 'auto-hide should restore after Escape');
+
+      // Test backdrop click closes outline modal
+      outlineBtn.click();
+      ov = await waitFor(() => doc.querySelector(`.${p}-outline-overlay`));
+      ov.dispatchEvent(new f.w.MouseEvent('click', { bubbles: true }));
+      assert.equal(doc.querySelector(`.${p}-outline-overlay`), null, 'backdrop click should close outline modal');
+
+      // Top-bar Copy still exports full conversation (all 4 turns)
+      f.clearClipboard();
+      bar.querySelector(`.${p}-btn-primary`).click();
+      const fullCopy = await waitFor(() => f.getClipboard());
+      assert.match(fullCopy, /messages: 4/);
+      assert.match(fullCopy, /Compare SQLite WAL mode vs PostgreSQL/);
+      assert.match(fullCopy, /VACUUM INTO/);
+
+      assert.equal(f.errors.length, 0, `${cfg.name} should have zero console/Trusted Types errors`);
     } finally {
       f.cleanup();
     }

@@ -2,7 +2,7 @@
 // @name         X Enhancement Suite
 // @name:zh-CN   X (Twitter) 综合增强套件
 // @namespace    https://github.com/beckyeeky/myGMjs
-// @version      1.2.5
+// @version      1.3.0
 // @description  Unified, conflict-free X/Twitter enhancements: layout controls, media filter patch, right-side hover preview, tweet screenshot button, and Jingyu Telegram Bot button (individually toggleable).
 // @author       beckyeeky (incorporating X Preview by @pueka_3 and Telegram Bot button by jingyu)
 // @license      MIT
@@ -88,9 +88,153 @@
     gmSet(CONFIG_KEY, config);
   }
 
+  const CSS_LENGTH_RE = /^\d+(?:\.\d+)?(?:px|vw|rem|em|%)$/;
+
+  function isValidCssLength(value) {
+    return CSS_LENGTH_RE.test(String(value || '').trim());
+  }
+
   function sanitizeCssLength(value, fallback) {
     const trimmed = String(value || '').trim();
-    return /^\d+(?:\.\d+)?(?:px|vw|rem|em|%)$/.test(trimmed) ? trimmed : fallback;
+    return CSS_LENGTH_RE.test(trimmed) ? trimmed : fallback;
+  }
+
+  const VALID_SCREENSHOT_BACKGROUNDS = new Set([
+    'x-gradient',
+    'adaptive',
+    'sunset',
+    'emerald',
+    'obsidian',
+    'editorial',
+    'minimal',
+    'none',
+  ]);
+  const VALID_SCREENSHOT_FORMATS = new Set(['jpeg', 'png']);
+  const CONFIG_EXPORT_FILENAME = 'x-suite-settings.json';
+
+  function buildExportConfig(source = config) {
+    const exported = {};
+    for (const key of Object.keys(DEFAULT_CONFIG)) {
+      exported[key] =
+        source && Object.prototype.hasOwnProperty.call(source, key) && source[key] !== undefined
+          ? source[key]
+          : DEFAULT_CONFIG[key];
+    }
+    return exported;
+  }
+
+  function exportConfigToJsonFile(source = config) {
+    const payload = buildExportConfig(source);
+    const json = `${JSON.stringify(payload, null, 2)}\n`;
+    const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = CONFIG_EXPORT_FILENAME;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast(`已导出设置到 ${CONFIG_EXPORT_FILENAME}`);
+  }
+
+  function parseAndValidateImportedConfig(rawText) {
+    let parsed;
+    try {
+      parsed = JSON.parse(String(rawText || ''));
+    } catch (_) {
+      return { ok: false, error: '导入失败：文件不是有效的 JSON 格式' };
+    }
+
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { ok: false, error: '导入失败：JSON 顶层必须是配置对象' };
+    }
+
+    const validPatch = {};
+    let importedCount = 0;
+    let skippedCount = 0;
+
+    for (const [key, value] of Object.entries(parsed)) {
+      if (!Object.prototype.hasOwnProperty.call(DEFAULT_CONFIG, key)) {
+        skippedCount += 1;
+        continue;
+      }
+
+      const defaultVal = DEFAULT_CONFIG[key];
+      if (typeof defaultVal === 'boolean') {
+        if (typeof value === 'boolean') {
+          validPatch[key] = value;
+          importedCount += 1;
+        } else {
+          skippedCount += 1;
+        }
+      } else if (key === 'primaryColumnMaxWidth' || key === 'forceLeftWidth') {
+        const sanitized = typeof value === 'string' ? sanitizeCssLength(value, null) : null;
+        if (sanitized !== null) {
+          validPatch[key] = sanitized;
+          importedCount += 1;
+        } else {
+          skippedCount += 1;
+        }
+      } else if (key === 'screenshotBackground') {
+        const normalized = typeof value === 'string' ? value.trim() : '';
+        if (VALID_SCREENSHOT_BACKGROUNDS.has(normalized)) {
+          validPatch[key] = normalized;
+          importedCount += 1;
+        } else {
+          skippedCount += 1;
+        }
+      } else if (key === 'screenshotScale') {
+        const isNumericInput =
+          typeof value === 'number' || (typeof value === 'string' && value.trim() !== '');
+        const num = isNumericInput ? Number(value) : NaN;
+        if (num === 2 || num === 3) {
+          validPatch[key] = num;
+          importedCount += 1;
+        } else {
+          skippedCount += 1;
+        }
+      } else if (key === 'screenshotFormat') {
+        const normalized = typeof value === 'string' ? value.trim().toLowerCase() : '';
+        const mapped = normalized === 'jpg' ? 'jpeg' : normalized;
+        if (VALID_SCREENSHOT_FORMATS.has(mapped)) {
+          validPatch[key] = mapped;
+          importedCount += 1;
+        } else {
+          skippedCount += 1;
+        }
+      } else if (key === 'screenshotQuality') {
+        const isNumericInput =
+          typeof value === 'number' || (typeof value === 'string' && value.trim() !== '');
+        const num = isNumericInput ? Number(value) : NaN;
+        if (Number.isFinite(num)) {
+          validPatch[key] = Math.min(100, Math.max(50, Math.round(num)));
+          importedCount += 1;
+        } else {
+          skippedCount += 1;
+        }
+      } else {
+        skippedCount += 1;
+      }
+    }
+
+    if (importedCount === 0) {
+      return { ok: false, error: '导入失败：未找到任何可识别的有效设置项' };
+    }
+
+    return { ok: true, values: validPatch, importedCount, skippedCount };
+  }
+
+  function readTextFile(file) {
+    if (file && typeof file.text === 'function') {
+      return file.text();
+    }
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+      reader.onerror = () => reject(reader.error || new Error('File read failed'));
+      reader.readAsText(file);
+    });
   }
 
   // ───────────────────────────────────────── Single CSS Manager
@@ -178,9 +322,28 @@
           background: rgba(29, 155, 240, 0.1);
           color: rgb(29, 155, 240);
         }
-        .${SCREENSHOT_BTN_CLASS}[data-busy="1"] {
-          opacity: 0.5;
+        .${SCREENSHOT_BTN_CLASS} svg {
+          width: 18px;
+          height: 18px;
+          fill: currentColor;
+        }
+        .${SCREENSHOT_BTN_CLASS}[data-busy="1"],
+        .${SCREENSHOT_BTN_CLASS}[data-state="loading"] {
+          color: rgb(29, 155, 240);
           pointer-events: none;
+        }
+        .${SCREENSHOT_BTN_CLASS}[data-state="loading"] svg {
+          animation: jy-tg-spin 0.9s linear infinite;
+        }
+        .${SCREENSHOT_BTN_CLASS}[data-state="done"] {
+          color: rgb(0, 186, 124);
+        }
+        .${SCREENSHOT_BTN_CLASS}[data-state="error"] {
+          color: rgb(244, 33, 46);
+        }
+        @keyframes jy-tg-spin {
+          from { transform: rotate(0deg); }
+          to { transform: rotate(360deg); }
         }
         .tm-screenshot-capture * {
           -webkit-font-smoothing: antialiased !important;
@@ -212,18 +375,40 @@
           color: var(--rx-ink-3, rgb(113, 118, 123)) !important;
           transition: color var(--rx-fast, 120ms) var(--rx-ease, ease) !important;
         }
-        ${IN_MINIMAL} article:hover .${SCREENSHOT_BTN_CLASS} {
+        ${IN_MINIMAL} article:hover .${SCREENSHOT_BTN_CLASS}:not([data-state="loading"]):not([data-state="done"]):not([data-state="error"]) {
           color: var(--rx-ink-2, rgb(83, 100, 113)) !important;
+        }
+        ${IN_MINIMAL} .${SCREENSHOT_BTN_CLASS}:not([data-state="loading"]):not([data-state="done"]):not([data-state="error"]):hover {
+          background: transparent !important;
+          color: var(--rx-ink, rgb(15, 20, 25)) !important;
         }
         ${IN_MINIMAL} .${SCREENSHOT_BTN_CLASS}:hover {
           background: transparent !important;
-          color: var(--rx-ink, rgb(15, 20, 25)) !important;
+        }
+        ${IN_MINIMAL} .${SCREENSHOT_BTN_CLASS}[data-state="loading"] {
+          color: rgb(29, 155, 240) !important;
+          opacity: 0.75;
+        }
+        ${IN_MINIMAL} .${SCREENSHOT_BTN_CLASS}[data-state="done"] {
+          color: rgb(0, 186, 124) !important;
+        }
+        ${IN_MINIMAL} .${SCREENSHOT_BTN_CLASS}[data-state="error"] {
+          color: rgb(244, 33, 46) !important;
         }
         ${IN_MINIMAL} .${SCREENSHOT_BTN_CLASS} svg {
           display: none !important;
         }
         ${IN_MINIMAL} .${SCREENSHOT_BTN_CLASS}::before {
           content: '截图';
+        }
+        ${IN_MINIMAL} .${SCREENSHOT_BTN_CLASS}[data-state="loading"]::before {
+          content: '截图中...';
+        }
+        ${IN_MINIMAL} .${SCREENSHOT_BTN_CLASS}[data-state="done"]::before {
+          content: '已截图';
+        }
+        ${IN_MINIMAL} .${SCREENSHOT_BTN_CLASS}[data-state="error"]::before {
+          content: '截图失败';
         }
       `);
     }
@@ -330,6 +515,15 @@
         ${IN_MINIMAL} .${TG_BTN_CLASS}::before {
           content: '发到TG';
         }
+        ${IN_MINIMAL} .${TG_BTN_CLASS}[data-state="loading"]::before {
+          content: '推送中...';
+        }
+        ${IN_MINIMAL} .${TG_BTN_CLASS}[data-state="done"]::before {
+          content: '已发TG';
+        }
+        ${IN_MINIMAL} .${TG_BTN_CLASS}[data-state="error"]::before {
+          content: '发送失败';
+        }
       `);
     }
     if (cfg.hoverPreview) {
@@ -370,43 +564,167 @@
         position: fixed;
         inset: 0;
         z-index: 2147483640;
-        background: rgba(0, 0, 0, 0.55);
+        background: rgba(15, 20, 25, 0.48);
         display: flex;
         align-items: center;
         justify-content: center;
+        padding: 16px;
+        box-sizing: border-box;
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       }
       #x-suite-settings-dialog {
-        width: 480px;
+        --xs-bg: #15202b;
+        --xs-text: #f7f9f9;
+        --xs-text-muted: #8b98a5;
+        --xs-border: #38444d;
+        --xs-divider: #2f3336;
+        --xs-surface: #1e2732;
+        --xs-surface-hover: #273340;
+        --xs-input-bg: #0f1419;
+        --xs-input-disabled-bg: #192430;
+        --xs-input-border: #38444d;
+        --xs-swatch-bg: #0f1419;
+        --xs-swatch-border: #2f3b45;
+        --xs-swatch-hover-border: #6b7b8a;
+        --xs-accent: #1d9bf0;
+        --xs-accent-hover: #1a8cd8;
+        --xs-accent-soft: rgba(29, 155, 240, 0.14);
+        --xs-focus-ring: #38bdf8;
+        --xs-error: #f87171;
+        --xs-error-bg: rgba(248, 113, 113, 0.12);
+        --xs-danger: #e71327;
+        --xs-danger-hover: #c50f20;
+        --xs-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
+        width: 520px;
         max-width: calc(100vw - 32px);
-        max-height: 85vh;
+        max-height: 88vh;
         overflow-y: auto;
-        background: #15202b;
-        color: #f7f9f9;
-        border: 1px solid #38444d;
+        background: var(--xs-bg);
+        color: var(--xs-text);
+        border: 1px solid var(--xs-border);
         border-radius: 16px;
         padding: 20px 22px;
-        box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
+        box-sizing: border-box;
+        box-shadow: var(--xs-shadow);
+      }
+      #x-suite-settings-dialog[data-theme="light"] {
+        --xs-bg: #ffffff;
+        --xs-text: #0f1419;
+        --xs-text-muted: #536471;
+        --xs-border: #cfd9de;
+        --xs-divider: #eff3f4;
+        --xs-surface: #f7f9f9;
+        --xs-surface-hover: #eff3f4;
+        --xs-input-bg: #ffffff;
+        --xs-input-disabled-bg: #f0f4f8;
+        --xs-input-border: #cfd9de;
+        --xs-swatch-bg: #ffffff;
+        --xs-swatch-border: #dee3ea;
+        --xs-swatch-hover-border: #8b98a5;
+        --xs-accent: #1d9bf0;
+        --xs-accent-hover: #1a8cd8;
+        --xs-accent-soft: rgba(29, 155, 240, 0.1);
+        --xs-focus-ring: #00629d;
+        --xs-error: #ba1a1a;
+        --xs-error-bg: #fff5f5;
+        --xs-danger: #e71327;
+        --xs-danger-hover: #bb001a;
+        --xs-shadow: 0 0 24px rgba(15, 20, 25, 0.22), 0 4px 12px rgba(15, 20, 25, 0.12);
+      }
+      #x-suite-settings-dialog:focus {
+        outline: none;
+      }
+      #x-suite-settings-dialog .x-suite-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 4px;
+      }
+      #x-suite-settings-dialog .x-suite-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 4px;
+      }
+      #x-suite-settings-dialog .x-suite-dialog-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 6px;
       }
       #x-suite-settings-dialog h2 {
-        margin: 0 0 4px;
+        margin: 0;
         font-size: 18px;
+        line-height: 1.3;
+        color: var(--xs-text);
+      }
+      #x-suite-settings-dialog .x-suite-close-btn {
+        width: 32px;
+        height: 32px;
+        padding: 0;
+        border-radius: 9999px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--xs-text-muted);
+        font-size: 20px;
+        line-height: 1;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+      #x-suite-settings-dialog .x-suite-close-btn:hover {
+        background: var(--xs-surface-hover);
+        color: var(--xs-text);
+      }
+      #x-suite-settings-dialog .x-suite-header-actions {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        flex-shrink: 0;
+      }
+      #x-suite-settings-dialog .x-suite-esc-hint {
+        font-size: 12px;
+        color: var(--xs-text-muted);
+        flex-shrink: 0;
+      }
+      #x-suite-settings-dialog .x-suite-close-icon {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 30px;
+        height: 30px;
+        padding: 0;
+        border: 0;
+        border-radius: 9999px;
+        background: transparent;
+        color: #8b98a5;
+        font-size: 18px;
+        line-height: 1;
+        cursor: pointer;
+      }
+      #x-suite-settings-dialog .x-suite-close-icon:hover {
+        background: rgba(255, 255, 255, 0.08);
+        color: #f7f9f9;
       }
       #x-suite-settings-dialog .x-suite-sub {
         font-size: 12px;
-        color: #8b98a5;
-        margin-bottom: 14px;
+        color: var(--xs-text-muted);
+        margin-bottom: 10px;
       }
       #x-suite-settings-dialog .x-suite-group {
-        border-top: 1px solid #2f3336;
-        padding-top: 10px;
-        margin-top: 10px;
+        border-top: 1px solid var(--xs-divider);
+        padding-top: 12px;
+        margin-top: 12px;
       }
       #x-suite-settings-dialog .x-suite-group-title {
-        font-size: 13px;
+        font-size: 14px;
         font-weight: 700;
-        color: #1d9bf0;
-        margin-bottom: 6px;
+        color: var(--xs-accent);
+        margin-bottom: 8px;
       }
       #x-suite-settings-dialog fieldset.x-suite-layout {
         border: 0;
@@ -415,7 +733,7 @@
         min-width: 0;
       }
       #x-suite-settings-dialog fieldset.x-suite-layout:disabled {
-        opacity: 0.65;
+        opacity: 0.6;
       }
       #x-suite-settings-dialog label.x-suite-row {
         display: flex;
@@ -424,12 +742,43 @@
         gap: 10px;
         padding: 6px 0;
         font-size: 14px;
+        color: var(--xs-text);
         cursor: pointer;
+      }
+      #x-suite-settings-dialog .x-suite-child-block {
+        margin: 2px 0 6px;
+        padding-left: 14px;
+        border-left: 2px solid var(--xs-divider);
+      }
+      #x-suite-settings-dialog .x-suite-child-block label.x-suite-row {
+        font-size: 13px;
+        color: var(--xs-text-muted);
+      }
+      #x-suite-settings-dialog .x-suite-disabled {
+        opacity: 0.5;
+      }
+      #x-suite-settings-dialog label.x-suite-row.x-suite-disabled,
+      #x-suite-settings-dialog .x-suite-disabled label.x-suite-row,
+      #x-suite-settings-dialog .x-suite-disabled .x-suite-swatch {
+        cursor: not-allowed;
+      }
+      #x-suite-settings-dialog .x-suite-field-error {
+        margin: 2px 0 4px;
+        font-size: 12px;
+        line-height: 1.35;
+        color: var(--xs-error);
+        text-align: right;
+      }
+      #x-suite-settings-dialog .x-suite-helper-note {
+        margin: -2px 0 6px;
+        font-size: 12px;
+        line-height: 1.35;
+        color: var(--xs-text-muted);
       }
       #x-suite-settings-dialog .x-suite-field-label {
         font-size: 13px;
-        color: #e7e9ea;
-        margin: 6px 0 4px;
+        color: var(--xs-text-muted);
+        margin: 8px 0 4px;
       }
       #x-suite-settings-dialog .x-suite-swatch-grid {
         display: grid;
@@ -454,21 +803,25 @@
         flex-direction: column;
         padding: 4px;
         border-radius: 10px;
-        border: 1.5px solid #2f3b45;
-        background: #0f1419;
+        border: 1.5px solid var(--xs-swatch-border);
+        background: var(--xs-swatch-bg);
         transition: border-color 160ms cubic-bezier(0.22, 1, 0.36, 1), transform 160ms cubic-bezier(0.22, 1, 0.36, 1), background-color 160ms ease;
       }
       #x-suite-settings-dialog .x-suite-swatch:hover .x-suite-swatch-box {
-        border-color: #6b7b8a;
+        border-color: var(--xs-swatch-hover-border);
         transform: translateY(-1px);
       }
+      #x-suite-settings-dialog .x-suite-swatch-grid.x-suite-disabled .x-suite-swatch:hover .x-suite-swatch-box {
+        border-color: var(--xs-swatch-border);
+        transform: none;
+      }
       #x-suite-settings-dialog .x-suite-swatch input[type="radio"]:checked + .x-suite-swatch-box {
-        border-color: #1d9bf0;
-        background: rgba(29, 155, 240, 0.12);
-        box-shadow: 0 0 0 1px #1d9bf0;
+        border-color: var(--xs-accent);
+        background: var(--xs-accent-soft);
+        box-shadow: 0 0 0 1px var(--xs-accent);
       }
       #x-suite-settings-dialog .x-suite-swatch input[type="radio"]:focus-visible + .x-suite-swatch-box {
-        outline: 2px solid #38bdf8;
+        outline: 2px solid var(--xs-focus-ring);
         outline-offset: 2px;
       }
       #x-suite-settings-dialog .x-suite-swatch-preview {
@@ -531,8 +884,8 @@
         background: linear-gradient(135deg, #12151b, #1d232c);
       }
       #x-suite-settings-dialog .x-suite-swatch-preview[data-theme="none"] {
-        background: #0b0f14;
-        border: 1px dashed #38444d;
+        background: var(--xs-surface);
+        border: 1px dashed var(--xs-border);
       }
       #x-suite-settings-dialog .x-suite-swatch-preview[data-theme="none"] .x-suite-swatch-card {
         border-radius: 0;
@@ -542,65 +895,497 @@
       #x-suite-settings-dialog .x-suite-swatch-label {
         font-size: 12px;
         font-weight: 500;
-        color: #e7e9ea;
+        color: var(--xs-text);
         text-align: center;
         margin-top: 5px;
         line-height: 1.25;
       }
       #x-suite-settings-dialog input[type="text"],
       #x-suite-settings-dialog select {
-        width: 120px;
-        padding: 4px 8px;
-        border-radius: 6px;
-        border: 1px solid #38444d;
-        background: #0f1419;
-        color: #f7f9f9;
+        width: 156px;
+        padding: 5px 10px;
+        border-radius: 8px;
+        border: 1px solid var(--xs-input-border);
+        background: var(--xs-input-bg);
+        color: var(--xs-text);
         font-size: 13px;
+        box-sizing: border-box;
+      }
+      #x-suite-settings-dialog input[type="text"]:disabled,
+      #x-suite-settings-dialog select:disabled {
+        background: var(--xs-input-disabled-bg);
+        color: var(--xs-text-muted);
+        cursor: not-allowed;
+      }
+      #x-suite-settings-dialog input[type="text"][aria-invalid="true"] {
+        border-color: var(--xs-error);
+        box-shadow: 0 0 0 1px var(--xs-error);
+        background: var(--xs-error-bg);
+      }
+      #x-suite-settings-dialog input[type="checkbox"],
+      #x-suite-settings-dialog input[type="range"] {
+        accent-color: var(--xs-accent);
+      }
+      #x-suite-settings-dialog .x-suite-range-wrap {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        width: 156px;
+      }
+      #x-suite-settings-dialog .x-suite-range-wrap input[type="range"] {
+        flex: 1;
+        min-width: 0;
+        margin: 0;
+      }
+      #x-suite-settings-dialog .x-suite-range-val {
+        min-width: 28px;
+        text-align: right;
+        font-size: 13px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        color: var(--xs-text-muted);
+      }
+      #x-suite-settings-dialog .x-suite-bot-card {
+        margin-top: 10px;
+        padding: 12px 14px;
+        border-radius: 12px;
+        border: 1px solid var(--xs-border);
+        background: var(--xs-surface);
+        transition: border-color 160ms ease, box-shadow 160ms ease;
+      }
+      #x-suite-settings-dialog .x-suite-bot-card.x-suite-bot-focused {
+        border-color: var(--xs-accent);
+        box-shadow: 0 0 0 1px var(--xs-accent-soft);
+      }
+      #x-suite-settings-dialog .x-suite-bot-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 10px;
+      }
+      #x-suite-settings-dialog .x-suite-bot-title {
+        font-size: 14px;
+        font-weight: 700;
+        color: var(--xs-text);
+      }
+      #x-suite-settings-dialog .x-suite-bot-badge {
+        padding: 2px 9px;
+        border-radius: 9999px;
+        font-size: 11px;
+        font-weight: 600;
+        background: var(--xs-surface-hover);
+        color: var(--xs-text-muted);
+      }
+      #x-suite-settings-dialog .x-suite-bot-badge[data-configured="1"] {
+        background: rgba(0, 186, 124, 0.16);
+        color: #00ba7c;
+      }
+      #x-suite-settings-dialog .x-suite-bot-field {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        margin-bottom: 10px;
+      }
+      #x-suite-settings-dialog .x-suite-bot-field label {
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--xs-text);
+      }
+      #x-suite-settings-dialog .x-suite-input-wrap {
+        position: relative;
+        display: flex;
+        align-items: center;
+      }
+      #x-suite-settings-dialog .x-suite-bot-input {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 8px 36px 8px 11px;
+        border-radius: 10px;
+        border: 1px solid var(--xs-input-border);
+        background: var(--xs-input-bg);
+        color: var(--xs-text);
+        font-size: 13px;
+        outline: none;
+        transition: border-color 150ms ease;
+      }
+      #x-suite-settings-dialog .x-suite-bot-input:focus {
+        border-color: var(--xs-accent);
+      }
+      #x-suite-settings-dialog .x-suite-bot-input[aria-invalid="true"] {
+        border-color: var(--xs-error);
+        background: var(--xs-error-bg);
+      }
+      #x-suite-settings-dialog .x-suite-url-status {
+        position: absolute;
+        right: 10px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        color: #00ba7c;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 150ms ease;
+      }
+      #x-suite-settings-dialog .x-suite-url-status[data-valid="1"] {
+        opacity: 1;
+      }
+      #x-suite-settings-dialog .x-suite-token-toggle {
+        position: absolute;
+        right: 6px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 28px;
+        height: 28px;
+        padding: 0;
+        border: 0;
+        border-radius: 9999px;
+        background: transparent;
+        color: var(--xs-text-muted);
+        cursor: pointer;
+      }
+      #x-suite-settings-dialog .x-suite-token-toggle:hover {
+        background: var(--xs-surface-hover);
+        color: var(--xs-text);
+      }
+      #x-suite-settings-dialog .x-suite-bot-help {
+        margin: 0;
+        font-size: 12px;
+        line-height: 1.45;
+        color: var(--xs-text-muted);
+      }
+      #x-suite-settings-dialog .x-suite-bot-error {
+        display: none;
+        margin-top: 8px;
+        padding: 7px 10px;
+        border-radius: 8px;
+        border: 1px solid var(--xs-error);
+        background: var(--xs-error-bg);
+        color: var(--xs-error);
+        font-size: 12px;
+        line-height: 1.4;
+      }
+      #x-suite-settings-dialog .x-suite-bot-error.visible {
+        display: block;
       }
       #x-suite-settings-dialog .x-suite-actions {
         display: flex;
         gap: 8px;
-        margin-top: 16px;
+        margin-top: 14px;
+        flex-wrap: wrap;
+        align-items: center;
+      }
+      #x-suite-settings-dialog .x-suite-footer {
+        border-top: 1px solid var(--xs-divider);
+        margin-top: 14px;
+        padding-top: 12px;
+      }
+      #x-suite-settings-dialog .x-suite-footer .x-suite-actions {
+        margin-top: 0;
+      }
+      #x-suite-settings-dialog .x-suite-reset-confirm {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin-top: 10px;
+        padding: 8px 12px;
+        border-radius: 10px;
+        background: var(--xs-surface);
+        border: 1px solid var(--xs-border);
+        font-size: 13px;
+        color: var(--xs-text-muted);
+      }
+      #x-suite-settings-dialog .x-suite-reset-confirm[hidden] {
+        display: none;
+      }
+      #x-suite-settings-dialog .x-suite-reset-confirm-actions {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        flex-shrink: 0;
+      }
+      #x-suite-settings-dialog .x-suite-backup-actions {
+        display: flex;
+        gap: 8px;
+        margin-top: 8px;
         flex-wrap: wrap;
       }
+      #x-suite-settings-dialog .x-suite-reset-confirm-text {
+        font-size: 13px;
+        color: var(--xs-text);
+        line-height: 1.4;
+      }
       #x-suite-settings-dialog button {
-        padding: 8px 14px;
+        padding: 7px 14px;
         border-radius: 9999px;
-        border: 1px solid #38444d;
-        background: transparent;
-        color: #f7f9f9;
+        border: 1px solid var(--xs-border);
+        background: var(--xs-bg);
+        color: var(--xs-text);
         cursor: pointer;
         font-size: 13px;
         font-weight: 600;
         transition: background-color 160ms ease, border-color 160ms ease;
       }
+      #x-suite-settings-dialog button:hover:not(:disabled) {
+        background: var(--xs-surface-hover);
+      }
+      #x-suite-settings-dialog button:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+      #x-suite-settings-dialog button:focus-visible,
+      #x-suite-settings-dialog input:focus-visible,
+      #x-suite-settings-dialog select:focus-visible {
+        outline: 2px solid var(--xs-focus-ring);
+        outline-offset: 2px;
+      }
       #x-suite-settings-dialog button.primary {
+        background: var(--xs-accent);
+        border-color: var(--xs-accent);
+        color: #fff;
+      }
+      #x-suite-settings-dialog button.primary:hover:not(:disabled) {
+        background: var(--xs-accent-hover);
+        border-color: var(--xs-accent-hover);
+      }
+      #x-suite-settings-dialog button.danger {
+        background: var(--xs-danger);
+        border-color: var(--xs-danger);
+        color: #fff;
+      }
+      #x-suite-settings-dialog button.danger:hover:not(:disabled) {
+        background: var(--xs-danger-hover);
+        border-color: var(--xs-danger-hover);
+      }
+      #x-suite-preview-overlay {
+        position: fixed;
+        inset: 0;
+        z-index: 2147483640;
+        background: rgba(4, 15, 25, 0.75);
+        backdrop-filter: blur(2px);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+        box-sizing: border-box;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      }
+      #x-suite-preview-dialog {
+        width: 560px;
+        max-width: calc(100vw - 32px);
+        max-height: 90vh;
+        background: #15202b;
+        color: #f7f9f9;
+        border: 1px solid #38444d;
+        border-radius: 16px;
+        padding: 24px;
+        box-sizing: border-box;
+        box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+      #x-suite-preview-dialog .x-suite-preview-header {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 16px;
+      }
+      #x-suite-preview-dialog .x-suite-preview-heading {
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      #x-suite-preview-dialog h2 {
+        margin: 0;
+        font-size: 20px;
+        line-height: 24px;
+        font-weight: 700;
+        letter-spacing: -0.01em;
+        color: #f7f9f9;
+      }
+      #x-suite-preview-dialog .x-suite-preview-meta {
+        margin: 0;
+        font-size: 13px;
+        line-height: 16px;
+        font-weight: 500;
+        color: #8b98a5;
+        word-break: break-all;
+      }
+      #x-suite-preview-dialog .x-suite-preview-close-icon {
+        flex-shrink: 0;
+        width: 32px;
+        height: 32px;
+        padding: 0;
+        border: 0;
+        border-radius: 9999px;
+        background: transparent;
+        color: #8b98a5;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        transition: background-color 150ms ease, color 150ms ease;
+      }
+      #x-suite-preview-dialog .x-suite-preview-close-icon:hover {
+        background: rgba(255, 255, 255, 0.08);
+        color: #f7f9f9;
+      }
+      #x-suite-preview-dialog .x-suite-preview-stage {
+        background: radial-gradient(circle at 50% 45%, rgba(29, 155, 240, 0.22) 0%, rgba(153, 203, 255, 0.07) 42%, rgba(17, 29, 39, 0.95) 80%);
+        border: 1px solid #38444d;
+        border-radius: 12px;
+        padding: 16px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: auto;
+        min-height: 140px;
+        max-height: calc(90vh - 196px);
+        box-sizing: border-box;
+      }
+      #x-suite-preview-dialog .x-suite-preview-img {
+        display: block;
+        max-width: 100%;
+        max-height: calc(90vh - 230px);
+        width: auto;
+        height: auto;
+        object-fit: contain;
+        border-radius: 8px;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+      }
+      #x-suite-preview-dialog .x-suite-preview-actions {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 8px;
+        padding-top: 4px;
+        flex-wrap: wrap;
+      }
+      #x-suite-preview-dialog .x-suite-preview-btn {
+        padding: 8px 18px;
+        border-radius: 9999px;
+        border: 1px solid #38444d;
+        background: transparent;
+        color: #f7f9f9;
+        cursor: pointer;
+        font-size: 14px;
+        line-height: 20px;
+        font-weight: 600;
+        transition: background-color 150ms ease, border-color 150ms ease, opacity 150ms ease, transform 150ms ease;
+      }
+      #x-suite-preview-dialog .x-suite-preview-btn:hover:not(:disabled) {
+        background: rgba(255, 255, 255, 0.08);
+      }
+      #x-suite-preview-dialog .x-suite-preview-btn:active:not(:disabled) {
+        transform: scale(0.97);
+      }
+      #x-suite-preview-dialog .x-suite-preview-btn:disabled {
+        opacity: 0.6;
+        cursor: not-allowed;
+      }
+      #x-suite-preview-dialog .x-suite-preview-btn.ghost {
+        border-color: transparent;
+        color: #8b98a5;
+        padding: 8px 14px;
+      }
+      #x-suite-preview-dialog .x-suite-preview-btn.ghost:hover:not(:disabled) {
+        color: #f7f9f9;
+      }
+      #x-suite-preview-dialog .x-suite-preview-btn.primary {
         background: #1d9bf0;
         border-color: #1d9bf0;
         color: #fff;
       }
+      #x-suite-preview-dialog .x-suite-preview-btn.primary:hover:not(:disabled) {
+        background: #1a8cd8;
+        border-color: #1a8cd8;
+      }
       @media (prefers-reduced-motion: reduce) {
         #x-suite-settings-dialog .x-suite-swatch-box,
-        #x-suite-settings-dialog button {
+        #x-suite-settings-dialog button,
+        #x-suite-preview-dialog .x-suite-preview-btn,
+        #x-suite-preview-dialog .x-suite-preview-close-icon {
           transition: none;
         }
-        #x-suite-settings-dialog .x-suite-swatch:hover .x-suite-swatch-box {
+        #x-suite-settings-dialog .x-suite-swatch:hover .x-suite-swatch-box,
+        #x-suite-preview-dialog .x-suite-preview-btn:active:not(:disabled) {
           transform: none;
         }
       }
       #x-suite-toast {
         position: fixed;
-        bottom: 32px;
+        bottom: 24px;
         left: 50%;
         transform: translateX(-50%);
         z-index: 2147483641;
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        max-width: calc(100vw - 32px);
         background: #1d9bf0;
         color: #fff;
-        padding: 10px 18px;
+        border: 1px solid rgba(153, 203, 255, 0.35);
+        padding: 10px 16px;
         border-radius: 9999px;
         font-size: 13px;
+        line-height: 18px;
+        font-weight: 600;
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-        box-shadow: 0 4px 16px rgba(29, 155, 240, 0.4);
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.38);
+        backdrop-filter: blur(8px);
+        box-sizing: border-box;
+      }
+      #x-suite-toast[data-type="success"],
+      #x-suite-toast[data-toast-type="success"] {
+        background: rgba(1, 105, 69, 0.94);
+        border-color: rgba(74, 223, 157, 0.45);
+        color: #e6fff5;
+      }
+      #x-suite-toast[data-type="error"],
+      #x-suite-toast[data-toast-type="error"],
+      #x-suite-toast.x-suite-toast-error {
+        background: rgba(147, 0, 10, 0.92);
+        border-color: rgba(255, 94, 88, 0.5);
+        color: #ffdad6;
+      }
+      #x-suite-toast .x-suite-toast-icon {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+      #x-suite-toast[data-type="info"] .x-suite-toast-icon {
+        color: #fff;
+      }
+      #x-suite-toast[data-type="success"] .x-suite-toast-icon {
+        color: #4adf9d;
+      }
+      #x-suite-toast[data-type="error"] .x-suite-toast-icon {
+        color: #ffb3ad;
+      }
+      #x-suite-toast .x-suite-toast-msg {
+        line-height: 1.35;
+      }
+      #x-suite-toast .x-suite-toast-action {
+        margin-left: 2px;
+        padding: 4px 12px;
+        border: 0;
+        border-radius: 9999px;
+        background: #d8e4f3;
+        color: #09141f;
+        font-size: 12px;
+        font-weight: 700;
+        line-height: 16px;
+        cursor: pointer;
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
+      #x-suite-toast .x-suite-toast-action:hover {
+        opacity: 0.9;
       }
     `);
 
@@ -620,15 +1405,78 @@
     style.textContent = buildStylesheet(config);
   }
 
-  function showToast(message) {
-    if (!document.body) return;
+  const TOAST_ICONS = {
+    info: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/></svg>',
+    success: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-1.2 14.2-4-4 1.4-1.4 2.6 2.6 5.6-5.6 1.4 1.4-7 7z"/></svg>',
+    error: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/></svg>',
+  };
+
+  let activeToastTimer = null;
+
+  function showToast(message, options = {}) {
+    if (typeof document === 'undefined' || !document || !document.body) return;
+    if (activeToastTimer !== null) {
+      clearTimeout(activeToastTimer);
+      activeToastTimer = null;
+    }
     document.getElementById('x-suite-toast')?.remove();
+
+    const opts = typeof options === 'string' ? { type: options } : (options || {});
+    const type = opts.type === 'success' || opts.type === 'error' ? opts.type : 'info';
+    const hasAction = Boolean(opts.actionLabel && typeof opts.onAction === 'function');
+    const duration =
+      Number.isFinite(opts.duration) && opts.duration > 0
+        ? opts.duration
+        : hasAction || type === 'error'
+          ? 6000
+          : 2500;
+
     const toast = document.createElement('div');
     toast.id = 'x-suite-toast';
+    if (type === 'error') toast.className = 'x-suite-toast-error';
+    toast.dataset.type = type;
+    toast.setAttribute('data-toast-type', type);
+    toast.setAttribute('role', 'status');
+    toast.setAttribute('aria-live', 'polite');
     toast.setAttribute('data-rx-ignore', '1');
-    toast.textContent = message;
+    toast.setAttribute('data-screenshot-ignore', '1');
+
+    const icon = document.createElement('span');
+    icon.className = 'x-suite-toast-icon';
+    icon.setAttribute('aria-hidden', 'true');
+    icon.innerHTML = TOAST_ICONS[type];
+    toast.appendChild(icon);
+
+    const text = document.createElement('span');
+    text.className = 'x-suite-toast-msg';
+    text.textContent = String(message ?? '');
+    toast.appendChild(text);
+
+    if (hasAction) {
+      const actionBtn = document.createElement('button');
+      actionBtn.type = 'button';
+      actionBtn.className = 'x-suite-toast-action';
+      actionBtn.textContent = String(opts.actionLabel);
+      actionBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (activeToastTimer !== null) {
+          clearTimeout(activeToastTimer);
+          activeToastTimer = null;
+        }
+        toast.remove();
+        opts.onAction();
+      });
+      toast.appendChild(actionBtn);
+    }
+
     document.body.appendChild(toast);
-    setTimeout(() => toast.remove(), 2500);
+    if (duration > 0) {
+      activeToastTimer = setTimeout(() => {
+        activeToastTimer = null;
+        toast.remove();
+      }, duration);
+    }
   }
 
   // ───────────────────────────────────────── Screenshot Module
@@ -645,16 +1493,230 @@
     return Promise.allSettled(promises);
   }
 
-  function downloadBlob(blob, extension = 'jpg') {
+  function resolveScreenshotFilename(tweetContainer, buttonGroup, extension = 'jpg') {
+    const ext = String(extension || 'jpg').replace(/^\.+/, '') || 'jpg';
+    let handle = '';
+    let tweetId = '';
+
+    const statusRegex = /\/([^/]+)\/status\/(\d+)/;
+    const tweetUrl = tweetContainer ? extractTweetUrl(tweetContainer, buttonGroup) : null;
+    if (tweetUrl) {
+      const match = statusRegex.exec(tweetUrl);
+      if (match) {
+        if (match[1] && match[1] !== 'i') handle = match[1];
+        tweetId = match[2];
+      }
+    }
+
+    if (tweetContainer && (!handle || !tweetId) && typeof tweetContainer.querySelectorAll === 'function') {
+      for (const anchor of tweetContainer.querySelectorAll('a[href*="/status/"]')) {
+        const match = statusRegex.exec(anchor.getAttribute('href') || '');
+        if (!match) continue;
+        if (!tweetId && match[2]) tweetId = match[2];
+        if (!handle && match[1] && match[1] !== 'i') handle = match[1];
+        if (handle && tweetId) break;
+      }
+    }
+
+    if (!handle && tweetId && tweetContainer) {
+      const footerMeta = extractTweetFooterMeta(tweetContainer);
+      if (footerMeta && typeof footerMeta.handle === 'string' && footerMeta.handle.startsWith('@')) {
+        handle = footerMeta.handle.slice(1);
+      }
+    }
+
+    const safeHandle = String(handle || '')
+      .replace(/^@/, '')
+      .replace(/[^A-Za-z0-9_]/g, '');
+
+    if (safeHandle && tweetId) {
+      return `@${safeHandle}-${tweetId}.${ext}`;
+    }
+    return `tweet-${Date.now()}.${ext}`;
+  }
+
+  function downloadBlob(blob, filename = `tweet-${Date.now()}.jpg`) {
     if (!blob) throw new Error('Canvas blob generation failed');
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `tweet-${Date.now()}.${extension}`;
+    link.download = filename;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  let activePreviewModalClose = null;
+
+  function openScreenshotPreviewModal({ canvas, blob, mimeType, filename, width, height }) {
+    if (!document.body) return;
+    if (typeof activePreviewModalClose === 'function') {
+      activePreviewModalClose();
+    }
+
+    const previewUrl = URL.createObjectURL(blob);
+    let closed = false;
+    let copying = false;
+
+    const overlay = document.createElement('div');
+    overlay.id = 'x-suite-preview-overlay';
+    overlay.setAttribute('data-rx-ignore', '1');
+    overlay.setAttribute('data-screenshot-ignore', '1');
+    overlay.setAttribute('data-x-custom-ui', '1');
+
+    const dialog = document.createElement('div');
+    dialog.id = 'x-suite-preview-dialog';
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-modal', 'true');
+    dialog.setAttribute('aria-labelledby', 'x-suite-preview-title');
+    dialog.setAttribute('data-rx-ignore', '1');
+    dialog.setAttribute('data-screenshot-ignore', '1');
+
+    const header = document.createElement('div');
+    header.className = 'x-suite-preview-header';
+
+    const heading = document.createElement('div');
+    heading.className = 'x-suite-preview-heading';
+
+    const titleEl = document.createElement('h2');
+    titleEl.id = 'x-suite-preview-title';
+    titleEl.textContent = 'Tweet Screenshot Preview';
+    heading.appendChild(titleEl);
+
+    const metaEl = document.createElement('p');
+    metaEl.className = 'x-suite-preview-meta';
+    metaEl.textContent = width > 0 && height > 0 ? `${filename} · ${width} × ${height} px` : filename;
+    heading.appendChild(metaEl);
+
+    const closeIconBtn = document.createElement('button');
+    closeIconBtn.type = 'button';
+    closeIconBtn.className = 'x-suite-preview-close-icon';
+    closeIconBtn.setAttribute('aria-label', 'Close modal');
+    closeIconBtn.dataset.action = 'close';
+    closeIconBtn.innerHTML =
+      '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M18.3 5.71a1 1 0 0 0-1.41 0L12 10.59 7.11 5.7A1 1 0 1 0 5.7 7.11L10.59 12 5.7 16.89a1 1 0 1 0 1.41 1.41L12 13.41l4.89 4.89a1 1 0 0 0 1.41-1.41L13.41 12l4.89-4.89a1 1 0 0 0 0-1.4z"/></svg>';
+
+    header.appendChild(heading);
+    header.appendChild(closeIconBtn);
+
+    const stage = document.createElement('div');
+    stage.className = 'x-suite-preview-stage';
+
+    const img = document.createElement('img');
+    img.className = 'x-suite-preview-img';
+    img.src = previewUrl;
+    img.alt = filename;
+    stage.appendChild(img);
+
+    const actions = document.createElement('div');
+    actions.className = 'x-suite-preview-actions';
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'x-suite-preview-btn ghost';
+    closeBtn.dataset.action = 'close';
+    closeBtn.textContent = 'Close';
+
+    const downloadBtn = document.createElement('button');
+    downloadBtn.type = 'button';
+    downloadBtn.className = 'x-suite-preview-btn';
+    downloadBtn.dataset.action = 'download';
+    downloadBtn.textContent = 'Download';
+
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'x-suite-preview-btn primary';
+    copyBtn.dataset.action = 'copy';
+    copyBtn.textContent = 'Copy Image';
+
+    actions.appendChild(closeBtn);
+    actions.appendChild(downloadBtn);
+    actions.appendChild(copyBtn);
+
+    dialog.appendChild(header);
+    dialog.appendChild(stage);
+    dialog.appendChild(actions);
+    overlay.appendChild(dialog);
+
+    function closeModal() {
+      if (closed) return;
+      closed = true;
+      document.removeEventListener('keydown', onKeyDown, true);
+      overlay.remove();
+      URL.revokeObjectURL(previewUrl);
+      if (activePreviewModalClose === closeModal) {
+        activePreviewModalClose = null;
+      }
+    }
+
+    function onKeyDown(e) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        closeModal();
+      }
+    }
+
+    async function handleCopyImage() {
+      if (copying) return;
+      copying = true;
+      copyBtn.disabled = true;
+      try {
+        if (
+          typeof navigator === 'undefined' ||
+          !navigator.clipboard ||
+          typeof navigator.clipboard.write !== 'function' ||
+          typeof ClipboardItem !== 'function'
+        ) {
+          throw new Error('Clipboard image write is not supported');
+        }
+        const pngBlob =
+          mimeType === 'image/png' && blob
+            ? blob
+            : await new Promise((resolve) => canvas.toBlob(resolve, 'image/png', 1.0));
+        if (!pngBlob) throw new Error('PNG encoding failed');
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })]);
+        showToast('Copied screenshot to clipboard', { type: 'success' });
+      } catch (err) {
+        console.error('[X Enhancement Suite] Clipboard copy failed:', err);
+        showToast('Clipboard copy failed — use Download instead', { type: 'error' });
+      } finally {
+        copying = false;
+        copyBtn.disabled = false;
+      }
+    }
+
+    function handleDownload() {
+      try {
+        downloadBlob(blob, filename);
+        showToast(`推文截图已保存：${filename}`, { type: 'success' });
+      } catch (err) {
+        console.error('[X Enhancement Suite] Screenshot download failed:', err);
+        showToast('Download failed. Please try again.', { type: 'error' });
+      }
+    }
+
+    dialog.addEventListener('click', (e) => {
+      const btn = e.target instanceof Element ? e.target.closest('button[data-action]') : null;
+      if (!btn) return;
+      const action = btn.dataset.action;
+      if (action === 'close') {
+        closeModal();
+      } else if (action === 'download') {
+        handleDownload();
+      } else if (action === 'copy') {
+        handleCopyImage();
+      }
+    });
+
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay) closeModal();
+    });
+
+    document.addEventListener('keydown', onKeyDown, true);
+    activePreviewModalClose = closeModal;
+    document.body.appendChild(overlay);
   }
 
   function parseCssColor(cssColor) {
@@ -2271,22 +3333,62 @@
     }
   }
 
+  const ICON_CAMERA =
+    '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M14.12 4l1.83 2H20v12H4V6h4.05l1.83-2h4.24M15 2H9L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2zm-3 7c1.65 0 3 1.35 3 3s-1.35 3-3 3-3-1.35-3-3 1.35-3 3-3m0-2c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5z"></path></svg>';
+  const ICON_PLANE =
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.944 2.486a1.25 1.25 0 0 0-1.353-.197L2.31 10.172a1.25 1.25 0 0 0 .105 2.34l4.757 1.486 1.83 5.716a1.25 1.25 0 0 0 2.099.483l2.688-2.753 4.823 3.553a1.25 1.25 0 0 0 1.964-.735l2.75-16.25a1.25 1.25 0 0 0-.382-1.526zM9.22 13.33l8.613-5.887-6.826 7.314-.673 2.753-.967-3.021-.147-1.159z"/></svg>';
+  const ICON_LOADING =
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 10 10h-2a8 8 0 1 1-8-8V2z"/></svg>';
+  const ICON_DONE =
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.64 18.952l-5.55-4.861 1.317-1.504 3.951 3.459 8.459-10.948L19.4 6.32 9.64 18.952z"/></svg>';
+  const ICON_EYE =
+    '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 5C6.5 5 2.1 8.4 1 12c1.1 3.6 5.5 7 11 7s9.9-3.4 11-7c-1.1-3.6-5.5-7-11-7zm0 11.5A4.5 4.5 0 1 1 12 7.5a4.5 4.5 0 0 1 0 9zm0-7.2a2.7 2.7 0 1 0 0 5.4 2.7 2.7 0 0 0 0-5.4z"/></svg>';
+  const ICON_EYE_OFF =
+    '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M2.8 1.4 1.4 2.8l3.2 3.2C2.9 7.5 1.6 9.6 1 12c1.1 3.6 5.5 7 11 7 2.1 0 4-.5 5.7-1.4l3.5 3.5 1.4-1.4L2.8 1.4zM12 16.5a4.5 4.5 0 0 1-4.5-4.5c0-.6.1-1.2.4-1.7l1.5 1.5a2.7 2.7 0 0 0 3.4 3.4l1.5 1.5c-.7.5-1.5.8-2.3.8zm0-11.5c-1.5 0-2.9.3-4.2.8l1.6 1.6A4.5 4.5 0 0 1 16.5 12c0 .6-.1 1.2-.3 1.7l2.9 2.9c1.8-1.2 3.2-2.8 3.9-4.6-1.1-3.6-5.5-7-11-7z"/></svg>';
+  const ICON_CHECK_CIRCLE =
+    '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-1.2 14.2-4-4 1.4-1.4 2.6 2.6 5.6-5.6 1.4 1.4-7 7z"/></svg>';
+
+  const screenshotResetTimers = new WeakMap();
+
+  function clearScreenshotResetTimer(button) {
+    const timer = screenshotResetTimers.get(button);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      screenshotResetTimers.delete(button);
+    }
+  }
+
   async function captureTweet(button, buttonGroup) {
     const tweetContainer = buttonGroup.closest('article');
     if (!tweetContainer) return;
+    if (button.dataset.busy === '1' || button.dataset.state === 'loading') return;
 
     const renderer = resolveHtml2Canvas();
     const preferForeignObject =
       /Firefox\//i.test(navigator.userAgent || '') && typeof GM_xmlhttpRequest === 'function';
 
     if (!preferForeignObject && !renderer && typeof GM_xmlhttpRequest !== 'function') {
-      window.alert('截图库 html2canvas 尚未加载完成，请稍后重试');
+      clearScreenshotResetTimer(button);
+      button.dataset.state = 'error';
+      button.innerHTML = ICON_CAMERA;
+      button.title = '截图库 html2canvas 尚未加载完成';
+      showToast('截图库 html2canvas 尚未加载完成，请稍后重试', {
+        type: 'error',
+        actionLabel: '重试',
+        onAction: () => {
+          if (button.dataset.busy !== '1') captureTweet(button, buttonGroup);
+        },
+      });
       return;
     }
 
     const backgroundColor = detectOpaqueBackground(tweetContainer);
 
+    clearScreenshotResetTimer(button);
     button.dataset.busy = '1';
+    button.dataset.state = 'loading';
+    button.innerHTML = ICON_LOADING;
+    button.title = '正在生成推文截图...';
 
     try {
       let canvas;
@@ -2310,10 +3412,46 @@
       const rawQ = Number.parseInt(config.screenshotQuality, 10);
       const quality = isPng ? 1.0 : Math.min(100, Math.max(50, Number.isFinite(rawQ) ? rawQ : 90)) / 100;
       const blob = await new Promise((resolve) => canvas.toBlob(resolve, mimeType, quality));
-      downloadBlob(blob, ext);
+      if (!blob) throw new Error('Canvas blob generation failed');
+      const filename = resolveScreenshotFilename(tweetContainer, buttonGroup, ext);
+      button.dataset.state = 'done';
+      button.innerHTML = ICON_DONE;
+      button.title = `推文截图已就绪：${filename}`;
+      const resetTimer = setTimeout(() => {
+        screenshotResetTimers.delete(button);
+        if (button.dataset.state === 'done') {
+          delete button.dataset.state;
+          button.innerHTML = ICON_CAMERA;
+          button.title = '截图保存推文';
+        }
+      }, 2200);
+      screenshotResetTimers.set(button, resetTimer);
+      openScreenshotPreviewModal({
+        canvas,
+        blob,
+        mimeType,
+        filename,
+        width: Number(canvas?.width) || 0,
+        height: Number(canvas?.height) || 0,
+      });
     } catch (error) {
       console.error('[X Enhancement Suite] Screenshot failed:', error);
-      window.alert('截图失败，请刷新页面后重试');
+      const reason =
+        error && typeof error.message === 'string' && error.message.trim()
+          ? error.message.trim()
+          : typeof error === 'string' && error.trim()
+            ? error.trim()
+            : '未知错误';
+      button.dataset.state = 'error';
+      button.innerHTML = ICON_CAMERA;
+      button.title = `截图失败：${reason}`;
+      showToast(`截图失败：${reason}`, {
+        type: 'error',
+        actionLabel: '重试',
+        onAction: () => {
+          if (button.dataset.busy !== '1') captureTweet(button, buttonGroup);
+        },
+      });
     } finally {
       delete button.dataset.busy;
     }
@@ -2332,16 +3470,12 @@
     button.setAttribute('aria-label', '截图');
     button.title = '截图保存推文';
     button.dataset.screenshotIgnore = '1';
-    button.innerHTML = `
-      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-        <path fill="currentColor" d="M14.12 4l1.83 2H20v12H4V6h4.05l1.83-2h4.24M15 2H9L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2zm-3 7c1.65 0 3 1.35 3 3s-1.35 3-3 3-3-1.35-3-3 1.35-3 3-3m0-2c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5z"></path>
-      </svg>
-    `;
+    button.innerHTML = ICON_CAMERA;
 
     button.addEventListener('click', async (e) => {
       e.preventDefault();
       e.stopPropagation();
-      if (button.dataset.busy === '1') return;
+      if (button.dataset.busy === '1' || button.dataset.state === 'loading') return;
       await captureTweet(button, buttonGroup);
     });
 
@@ -2350,12 +3484,66 @@
   }
 
   // ───────────────────────────────────────── Telegram Bot Module
-  const ICON_PLANE =
-    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.944 2.486a1.25 1.25 0 0 0-1.353-.197L2.31 10.172a1.25 1.25 0 0 0 .105 2.34l4.757 1.486 1.83 5.716a1.25 1.25 0 0 0 2.099.483l2.688-2.753 4.823 3.553a1.25 1.25 0 0 0 1.964-.735l2.75-16.25a1.25 1.25 0 0 0-.382-1.526zM9.22 13.33l8.613-5.887-6.826 7.314-.673 2.753-.967-3.021-.147-1.159z"/></svg>';
-  const ICON_LOADING =
-    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 10 10h-2a8 8 0 1 1-8-8V2z"/></svg>';
-  const ICON_DONE =
-    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.64 18.952l-5.55-4.861 1.317-1.504 3.951 3.459 8.459-10.948L19.4 6.32 9.64 18.952z"/></svg>';
+  function isValidHttpsUrl(rawUrl) {
+    const normalized = String(rawUrl || '').trim().replace(/\/+$/, '');
+    if (!normalized) return false;
+    try {
+      const parsed = new URL(normalized);
+      return parsed.protocol === 'https:' && Boolean(parsed.hostname);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function validateBotCredentials(rawUrl, rawToken, { requireConfigured = false } = {}) {
+    const botBaseUrl = String(rawUrl || '').trim().replace(/\/+$/, '');
+    const botToken = String(rawToken || '').trim();
+
+    if (!botBaseUrl && !botToken) {
+      if (requireConfigured) {
+        return {
+          valid: false,
+          field: 'botBaseUrl',
+          message: '请填写 Bot Worker HTTPS 地址和 Bot 凭据后再保存',
+          botBaseUrl,
+          botToken,
+        };
+      }
+      return { valid: true, botBaseUrl: '', botToken: '' };
+    }
+
+    if (!botBaseUrl) {
+      return {
+        valid: false,
+        field: 'botBaseUrl',
+        message: '请输入 Bot Worker 地址（必须以 https:// 开头）',
+        botBaseUrl,
+        botToken,
+      };
+    }
+
+    if (!isValidHttpsUrl(botBaseUrl)) {
+      return {
+        valid: false,
+        field: 'botBaseUrl',
+        message: 'Bot Worker 地址必须使用有效的 HTTPS 链接（例如 https://xxx.workers.dev）',
+        botBaseUrl,
+        botToken,
+      };
+    }
+
+    if (!botToken) {
+      return {
+        valid: false,
+        field: 'botToken',
+        message: '请输入 Bot 凭据 (Token)，不能为空',
+        botBaseUrl,
+        botToken,
+      };
+    }
+
+    return { valid: true, botBaseUrl, botToken };
+  }
 
   function getBotConfig() {
     return {
@@ -2364,23 +3552,26 @@
     };
   }
 
-  function promptBotConfig() {
-    const current = getBotConfig();
-    const botBaseUrl = window.prompt(
-      '1/2 请输入 Bot Worker 地址（例如 https://jingyu-telegram-bot.xxx.workers.dev）：',
-      current.botBaseUrl,
-    );
-    if (botBaseUrl === null) return false;
+  function createBotConfigCancelledError() {
+    const err = new Error('已取消配置');
+    err.code = 'BOT_CONFIG_CANCELLED';
+    err.cancelled = true;
+    return err;
+  }
 
-    const botToken = window.prompt(
-      '2/2 请输入在 TG 私聊 Bot 发送 /tagrule token 获取的凭据（mi_tag_...）：',
-      current.botToken,
-    );
-    if (botToken === null) return false;
+  function isBotConfigCancelledError(err) {
+    return Boolean(err && (err.cancelled === true || err.code === 'BOT_CONFIG_CANCELLED'));
+  }
 
-    gmSet('botBaseUrl', botBaseUrl.trim().replace(/\/+$/, ''));
-    gmSet('botToken', botToken.trim());
-    return true;
+  function requestBotConfig() {
+    if (typeof document === 'undefined' || !document || !document.body) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      openSettingsModal({
+        focusBotConfig: true,
+        requireBotConfig: true,
+        onBotConfigComplete: (saved) => resolve(Boolean(saved)),
+      });
+    });
   }
 
   function extractTweetUrl(article, actionGroup) {
@@ -2435,25 +3626,25 @@
     return null;
   }
 
-  function sendToBot(tweetUrl) {
-    return new Promise((resolve, reject) => {
-      let botCfg = getBotConfig();
-      if (!botCfg.botBaseUrl || !botCfg.botToken) {
-        if (!promptBotConfig()) {
-          reject(new Error('已取消配置'));
-          return;
-        }
-        botCfg = getBotConfig();
+  async function sendToBot(tweetUrl) {
+    let botCfg = getBotConfig();
+    if (!botCfg.botBaseUrl || !botCfg.botToken) {
+      const configured = await requestBotConfig();
+      if (!configured) {
+        throw createBotConfigCancelledError();
       }
-      if (!botCfg.botBaseUrl || !botCfg.botToken) {
-        reject(new Error('Bot 配置不完整，请在油猴菜单中重新设置'));
-        return;
-      }
-      if (typeof GM_xmlhttpRequest !== 'function') {
-        reject(new Error('GM_xmlhttpRequest 不可用'));
-        return;
-      }
+      botCfg = getBotConfig();
+    }
+    if (!isValidHttpsUrl(botCfg.botBaseUrl) || !botCfg.botToken) {
+      const err = new Error('Bot 配置不完整或地址非 HTTPS，请重新配置');
+      err.code = 'BOT_CONFIG_INVALID';
+      throw err;
+    }
+    if (typeof GM_xmlhttpRequest !== 'function') {
+      throw new Error('GM_xmlhttpRequest 不可用');
+    }
 
+    return new Promise((resolve, reject) => {
       GM_xmlhttpRequest({
         method: 'POST',
         url: `${botCfg.botBaseUrl}/v1/x-push`,
@@ -2467,9 +3658,10 @@
           if (res.status >= 200 && res.status < 300) {
             resolve();
           } else if (res.status === 401) {
-            reject(
-              new Error('凭据无效或已过期/撤销 (401)，请在 TG 私聊发送 /tagrule token 获取新凭据并在油猴菜单更新'),
-            );
+            const authErr = new Error('凭据无效或已过期 (401)');
+            authErr.status = 401;
+            authErr.code = 'BOT_AUTH_401';
+            reject(authErr);
           } else {
             reject(new Error(`HTTP ${res.status}: ${res.responseText || res.statusText}`));
           }
@@ -2512,7 +3704,7 @@
 
       const tweetUrl = extractTweetUrl(article, actionGroup);
       if (!tweetUrl) {
-        window.alert('未能从该推文中提取到链接');
+        showToast('未能从该推文中提取到链接', { type: 'error' });
         return;
       }
 
@@ -2525,13 +3717,34 @@
         btn.dataset.state = 'done';
         btn.innerHTML = ICON_DONE;
         btn.title = `已推送至 Telegram Bot：${tweetUrl}`;
+        showToast('已推送至 Telegram Bot', { type: 'success' });
       } catch (err) {
+        if (isBotConfigCancelledError(err)) {
+          delete btn.dataset.state;
+          btn.innerHTML = ICON_PLANE;
+          btn.title = '发送到镜屿 Telegram Bot';
+          return;
+        }
         btn.dataset.state = 'error';
         btn.innerHTML = ICON_PLANE;
         const msg = err instanceof Error ? err.message : String(err);
         btn.title = `发送失败：${msg}`;
         console.error('[jingyu-tg-bot]', err);
-        window.alert(`发送到 Telegram Bot 失败：${msg}`);
+        if (err && (err.code === 'BOT_AUTH_401' || err.status === 401)) {
+          showToast('凭据无效或已过期 (401)', {
+            type: 'error',
+            actionLabel: '重新配置',
+            onAction: () => openSettingsModal({ focusBotConfig: true, focusField: 'botToken' }),
+          });
+        } else if (err && err.code === 'BOT_CONFIG_INVALID') {
+          showToast(msg, {
+            type: 'error',
+            actionLabel: '重新配置',
+            onAction: () => openSettingsModal({ focusBotConfig: true }),
+          });
+        } else {
+          showToast(`发送到 Telegram Bot 失败：${msg}`, { type: 'error' });
+        }
       }
     });
 
@@ -3024,19 +4237,77 @@
   }
 
   // ───────────────────────────────────────── Settings Modal
-  function openSettingsModal() {
-    if (!document.body) return;
-    document.getElementById('x-suite-settings-overlay')?.remove();
+  function detectPageDarkTheme() {
+    for (const el of [document.body, document.documentElement]) {
+      if (!el) continue;
+      const bg = getComputedStyle(el).backgroundColor;
+      const parsed = parseCssColor(bg);
+      if (parsed && parsed.a >= 0.1) {
+        return isDarkColor(bg);
+      }
+    }
+    if (typeof window.matchMedia === 'function') {
+      return window.matchMedia('(prefers-color-scheme: dark)').matches;
+    }
+    return true;
+  }
+
+  let activeModalClose = null;
+
+  function syncDialogInputs(dialog, cfg) {
+    for (const input of dialog.querySelectorAll('[data-key]')) {
+      const key = input.dataset.key;
+      if (input.type === 'checkbox') input.checked = Boolean(cfg[key]);
+      else if (input.type === 'radio') input.checked = input.value === String(cfg[key] ?? '');
+      else if (key === 'screenshotQuality') {
+        const parsed = Number.parseInt(String(cfg[key] ?? 90), 10);
+        input.value = String(Math.min(100, Math.max(50, Number.isFinite(parsed) ? parsed : 90)));
+      } else input.value = String(cfg[key] ?? '');
+    }
+  }
+
+  function openSettingsModal(options = {}) {
+    if (typeof document === 'undefined' || !document || !document.body) return;
+    if (typeof activeModalClose === 'function') {
+      activeModalClose(false, false);
+    } else {
+      const existing = document.getElementById('x-suite-settings-overlay');
+      if (existing) {
+        if (typeof existing._xSuiteCleanup === 'function') existing._xSuiteCleanup();
+        existing.remove();
+      }
+    }
+
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
+    const opts = options && typeof options === 'object' ? options : {};
+    const requireBotConfig = Boolean(opts.requireBotConfig);
+    const onBotConfigComplete = typeof opts.onBotConfigComplete === 'function' ? opts.onBotConfigComplete : null;
+    let resolved = false;
 
     const overlay = document.createElement('div');
     overlay.id = 'x-suite-settings-overlay';
     overlay.setAttribute('data-rx-ignore', '1');
+    overlay.setAttribute('data-screenshot-ignore', '1');
 
     const dialog = document.createElement('div');
     dialog.id = 'x-suite-settings-dialog';
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-modal', 'true');
+    dialog.setAttribute('aria-labelledby', 'x-suite-settings-title');
+    dialog.setAttribute('data-rx-ignore', '1');
+    dialog.setAttribute('data-screenshot-ignore', '1');
+    dialog.tabIndex = -1;
+    dialog.dataset.theme = detectPageDarkTheme() ? 'dark' : 'light';
 
     dialog.innerHTML = `
-      <h2>X Enhancement Suite 设置</h2>
+      <div class="x-suite-header">
+        <h2 id="x-suite-settings-title">X Enhancement Suite 设置</h2>
+        <span class="x-suite-header-actions">
+          <span class="x-suite-esc-hint">Esc 关闭</span>
+          <button type="button" class="x-suite-close-btn" data-action="close" aria-label="关闭设置">×</button>
+        </span>
+      </div>
 
       <div class="x-suite-group">
         <div class="x-suite-group-title">版面与样式</div>
@@ -3046,42 +4317,48 @@
           <button type="button" data-action="minimal-tune">🎛️ 极简阅读设置</button>
         </div>
         <fieldset class="x-suite-layout" aria-label="套件版面设置">
-        <label class="x-suite-row">
-          <span>加宽时间线主列 (primaryColumn)</span>
-          <input type="checkbox" data-key="widenTimeline">
-        </label>
-        <label class="x-suite-row">
-          <span>主列最大宽度</span>
-          <input type="text" data-key="primaryColumnMaxWidth">
-        </label>
-        <label class="x-suite-row">
-          <span>页面强制靠左 (Force Left)</span>
-          <input type="checkbox" data-key="forceLeft">
-        </label>
-        <label class="x-suite-row">
-          <span>靠左内容总宽度</span>
-          <input type="text" data-key="forceLeftWidth">
-        </label>
-        <label class="x-suite-row">
-          <span>隐藏右侧栏 (sidebarColumn)</span>
-          <input type="checkbox" data-key="hideSidebar">
-        </label>
-        <label class="x-suite-row">
-          <span>隐藏左侧导航栏 (banner)</span>
-          <input type="checkbox" data-key="hideBanner">
-        </label>
-        <label class="x-suite-row">
-          <span>隐藏推文正文 (tweetText)</span>
-          <input type="checkbox" data-key="hideTweetText">
-        </label>
-        <label class="x-suite-row">
-          <span>隐藏右下角浮窗按钮 (Grok / 聊天)</span>
-          <input type="checkbox" data-key="hideFloatingDrawers">
-        </label>
-        <label class="x-suite-row">
-          <span>美化第三方媒体过滤按钮</span>
-          <input type="checkbox" data-key="mediaFilterButtonStyle">
-        </label>
+          <label class="x-suite-row">
+            <span>加宽时间线主列</span>
+            <input type="checkbox" data-key="widenTimeline">
+          </label>
+          <div class="x-suite-child-block" data-dependent-row="primaryColumnMaxWidth">
+            <label class="x-suite-row">
+              <span>主列最大宽度</span>
+              <input type="text" data-key="primaryColumnMaxWidth" placeholder="例如 760px 或 60vw">
+            </label>
+            <div class="x-suite-field-error" id="x-suite-err-primaryColumnMaxWidth" data-error-for="primaryColumnMaxWidth" role="alert" hidden></div>
+          </div>
+          <label class="x-suite-row">
+            <span>时间线页面靠左显示</span>
+            <input type="checkbox" data-key="forceLeft">
+          </label>
+          <div class="x-suite-child-block" data-dependent-row="forceLeftWidth">
+            <label class="x-suite-row">
+              <span>靠左内容总宽度</span>
+              <input type="text" data-key="forceLeftWidth" placeholder="例如 950px 或 80vw">
+            </label>
+            <div class="x-suite-field-error" id="x-suite-err-forceLeftWidth" data-error-for="forceLeftWidth" role="alert" hidden></div>
+          </div>
+          <label class="x-suite-row">
+            <span>隐藏右侧栏</span>
+            <input type="checkbox" data-key="hideSidebar">
+          </label>
+          <label class="x-suite-row">
+            <span>隐藏左侧导航栏</span>
+            <input type="checkbox" data-key="hideBanner">
+          </label>
+          <label class="x-suite-row">
+            <span>隐藏推文正文</span>
+            <input type="checkbox" data-key="hideTweetText">
+          </label>
+          <label class="x-suite-row">
+            <span>隐藏右下角浮窗按钮（Grok / 聊天）</span>
+            <input type="checkbox" data-key="hideFloatingDrawers">
+          </label>
+          <label class="x-suite-row">
+            <span>美化第三方媒体过滤按钮</span>
+            <input type="checkbox" data-key="mediaFilterButtonStyle">
+          </label>
         </fieldset>
       </div>
 
@@ -3095,8 +4372,8 @@
           <span>推文截图按钮</span>
           <input type="checkbox" data-key="screenshotButton">
         </label>
-        <div class="x-suite-field-label">截图背景风格</div>
-        <div class="x-suite-swatch-grid" role="radiogroup" aria-label="截图背景风格">
+        <div class="x-suite-field-label" data-dependent-row="screenshotBackgroundLabel">截图背景风格</div>
+        <div class="x-suite-swatch-grid" role="radiogroup" aria-label="截图背景风格" data-dependent-row="screenshotBackground">
           <label class="x-suite-swatch">
             <input type="radio" name="x-suite-screenshot-bg" data-key="screenshotBackground" value="x-gradient">
             <span class="x-suite-swatch-box">
@@ -3154,68 +4431,408 @@
             </span>
           </label>
         </div>
-        <label class="x-suite-row">
+        <label class="x-suite-row" data-dependent-row="screenshotFooter">
           <span>截图底部角标（@作者与日期）</span>
           <input type="checkbox" data-key="screenshotFooter">
         </label>
-        <label class="x-suite-row">
+        <div class="x-suite-helper-note" data-helper-for="screenshotFooter" hidden>无衬底模式不显示底部角标</div>
+        <label class="x-suite-row" data-dependent-row="screenshotScale">
           <span>截图清晰度倍率</span>
           <select data-key="screenshotScale">
             <option value="2">2× 高清（推荐）</option>
             <option value="3">3× 超清</option>
           </select>
         </label>
-        <label class="x-suite-row">
+        <label class="x-suite-row" data-dependent-row="screenshotFormat">
           <span>截图格式</span>
           <select data-key="screenshotFormat">
             <option value="jpeg">JPG（推荐）</option>
             <option value="png">PNG（无损）</option>
           </select>
         </label>
-        <label class="x-suite-row">
+        <label class="x-suite-row" data-dependent-row="screenshotQuality">
           <span>JPG 质量 (50-100)</span>
-          <input type="text" data-key="screenshotQuality">
+          <span class="x-suite-range-wrap">
+            <input type="range" min="50" max="100" step="1" data-key="screenshotQuality">
+            <span class="x-suite-range-val" data-quality-value></span>
+          </span>
         </label>
         <label class="x-suite-row">
           <span>镜屿 Telegram Bot 一键发送按钮</span>
           <input type="checkbox" data-key="telegramBotButton">
         </label>
-        <label class="x-suite-row">
-          <span>仅在含图片的推文显示 TG 按钮</span>
-          <input type="checkbox" data-key="telegramOnlyWithPhoto">
-        </label>
+        <div class="x-suite-child-block" data-dependent-row="telegramOnlyWithPhoto">
+          <label class="x-suite-row">
+            <span>仅在含图片的推文显示 TG 按钮</span>
+            <input type="checkbox" data-key="telegramOnlyWithPhoto">
+          </label>
+        </div>
+        <div class="x-suite-bot-card" data-section="tg-bot-config">
+          <div class="x-suite-bot-header">
+            <span class="x-suite-bot-title">Telegram Bot 凭据</span>
+            <span class="x-suite-bot-badge" data-bot-status>未配置</span>
+          </div>
+          <div class="x-suite-bot-field">
+            <label for="x-suite-bot-url">Bot Worker 地址</label>
+            <div class="x-suite-input-wrap">
+              <input id="x-suite-bot-url" class="x-suite-bot-input" type="url" data-bot-key="botBaseUrl" placeholder="https://jingyu-telegram-bot.xxx.workers.dev" autocomplete="off" spellcheck="false">
+              <span class="x-suite-url-status" data-bot-url-valid title="HTTPS 地址有效">${ICON_CHECK_CIRCLE}</span>
+            </div>
+          </div>
+          <div class="x-suite-bot-field">
+            <label for="x-suite-bot-token">Bot 凭据 (Token)</label>
+            <div class="x-suite-input-wrap">
+              <input id="x-suite-bot-token" class="x-suite-bot-input" type="password" data-bot-key="botToken" placeholder="mi_tag_..." autocomplete="off" spellcheck="false">
+              <button type="button" class="x-suite-token-toggle" data-action="toggle-bot-token" aria-label="显示或隐藏 Token" aria-pressed="false">${ICON_EYE}</button>
+            </div>
+          </div>
+          <p class="x-suite-bot-help">在 TG 私聊 Bot 发送 /tagrule token 获取凭据，用于授权推送推文内容。</p>
+          <div class="x-suite-bot-error" data-bot-validation role="alert"></div>
+        </div>
       </div>
 
-      <div class="x-suite-actions">
-        <button type="button" class="primary" data-action="save">保存并应用</button>
-        <button type="button" data-action="tg-cred">配置 TG Bot 凭据</button>
-        <button type="button" data-action="grok">Grok 翻译设置</button>
-        <button type="button" data-action="reset">恢复默认</button>
-        <button type="button" data-action="close">关闭</button>
+      <div class="x-suite-group">
+        <div class="x-suite-group-title">备份与重置</div>
+        <div class="x-suite-sub">导出或导入 18 项偏好设置（不含 TG 凭据）</div>
+        <div class="x-suite-backup-actions">
+          <button type="button" data-action="export-json">导出 JSON</button>
+          <button type="button" data-action="import-json">导入 JSON</button>
+          <input type="file" accept=".json,application/json" hidden data-role="import-file">
+        </div>
+      </div>
+
+      <div class="x-suite-footer">
+        <div class="x-suite-actions">
+          <button type="button" class="primary" data-action="save">保存并应用</button>
+          <button type="button" data-action="tg-cred">配置 TG Bot 凭据</button>
+          <button type="button" data-action="grok">Grok 翻译设置</button>
+          <button type="button" data-action="reset">恢复默认</button>
+        </div>
+        <div class="x-suite-reset-confirm" data-reset-confirm data-role="reset-confirm" role="alert" hidden>
+          <span class="x-suite-reset-confirm-text">确认恢复默认设置？将重置全部 18 项偏好</span>
+          <span class="x-suite-reset-confirm-actions">
+            <button type="button" class="danger" data-action="reset-confirm">确认恢复默认</button>
+            <button type="button" data-action="reset-cancel">取消</button>
+          </span>
+        </div>
       </div>
     `;
 
-    for (const input of dialog.querySelectorAll('[data-key]')) {
-      const key = input.dataset.key;
-      if (input.type === 'checkbox') input.checked = Boolean(config[key]);
-      else if (input.type === 'radio') input.checked = input.value === String(config[key] ?? '');
-      else input.value = String(config[key] ?? '');
+    syncDialogInputs(dialog, config);
+
+    const importFileInput = dialog.querySelector('[data-role="import-file"]');
+
+    const layoutFieldset = dialog.querySelector('fieldset.x-suite-layout');
+    const widenInput = dialog.querySelector('[data-key="widenTimeline"]');
+    const primaryWidthInput = dialog.querySelector('[data-key="primaryColumnMaxWidth"]');
+    const forceLeftInput = dialog.querySelector('[data-key="forceLeft"]');
+    const forceLeftWidthInput = dialog.querySelector('[data-key="forceLeftWidth"]');
+    const screenshotBtnInput = dialog.querySelector('[data-key="screenshotButton"]');
+    const screenshotBgRadios = Array.from(dialog.querySelectorAll('input[type="radio"][data-key="screenshotBackground"]'));
+    const screenshotFooterInput = dialog.querySelector('[data-key="screenshotFooter"]');
+    const screenshotScaleSelect = dialog.querySelector('[data-key="screenshotScale"]');
+    const screenshotFormatSelect = dialog.querySelector('[data-key="screenshotFormat"]');
+    const screenshotQualityInput = dialog.querySelector('[data-key="screenshotQuality"]');
+    const qualityValueEl = dialog.querySelector('[data-quality-value]');
+    const tgBtnInput = dialog.querySelector('[data-key="telegramBotButton"]');
+    const tgOnlyPhotoInput = dialog.querySelector('[data-key="telegramOnlyWithPhoto"]');
+    const footerHelperNote = dialog.querySelector('[data-helper-for="screenshotFooter"]');
+    const resetConfirmBar = dialog.querySelector('[data-reset-confirm]');
+
+    const WIDTH_ERROR_MSG = '请输入有效单位（px / vw / rem / em / %），例如 760px 或 60vw';
+
+    function setRowDisabled(key, disabled) {
+      const row = dialog.querySelector(`[data-dependent-row="${key}"]`);
+      if (row) row.classList.toggle('x-suite-disabled', disabled);
     }
+
+    const botSection = dialog.querySelector('[data-section="tg-bot-config"]');
+    const botUrlInput = dialog.querySelector('[data-bot-key="botBaseUrl"]');
+    const botTokenInput = dialog.querySelector('[data-bot-key="botToken"]');
+    const botStatusBadge = dialog.querySelector('[data-bot-status]');
+    const botUrlValidIcon = dialog.querySelector('[data-bot-url-valid]');
+    const botValidationEl = dialog.querySelector('[data-bot-validation]');
+    const toggleTokenBtn = dialog.querySelector('[data-action="toggle-bot-token"]');
+
+    const currentBotCfg = getBotConfig();
+    botUrlInput.value = currentBotCfg.botBaseUrl;
+    botTokenInput.value = currentBotCfg.botToken;
+
+    const clearBotValidation = () => {
+      botValidationEl.textContent = '';
+      botValidationEl.classList.remove('visible');
+      botUrlInput.removeAttribute('aria-invalid');
+      botTokenInput.removeAttribute('aria-invalid');
+    };
+
+    const showBotValidation = (message, field) => {
+      botValidationEl.textContent = message;
+      botValidationEl.classList.add('visible');
+      botUrlInput.setAttribute('aria-invalid', field === 'botBaseUrl' ? 'true' : 'false');
+      botTokenInput.setAttribute('aria-invalid', field === 'botToken' ? 'true' : 'false');
+    };
+
+    const syncBotUiState = () => {
+      const urlValid = isValidHttpsUrl(botUrlInput.value);
+      const tokenPresent = Boolean(botTokenInput.value.trim());
+      botUrlValidIcon.dataset.valid = urlValid ? '1' : '0';
+      const configured = urlValid && tokenPresent;
+      botStatusBadge.dataset.configured = configured ? '1' : '0';
+      botStatusBadge.textContent = configured ? '已配置' : '未配置';
+    };
+
+    const focusBotSection = (preferredField = null) => {
+      botSection?.classList.add('x-suite-bot-focused');
+      botSection?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+      const target =
+        preferredField === 'botToken'
+          ? botTokenInput
+          : preferredField === 'botBaseUrl'
+            ? botUrlInput
+            : botUrlInput.value.trim()
+              ? botTokenInput
+              : botUrlInput;
+      target?.focus?.();
+    };
+
+    syncBotUiState();
+
+    botUrlInput.addEventListener('input', () => {
+      clearBotValidation();
+      syncBotUiState();
+    });
+    botTokenInput.addEventListener('input', () => {
+      clearBotValidation();
+      syncBotUiState();
+    });
+
+    function updateQualityLabel() {
+      if (qualityValueEl && screenshotQualityInput) {
+        qualityValueEl.textContent = screenshotQualityInput.value;
+      }
+    }
+
+    function clearWidthError(input) {
+      if (!input) return;
+      input.removeAttribute('aria-invalid');
+      input.removeAttribute('aria-describedby');
+      const errEl = dialog.querySelector(`[data-error-for="${input.dataset.key}"]`);
+      if (errEl) {
+        errEl.textContent = '';
+        errEl.hidden = true;
+      }
+    }
+
+    function validateWidthField(input) {
+      if (!input) return true;
+      if (input.disabled || (layoutFieldset && layoutFieldset.disabled)) {
+        clearWidthError(input);
+        return true;
+      }
+      if (isValidCssLength(input.value)) {
+        clearWidthError(input);
+        return true;
+      }
+      const errEl = dialog.querySelector(`[data-error-for="${input.dataset.key}"]`);
+      input.setAttribute('aria-invalid', 'true');
+      if (errEl) {
+        input.setAttribute('aria-describedby', errEl.id);
+        errEl.textContent = WIDTH_ERROR_MSG;
+        errEl.hidden = false;
+      }
+      return false;
+    }
+
+    function validateAllWidthFields() {
+      const primaryOk = validateWidthField(primaryWidthInput);
+      const leftOk = validateWidthField(forceLeftWidthInput);
+      if (!primaryOk) {
+        primaryWidthInput.focus();
+        return false;
+      }
+      if (!leftOk) {
+        forceLeftWidthInput.focus();
+        return false;
+      }
+      return true;
+    }
+
+    function syncDependentControls() {
+      const primaryDisabled = !widenInput.checked;
+      primaryWidthInput.disabled = primaryDisabled;
+      setRowDisabled('primaryColumnMaxWidth', primaryDisabled);
+      if (primaryDisabled) clearWidthError(primaryWidthInput);
+
+      const leftDisabled = !forceLeftInput.checked;
+      forceLeftWidthInput.disabled = leftDisabled;
+      setRowDisabled('forceLeftWidth', leftDisabled);
+      if (leftDisabled) clearWidthError(forceLeftWidthInput);
+
+      const shotDisabled = !screenshotBtnInput.checked;
+      for (const radio of screenshotBgRadios) radio.disabled = shotDisabled;
+      setRowDisabled('screenshotBackgroundLabel', shotDisabled);
+      setRowDisabled('screenshotBackground', shotDisabled);
+
+      const selectedBg = screenshotBgRadios.find((r) => r.checked)?.value || '';
+      const isNoneBg = selectedBg === 'none';
+      const footerDisabled = shotDisabled || isNoneBg;
+      screenshotFooterInput.disabled = footerDisabled;
+      setRowDisabled('screenshotFooter', footerDisabled);
+      if (footerHelperNote) footerHelperNote.hidden = !(!shotDisabled && isNoneBg);
+
+      screenshotScaleSelect.disabled = shotDisabled;
+      setRowDisabled('screenshotScale', shotDisabled);
+
+      screenshotFormatSelect.disabled = shotDisabled;
+      setRowDisabled('screenshotFormat', shotDisabled);
+
+      const qualityDisabled = shotDisabled || screenshotFormatSelect.value === 'png';
+      screenshotQualityInput.disabled = qualityDisabled;
+      setRowDisabled('screenshotQuality', qualityDisabled);
+
+      const tgPhotoDisabled = !tgBtnInput.checked;
+      tgOnlyPhotoInput.disabled = tgPhotoDisabled;
+      setRowDisabled('telegramOnlyWithPhoto', tgPhotoDisabled);
+
+      updateQualityLabel();
+    }
+
+    function getFocusableElements() {
+      const selector =
+        'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+      return Array.from(dialog.querySelectorAll(selector)).filter(
+        (el) => !el.hidden && !el.closest('[hidden]') && !el.closest('fieldset:disabled'),
+      );
+    }
+
+    let closed = false;
+    function onKeyDown(e) {
+      if (!overlay.isConnected) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        if (resetConfirmBar && !resetConfirmBar.hidden) {
+          resetConfirmBar.hidden = true;
+          const resetBtn = dialog.querySelector('[data-action="reset"]');
+          if (resetBtn) resetBtn.focus();
+          return;
+        }
+        closeModal(false, true);
+        return;
+      }
+      if (e.key === 'Tab') {
+        const focusables = getFocusableElements();
+        if (focusables.length === 0) {
+          e.preventDefault();
+          dialog.focus();
+          return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement;
+        if (e.shiftKey) {
+          if (active === first || !dialog.contains(active)) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else if (active === last || !dialog.contains(active)) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    }
+
+    function closeModal(saved = false, restoreFocus = true) {
+      if (closed) return;
+      closed = true;
+      document.removeEventListener('keydown', onKeyDown, true);
+      if (activeModalClose === closeModal) activeModalClose = null;
+      overlay.remove();
+      if (!resolved) {
+        resolved = true;
+        if (onBotConfigComplete) onBotConfigComplete(saved);
+      }
+      if (restoreFocus && previousFocus && previousFocus.isConnected && typeof previousFocus.focus === 'function') {
+        previousFocus.focus();
+      }
+    }
+    activeModalClose = closeModal;
+
+    overlay._xSuiteCleanup = () => {
+      closed = true;
+      document.removeEventListener('keydown', onKeyDown, true);
+      if (activeModalClose === closeModal) activeModalClose = null;
+      if (!resolved) {
+        resolved = true;
+        if (onBotConfigComplete) onBotConfigComplete(false);
+      }
+    };
+
+    importFileInput.addEventListener('change', async () => {
+      const file = importFileInput.files && importFileInput.files[0];
+      if (!file) return;
+      try {
+        const rawText = await readTextFile(file);
+        const result = parseAndValidateImportedConfig(rawText);
+        if (!result.ok) {
+          showToast(result.error, 'error');
+          return;
+        }
+        saveConfig({ ...config, ...result.values });
+        applyAllModules();
+        syncDialogInputs(dialog, config);
+        clearWidthError(primaryWidthInput);
+        clearWidthError(forceLeftWidthInput);
+        syncDependentControls();
+        if (resetConfirmBar) resetConfirmBar.hidden = true;
+        const msg =
+          result.skippedCount > 0
+            ? `已导入 ${result.importedCount} 项设置，已忽略 ${result.skippedCount} 项未知或无效键`
+            : `已导入 ${result.importedCount} 项设置并立即生效`;
+        showToast(msg);
+      } catch (_) {
+        showToast('导入失败：无法读取所选文件', 'error');
+      } finally {
+        importFileInput.value = '';
+      }
+    });
+
+    dialog.addEventListener('change', (e) => {
+      syncDependentControls();
+      if (e.target === primaryWidthInput || e.target === forceLeftWidthInput) {
+        validateWidthField(e.target);
+      }
+    });
+
+    dialog.addEventListener('input', (e) => {
+      if (e.target === screenshotQualityInput) {
+        updateQualityLabel();
+      } else if (e.target === primaryWidthInput || e.target === forceLeftWidthInput) {
+        validateWidthField(e.target);
+      }
+    });
 
     dialog.addEventListener('click', (e) => {
       const btn = e.target instanceof Element ? e.target.closest('button[data-action]') : null;
       if (!btn) return;
       const action = btn.dataset.action;
       if (action === 'close') {
-        overlay.remove();
+        closeModal(false, true);
+        return;
+      }
+      if (action === 'toggle-bot-token') {
+        const showing = botTokenInput.type === 'text';
+        botTokenInput.type = showing ? 'password' : 'text';
+        toggleTokenBtn.innerHTML = showing ? ICON_EYE : ICON_EYE_OFF;
+        toggleTokenBtn.setAttribute('aria-pressed', showing ? 'false' : 'true');
         return;
       }
       if (action === 'tg-cred') {
-        promptBotConfig();
+        focusBotSection();
         return;
       }
       if (action === 'grok') {
-        overlay.remove();
+        closeModal(false, false);
         openGrokTranslatorSettings();
         return;
       }
@@ -3224,18 +4841,54 @@
         return;
       }
       if (action === 'minimal-tune') {
-        overlay.remove();
+        closeModal(false, false);
         openMinimalReadingSettings();
         return;
       }
+      if (action === 'export-json') {
+        exportConfigToJsonFile(config);
+        return;
+      }
+      if (action === 'import-json') {
+        importFileInput.value = '';
+        importFileInput.click();
+        return;
+      }
       if (action === 'reset') {
+        if (resetConfirmBar) {
+          resetConfirmBar.hidden = false;
+          if (typeof resetConfirmBar.scrollIntoView === 'function') {
+            resetConfirmBar.scrollIntoView({ block: 'nearest' });
+          }
+          const confirmBtn = resetConfirmBar.querySelector('[data-action="reset-confirm"]');
+          if (confirmBtn) confirmBtn.focus();
+        }
+        return;
+      }
+      if (action === 'reset-cancel') {
+        if (resetConfirmBar) resetConfirmBar.hidden = true;
+        const resetBtn = dialog.querySelector('[data-action="reset"]');
+        if (resetBtn) resetBtn.focus();
+        return;
+      }
+      if (action === 'reset-confirm') {
         saveConfig(DEFAULT_CONFIG);
         applyAllModules();
-        overlay.remove();
-        showToast('已恢复默认设置');
+        closeModal(false, true);
+        showToast('已恢复默认设置', { type: 'info' });
         return;
       }
       if (action === 'save') {
+        syncDependentControls();
+        if (!validateAllWidthFields()) return;
+        const botCheck = validateBotCredentials(botUrlInput.value, botTokenInput.value, {
+          requireConfigured: requireBotConfig,
+        });
+        if (!botCheck.valid) {
+          showBotValidation(botCheck.message, botCheck.field);
+          focusBotSection(botCheck.field);
+          return;
+        }
         const next = { ...config };
         for (const input of dialog.querySelectorAll('[data-key]')) {
           const key = input.dataset.key;
@@ -3253,19 +4906,34 @@
           }
         }
         saveConfig(next);
+        gmSet('botBaseUrl', botCheck.botBaseUrl);
+        gmSet('botToken', botCheck.botToken);
         applyAllModules();
-        overlay.remove();
-        showToast('设置已保存并立即生效');
+        closeModal(Boolean(botCheck.botBaseUrl && botCheck.botToken), true);
+        showToast(
+          requireBotConfig ? 'Bot 凭据已保存，正在推送推文...' : '设置已保存并立即生效',
+          { type: 'success' },
+        );
       }
     });
 
     overlay.addEventListener('click', (e) => {
-      if (e.target === overlay) overlay.remove();
+      if (e.target === overlay) closeModal(false, true);
     });
 
+    document.addEventListener('keydown', onKeyDown, true);
     overlay.appendChild(dialog);
     document.body.appendChild(overlay);
     syncMinimalSettings();
+    syncDependentControls();
+
+    if (opts.focusBotConfig) {
+      focusBotSection(opts.focusField || null);
+    } else {
+      const initialFocusables = getFocusableElements();
+      if (initialFocusables.length > 0) initialFocusables[0].focus();
+      else dialog.focus();
+    }
   }
 
   function openGrokTranslatorSettings() {
@@ -3324,8 +4992,8 @@
     window.dispatchEvent(new CustomEvent('x-minimal:open-settings'));
   }
 
-  gmMenu('⚙️ X 综合增强套件设置', openSettingsModal);
-  gmMenu('✈️ 配置镜屿 TG Bot 参数', promptBotConfig);
+  gmMenu('⚙️ X 综合增强套件设置', () => openSettingsModal());
+  gmMenu('✈️ 配置镜屿 TG Bot 参数', () => openSettingsModal({ focusBotConfig: true }));
   gmMenu('🌐 打开 Grok 翻译设置', openGrokTranslatorSettings);
   gmMenu('📖 切换极简阅读模式 (Alt+Shift+R)', toggleMinimalReadingMode);
   gmMenu('🎛️ 打开极简阅读设置 (Ctrl+K)', openMinimalReadingSettings);
