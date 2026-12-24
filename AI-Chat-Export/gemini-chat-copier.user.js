@@ -535,7 +535,7 @@ ${body}
   const copyToClipboard = async (text) => {
     if (typeof GM_setClipboard !== 'undefined') { try { GM_setClipboard(text, 'text'); return true; } catch {} }
     try { await navigator.clipboard.writeText(text); return true; } catch {}
-    try { const ta = document.createElement('textarea'); ta.value = text; ta.style.cssText = 'position:fixed;opacity:0;'; document.body.appendChild(ta); ta.select(); const ok = document.execCommand('copy'); document.body.removeChild(ta); return ok; } catch { return false; }
+    return false;
   };
 
   const downloadFile = (filename, content, mime) => {

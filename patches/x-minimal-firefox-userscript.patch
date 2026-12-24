@@ -45,6 +45,23 @@ index d27a343..7ea9b97 100644
      lines.push(`x-minimal report · v${version} · ${ua} · ${navigator.platform} · names, text and links removed`, `settings ${JSON.stringify(ctx.settings)}`);
    }
    lines.push(
+@@ -108,16 +108,9 @@ export async function capture(ctx: Ctx, mode: 'copy' | 'send' | 'report' = 'copy
+   let copied = false;
+   try {
+     await navigator.clipboard.writeText(text);
+     copied = true;
+   } catch {
+-    const ta = document.createElement('textarea');
+-    ta.value = text;
+-    ta.style.cssText = 'position:fixed;opacity:0';
+-    document.documentElement.append(ta);
+-    ta.select();
+-    copied = document.execCommand('copy');
+-    ta.remove();
+   }
+   if (!copied) {
+     const a = document.createElement('a');
+     a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
 diff --git a/entrypoints/x.content/index.ts b/entrypoints/x.content/index.ts
 index 515dadb..ac1dc52 100644
 --- a/entrypoints/x.content/index.ts
