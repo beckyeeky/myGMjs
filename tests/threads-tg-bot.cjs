@@ -363,7 +363,8 @@ test('normalizes Cookie header, JSON, and cookies.txt formats; reads GM_cookie a
       await tick();
       assert.equal(area.value, 'csrftoken=gm_csrf; sessionid=gm_sess_http_only');
       assert.equal(status.dataset.ok, '1');
-      assert.match(status.textContent, /GM_cookie/);
+      assert.match(status.textContent, /Connected/);
+      assert.doesNotMatch(status.textContent, /GM_cookie|document\.cookie|HttpOnly|sessionid/);
 
       // Clear and test auto-refresh on push
       w.document.querySelector('#jy-threads-tg-dialog button[data-action="clear-cookie"]').click();
@@ -409,7 +410,8 @@ test('normalizes Cookie header, JSON, and cookies.txt formats; reads GM_cookie a
       assert.match(area.value, /csrftoken=doc_csrf/);
       assert.equal(status.dataset.ok, '0');
       assert.equal(status.dataset.warn, '1');
-      assert.match(status.textContent, /sessionid/);
+      assert.match(status.textContent, /Incomplete login/);
+      assert.doesNotMatch(status.textContent, /GM_cookie|document\.cookie|HttpOnly|sessionid/);
 
       // Manual paste of sessionid is preserved on push
       area.value = 'csrftoken=doc_csrf; sessionid=manual_sess';
@@ -441,7 +443,7 @@ test('missing config or missing required cookie opens settings modal; Shift+Clic
       assert.equal(xhrCalls.length, 0);
       const dialog = w.document.getElementById('jy-threads-tg-dialog');
       assert.ok(dialog);
-      assert.match(dialog.querySelector('[data-notice]').textContent, /Bot Worker/);
+      assert.match(dialog.querySelector('[data-notice]').textContent, /Bot Address/i);
       w.document.querySelector('#jy-threads-tg-dialog button[data-action="close"]').click();
       assert.equal(w.document.getElementById('jy-threads-tg-dialog'), null);
     } finally {
@@ -467,7 +469,7 @@ test('missing config or missing required cookie opens settings modal; Shift+Clic
       assert.equal(xhrCalls.length, 0);
       const dialog = w.document.getElementById('jy-threads-tg-dialog');
       assert.ok(dialog);
-      assert.match(dialog.querySelector('[data-notice]').textContent, /Cookie/);
+      assert.match(dialog.querySelector('[data-notice]').textContent, /Threads login/i);
       w.document.querySelector('#jy-threads-tg-dialog button[data-action="close"]').click();
     } finally {
       dom.window.close();
@@ -536,6 +538,239 @@ test('MutationObserver injects button on dynamically appended posts without dupl
 
     assert.equal(w.document.querySelectorAll('#sample-post .jy-threads-tg-btn').length, 1);
     assert.equal(w.document.querySelectorAll('#late-post .jy-threads-tg-btn').length, 1);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('progressive settings modal collapses advanced fields and removes developer jargon from visible text', () => {
+  const { dom, w } = bootThreads(buildSampleCarouselPostHtml(), {
+    configOverride: {
+      botBaseUrl: 'https://bot.example.workers.dev',
+      botToken: 'secret_tok',
+      threadsCookie: 'sessionid=abc',
+    },
+  });
+
+  try {
+    const fab = w.document.getElementById('jy-threads-tg-fab');
+    assert.ok(fab, 'Floating Bot Settings button should be injected');
+    fab.click();
+
+    const dialog = w.document.getElementById('jy-threads-tg-dialog');
+    assert.ok(dialog);
+
+    const essential = dialog.querySelector('.jy-ttg-essential');
+    assert.ok(essential.querySelector('input[data-key="botBaseUrl"]'));
+    assert.ok(essential.querySelector('input[data-key="botToken"]'));
+    assert.ok(essential.querySelector('[data-cookie-status]'));
+    assert.ok(essential.querySelector('button[data-action="read-cookie"]'));
+
+    // Advanced panel is collapsed by default and holds endpointPath, manual cookie textarea, and 4 checkboxes
+    const advBtn = dialog.querySelector('button[data-action="toggle-advanced"]');
+    const advPanel = dialog.querySelector('[data-advanced-panel]');
+    assert.equal(advBtn.getAttribute('aria-expanded'), 'false');
+    assert.equal(advPanel.hidden, true);
+    assert.ok(advPanel.querySelector('input[data-key="endpointPath"]'));
+    assert.ok(advPanel.querySelector('textarea[data-key="threadsCookie"]'));
+    assert.equal(advPanel.querySelectorAll('input[type="checkbox"]').length, 4);
+
+    // No forbidden developer jargon in visible text
+    const forbidden = /GM_cookie|document\.cookie|HttpOnly|sessionid|mediaUrls\s*\/\s*text/i;
+    assert.doesNotMatch(dialog.textContent, forbidden);
+
+    // Expanding accordion reveals Advanced Settings
+    advBtn.click();
+    assert.equal(advBtn.getAttribute('aria-expanded'), 'true');
+    assert.equal(advPanel.hidden, false);
+
+    // Token visibility toggle works
+    const tokenInput = dialog.querySelector('input[data-key="botToken"]');
+    const toggleBtn = dialog.querySelector('button[data-action="toggle-token"]');
+    assert.equal(tokenInput.type, 'password');
+    assert.equal(toggleBtn.textContent, 'Show');
+    toggleBtn.click();
+    assert.equal(tokenInput.type, 'text');
+    assert.equal(toggleBtn.textContent, 'Hide');
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('inline URL validation blocks invalid Bot Address and Test Connection reports clear feedback', async () => {
+  const { dom, w, store, xhrCalls } = bootThreads(buildSampleCarouselPostHtml(), {
+    configOverride: {
+      botBaseUrl: 'https://valid.example.workers.dev',
+      botToken: 'tok_123',
+      threadsCookie: 'sessionid=s1',
+    },
+  });
+
+  try {
+    w.document.getElementById('jy-threads-tg-fab').click();
+    const dialog = w.document.getElementById('jy-threads-tg-dialog');
+    const urlInput = dialog.querySelector('input[data-key="botBaseUrl"]');
+    const urlHint = dialog.querySelector('[data-url-hint]');
+    const saveBtn = dialog.querySelector('button[data-action="save"]');
+    const testBtn = dialog.querySelector('button[data-action="test-connection"]');
+    const testStatus = dialog.querySelector('[data-test-status]');
+
+    // Valid initial URL
+    assert.equal(urlHint.dataset.state, 'valid');
+    assert.equal(urlHint.textContent, 'Valid URL');
+
+    // Invalid URL blocks save
+    urlInput.value = 'not-a-valid-url';
+    urlInput.dispatchEvent(new w.Event('input', { bubbles: true }));
+    assert.equal(urlHint.dataset.state, 'error');
+    assert.equal(urlInput.getAttribute('aria-invalid'), 'true');
+
+    saveBtn.click();
+    assert.ok(w.document.getElementById('jy-threads-tg-dialog'), 'Modal must stay open on invalid URL');
+    assert.equal(
+      store.get('threads_jy_tg_config_v1').botBaseUrl,
+      'https://valid.example.workers.dev',
+      'Invalid URL must not overwrite saved config',
+    );
+
+    // Fix URL and test connection (401 -> auth error, 400 -> reachable & authorized)
+    urlInput.value = 'https://newbot.example.workers.dev';
+    urlInput.dispatchEvent(new w.Event('input', { bubbles: true }));
+    assert.equal(urlHint.dataset.state, 'valid');
+
+    w.GM_xmlhttpRequest = (opts) => {
+      xhrCalls.push(opts);
+      opts.onload({ status: 401, responseText: 'unauthorized' });
+    };
+    testBtn.click();
+    await tick();
+    assert.equal(xhrCalls.length, 1);
+    assert.equal(testStatus.dataset.state, 'error');
+    assert.match(testStatus.textContent, /Bot Token was rejected/i);
+
+    w.GM_xmlhttpRequest = (opts) => {
+      xhrCalls.push(opts);
+      opts.onload({ status: 400, responseText: '{"error":"url required"}' });
+    };
+    testBtn.click();
+    await tick();
+    assert.equal(xhrCalls.length, 2);
+    assert.equal(testStatus.dataset.state, 'ok');
+    assert.match(testStatus.textContent, /Connection succeeded/i);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('blocked post send is preserved and automatically resumed after saving valid settings', async () => {
+  const { dom, w, xhrCalls } = bootThreads(buildSampleCarouselPostHtml(), {
+    gmCookieList: (_details, cb) => {
+      cb([{ name: 'sessionid', value: 'auto_sess_1' }]);
+    },
+  });
+
+  try {
+    const postBtn = w.document.querySelector('.jy-threads-tg-btn');
+    postBtn.click();
+    await tick();
+
+    assert.equal(xhrCalls.length, 0);
+    const dialog = w.document.getElementById('jy-threads-tg-dialog');
+    assert.ok(dialog);
+    assert.match(dialog.querySelector('[data-notice]').textContent, /1 post waiting to send/i);
+    assert.equal(dialog.querySelector('button[data-action="save"]').textContent, 'Save & Send Post');
+
+    // Fill essential fields and auto-detect login
+    dialog.querySelector('input[data-key="botBaseUrl"]').value = 'https://bot.example.workers.dev';
+    dialog.querySelector('input[data-key="botToken"]').value = 'tok_resume';
+    dialog.querySelector('button[data-action="read-cookie"]').click();
+    await tick();
+
+    w.GM_xmlhttpRequest = (opts) => {
+      xhrCalls.push(opts);
+      opts.onload({ status: 200, responseText: '{"ok":true}' });
+    };
+
+    dialog.querySelector('button[data-action="save"]').click();
+    await tick();
+
+    assert.equal(w.document.getElementById('jy-threads-tg-dialog'), null);
+    assert.equal(xhrCalls.length, 1, 'Pending post should resume and send automatically');
+    assert.equal(xhrCalls[0].url, 'https://bot.example.workers.dev/v1/threads-push');
+    assert.equal(xhrCalls[0].headers.Authorization, 'Bearer tok_resume');
+    const body = JSON.parse(xhrCalls[0].data);
+    assert.equal(body.url, 'https://www.threads.com/@gelukkig_ly/post/DgrZbz4k62a');
+    assert.equal(body.cookie, 'sessionid=auto_sess_1');
+    assert.equal(postBtn.dataset.state, 'done');
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('Reset Defaults requires two-step inline confirmation before clearing saved credentials', () => {
+  const { dom, w, store } = bootThreads(buildSampleCarouselPostHtml(), {
+    configOverride: {
+      botBaseUrl: 'https://keepme.example.workers.dev',
+      botToken: 'keep_token',
+      threadsCookie: 'sessionid=keep_sess',
+    },
+  });
+
+  try {
+    w.document.getElementById('jy-threads-tg-fab').click();
+    const dialog = w.document.getElementById('jy-threads-tg-dialog');
+    const resetBtn = dialog.querySelector('button[data-action="reset"]');
+
+    // First click arms confirmation without clearing credentials
+    resetBtn.click();
+    assert.equal(resetBtn.dataset.confirmReset, '1');
+    assert.equal(resetBtn.textContent, 'Confirm Reset?');
+    assert.equal(store.get('threads_jy_tg_config_v1').botBaseUrl, 'https://keepme.example.workers.dev');
+    assert.equal(store.get('threads_jy_tg_config_v1').botToken, 'keep_token');
+
+    // Second click confirms and resets
+    resetBtn.click();
+    assert.equal(resetBtn.dataset.confirmReset, undefined);
+    assert.equal(resetBtn.textContent, 'Reset Defaults');
+    assert.equal(store.get('threads_jy_tg_config_v1').botBaseUrl, '');
+    assert.equal(store.get('threads_jy_tg_config_v1').botToken, '');
+    assert.equal(store.get('threads_jy_tg_config_v1').threadsCookie, '');
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('touch long-press opens settings modal and host theme adapts light/dark mode', async () => {
+  const { dom, w } = bootThreads(buildSampleCarouselPostHtml());
+
+  try {
+    // Light mode by default
+    const fab = w.document.getElementById('jy-threads-tg-fab');
+    assert.equal(fab.dataset.theme, 'light');
+
+    // Switch host to Threads dark mode
+    w.document.documentElement.classList.add('__fb-dark-mode');
+    await tick(20);
+    assert.equal(fab.dataset.theme, 'dark');
+
+    // Simulate touch long-press on post send button
+    const postBtn = w.document.querySelector('.jy-threads-tg-btn');
+    postBtn.dispatchEvent(new w.Event('touchstart', { bubbles: true }));
+    await tick(600);
+    postBtn.dispatchEvent(new w.Event('touchend', { bubbles: true }));
+
+    const dialog = w.document.getElementById('jy-threads-tg-dialog');
+    const overlay = w.document.getElementById('jy-threads-tg-overlay');
+    assert.ok(dialog, 'Touch long-press should open settings modal');
+    assert.equal(dialog.dataset.theme, 'dark');
+    assert.equal(overlay.dataset.theme, 'dark');
+
+    // Switch back to light mode dynamically
+    w.document.documentElement.classList.remove('__fb-dark-mode');
+    w.document.documentElement.classList.add('__fb-light-mode');
+    await tick(20);
+    assert.equal(dialog.dataset.theme, 'light');
+    assert.equal(fab.dataset.theme, 'light');
   } finally {
     dom.window.close();
   }
