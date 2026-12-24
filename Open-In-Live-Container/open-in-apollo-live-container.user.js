@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Open Apollo App Live Container (Improved)
-// @version      1.1.0
+// @version      1.1.1
 // @author       nathandaven (improved by beckyeeky)
 // @match        *://*.reddit.com/*
 // @run-at       document-start
@@ -12,7 +12,7 @@
 
 /**
  * 改进内容 (v1.1.0):
- * 1. 使用 decodeURIComponent 替代已弃用的 unescape()
+ * 1. 使用 TextEncoder 替代已弃用的 unescape()
  * 2. 添加 SPA 路由监听，解决 Reddit 页面切换不触发的问题
  * 3. 添加错误处理和 try-catch
  * 4. 修复变量声明 (newPath 未声明)
@@ -21,7 +21,12 @@
 // 编码字符串为 base64 (修复: 使用标准 API)
 function utf8_to_b64(str) {
   try {
-    return window.btoa(decodeURIComponent(encodeURIComponent(str)));
+    const bytes = new TextEncoder().encode(str);
+    let binary = '';
+    for (let i = 0; i < bytes.length; i++) {
+      binary += String.fromCharCode(bytes[i]);
+    }
+    return window.btoa(binary);
   } catch (e) {
     console.error('[OpenInApollo] Base64 encoding failed:', e);
     return null;
