@@ -99,6 +99,144 @@
     return CSS_LENGTH_RE.test(trimmed) ? trimmed : fallback;
   }
 
+  const VALID_SCREENSHOT_BACKGROUNDS = new Set([
+    'x-gradient',
+    'adaptive',
+    'sunset',
+    'emerald',
+    'obsidian',
+    'editorial',
+    'minimal',
+    'none',
+  ]);
+  const VALID_SCREENSHOT_FORMATS = new Set(['jpeg', 'png']);
+  const CONFIG_EXPORT_FILENAME = 'x-suite-settings.json';
+
+  function buildExportConfig(source = config) {
+    const exported = {};
+    for (const key of Object.keys(DEFAULT_CONFIG)) {
+      exported[key] =
+        source && Object.prototype.hasOwnProperty.call(source, key) && source[key] !== undefined
+          ? source[key]
+          : DEFAULT_CONFIG[key];
+    }
+    return exported;
+  }
+
+  function exportConfigToJsonFile(source = config) {
+    const payload = buildExportConfig(source);
+    const json = `${JSON.stringify(payload, null, 2)}\n`;
+    const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = CONFIG_EXPORT_FILENAME;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast(`已导出设置到 ${CONFIG_EXPORT_FILENAME}`);
+  }
+
+  function parseAndValidateImportedConfig(rawText) {
+    let parsed;
+    try {
+      parsed = JSON.parse(String(rawText || ''));
+    } catch (_) {
+      return { ok: false, error: '导入失败：文件不是有效的 JSON 格式' };
+    }
+
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { ok: false, error: '导入失败：JSON 顶层必须是配置对象' };
+    }
+
+    const validPatch = {};
+    let importedCount = 0;
+    let skippedCount = 0;
+
+    for (const [key, value] of Object.entries(parsed)) {
+      if (!Object.prototype.hasOwnProperty.call(DEFAULT_CONFIG, key)) {
+        skippedCount += 1;
+        continue;
+      }
+
+      const defaultVal = DEFAULT_CONFIG[key];
+      if (typeof defaultVal === 'boolean') {
+        if (typeof value === 'boolean') {
+          validPatch[key] = value;
+          importedCount += 1;
+        } else {
+          skippedCount += 1;
+        }
+      } else if (key === 'primaryColumnMaxWidth' || key === 'forceLeftWidth') {
+        const sanitized = typeof value === 'string' ? sanitizeCssLength(value, null) : null;
+        if (sanitized !== null) {
+          validPatch[key] = sanitized;
+          importedCount += 1;
+        } else {
+          skippedCount += 1;
+        }
+      } else if (key === 'screenshotBackground') {
+        const normalized = typeof value === 'string' ? value.trim() : '';
+        if (VALID_SCREENSHOT_BACKGROUNDS.has(normalized)) {
+          validPatch[key] = normalized;
+          importedCount += 1;
+        } else {
+          skippedCount += 1;
+        }
+      } else if (key === 'screenshotScale') {
+        const isNumericInput =
+          typeof value === 'number' || (typeof value === 'string' && value.trim() !== '');
+        const num = isNumericInput ? Number(value) : NaN;
+        if (num === 2 || num === 3) {
+          validPatch[key] = num;
+          importedCount += 1;
+        } else {
+          skippedCount += 1;
+        }
+      } else if (key === 'screenshotFormat') {
+        const normalized = typeof value === 'string' ? value.trim().toLowerCase() : '';
+        const mapped = normalized === 'jpg' ? 'jpeg' : normalized;
+        if (VALID_SCREENSHOT_FORMATS.has(mapped)) {
+          validPatch[key] = mapped;
+          importedCount += 1;
+        } else {
+          skippedCount += 1;
+        }
+      } else if (key === 'screenshotQuality') {
+        const isNumericInput =
+          typeof value === 'number' || (typeof value === 'string' && value.trim() !== '');
+        const num = isNumericInput ? Number(value) : NaN;
+        if (Number.isFinite(num)) {
+          validPatch[key] = Math.min(100, Math.max(50, Math.round(num)));
+          importedCount += 1;
+        } else {
+          skippedCount += 1;
+        }
+      } else {
+        skippedCount += 1;
+      }
+    }
+
+    if (importedCount === 0) {
+      return { ok: false, error: '导入失败：未找到任何可识别的有效设置项' };
+    }
+
+    return { ok: true, values: validPatch, importedCount, skippedCount };
+  }
+
+  function readTextFile(file) {
+    if (file && typeof file.text === 'function') {
+      return file.text();
+    }
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+      reader.onerror = () => reject(reader.error || new Error('File read failed'));
+      reader.readAsText(file);
+    });
+  }
+
   // ───────────────────────────────────────── Single CSS Manager
   function buildStylesheet(cfg) {
     const rules = [];
@@ -453,6 +591,13 @@
         gap: 12px;
         margin-bottom: 4px;
       }
+      #x-suite-settings-dialog .x-suite-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 4px;
+      }
       #x-suite-settings-dialog h2 {
         margin: 0;
         font-size: 18px;
@@ -477,6 +622,17 @@
       #x-suite-settings-dialog .x-suite-close-btn:hover {
         background: var(--xs-surface-hover);
         color: var(--xs-text);
+      }
+      #x-suite-settings-dialog .x-suite-header-actions {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        flex-shrink: 0;
+      }
+      #x-suite-settings-dialog .x-suite-esc-hint {
+        font-size: 12px;
+        color: var(--xs-text-muted);
+        flex-shrink: 0;
       }
       #x-suite-settings-dialog .x-suite-sub {
         font-size: 12px;
@@ -750,6 +906,17 @@
         gap: 8px;
         flex-shrink: 0;
       }
+      #x-suite-settings-dialog .x-suite-backup-actions {
+        display: flex;
+        gap: 8px;
+        margin-top: 8px;
+        flex-wrap: wrap;
+      }
+      #x-suite-settings-dialog .x-suite-reset-confirm-text {
+        font-size: 13px;
+        color: var(--xs-text);
+        line-height: 1.4;
+      }
       #x-suite-settings-dialog button {
         padding: 7px 14px;
         border-radius: 9999px;
@@ -815,6 +982,10 @@
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
         box-shadow: 0 4px 16px rgba(29, 155, 240, 0.4);
       }
+      #x-suite-toast.x-suite-toast-error {
+        background: #bb0112;
+        box-shadow: 0 4px 16px rgba(187, 1, 18, 0.45);
+      }
     `);
 
     return rules.join('\n');
@@ -833,12 +1004,14 @@
     style.textContent = buildStylesheet(config);
   }
 
-  function showToast(message) {
+  function showToast(message, type = 'info') {
     if (!document.body) return;
     document.getElementById('x-suite-toast')?.remove();
     const toast = document.createElement('div');
     toast.id = 'x-suite-toast';
+    if (type === 'error') toast.className = 'x-suite-toast-error';
     toast.setAttribute('data-rx-ignore', '1');
+    toast.setAttribute('role', 'status');
     toast.textContent = message;
     document.body.appendChild(toast);
     setTimeout(() => toast.remove(), 2500);
@@ -3252,12 +3425,30 @@
     return true;
   }
 
+  let activeModalClose = null;
+
+  function syncDialogInputs(dialog, cfg) {
+    for (const input of dialog.querySelectorAll('[data-key]')) {
+      const key = input.dataset.key;
+      if (input.type === 'checkbox') input.checked = Boolean(cfg[key]);
+      else if (input.type === 'radio') input.checked = input.value === String(cfg[key] ?? '');
+      else if (key === 'screenshotQuality') {
+        const parsed = Number.parseInt(String(cfg[key] ?? 90), 10);
+        input.value = String(Math.min(100, Math.max(50, Number.isFinite(parsed) ? parsed : 90)));
+      } else input.value = String(cfg[key] ?? '');
+    }
+  }
+
   function openSettingsModal() {
     if (!document.body) return;
-    const existing = document.getElementById('x-suite-settings-overlay');
-    if (existing) {
-      if (typeof existing._xSuiteCleanup === 'function') existing._xSuiteCleanup();
-      existing.remove();
+    if (typeof activeModalClose === 'function') {
+      activeModalClose(false);
+    } else {
+      const existing = document.getElementById('x-suite-settings-overlay');
+      if (existing) {
+        if (typeof existing._xSuiteCleanup === 'function') existing._xSuiteCleanup();
+        existing.remove();
+      }
     }
 
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -3277,7 +3468,10 @@
     dialog.innerHTML = `
       <div class="x-suite-header">
         <h2 id="x-suite-settings-title">X Enhancement Suite 设置</h2>
-        <button type="button" class="x-suite-close-btn" data-action="close" aria-label="关闭设置">×</button>
+        <span class="x-suite-header-actions">
+          <span class="x-suite-esc-hint">Esc 关闭</span>
+          <button type="button" class="x-suite-close-btn" data-action="close" aria-label="关闭设置">×</button>
+        </span>
       </div>
 
       <div class="x-suite-group">
@@ -3440,6 +3634,16 @@
         </div>
       </div>
 
+      <div class="x-suite-group">
+        <div class="x-suite-group-title">备份与重置</div>
+        <div class="x-suite-sub">导出或导入 18 项偏好设置（不含 TG 凭据）</div>
+        <div class="x-suite-backup-actions">
+          <button type="button" data-action="export-json">导出 JSON</button>
+          <button type="button" data-action="import-json">导入 JSON</button>
+          <input type="file" accept=".json,application/json" hidden data-role="import-file">
+        </div>
+      </div>
+
       <div class="x-suite-footer">
         <div class="x-suite-actions">
           <button type="button" class="primary" data-action="save">保存并应用</button>
@@ -3447,8 +3651,8 @@
           <button type="button" data-action="grok">Grok 翻译设置</button>
           <button type="button" data-action="reset">恢复默认</button>
         </div>
-        <div class="x-suite-reset-confirm" data-reset-confirm hidden>
-          <span>确认恢复默认设置？</span>
+        <div class="x-suite-reset-confirm" data-reset-confirm data-role="reset-confirm" role="alert" hidden>
+          <span class="x-suite-reset-confirm-text">确认恢复默认设置？将重置全部 18 项偏好</span>
           <span class="x-suite-reset-confirm-actions">
             <button type="button" class="danger" data-action="reset-confirm">确认恢复默认</button>
             <button type="button" data-action="reset-cancel">取消</button>
@@ -3457,15 +3661,9 @@
       </div>
     `;
 
-    for (const input of dialog.querySelectorAll('[data-key]')) {
-      const key = input.dataset.key;
-      if (input.type === 'checkbox') input.checked = Boolean(config[key]);
-      else if (input.type === 'radio') input.checked = input.value === String(config[key] ?? '');
-      else if (key === 'screenshotQuality') {
-        const parsed = Number.parseInt(String(config[key] ?? 90), 10);
-        input.value = String(Math.min(100, Math.max(50, Number.isFinite(parsed) ? parsed : 90)));
-      } else input.value = String(config[key] ?? '');
-    }
+    syncDialogInputs(dialog, config);
+
+    const importFileInput = dialog.querySelector('[data-role="import-file"]');
 
     const layoutFieldset = dialog.querySelector('fieldset.x-suite-layout');
     const widenInput = dialog.querySelector('[data-key="widenTimeline"]');
@@ -3590,10 +3788,18 @@
       );
     }
 
+    let closed = false;
     function onKeyDown(e) {
       if (!overlay.isConnected) return;
       if (e.key === 'Escape') {
         e.preventDefault();
+        e.stopPropagation();
+        if (resetConfirmBar && !resetConfirmBar.hidden) {
+          resetConfirmBar.hidden = true;
+          const resetBtn = dialog.querySelector('[data-action="reset"]');
+          if (resetBtn) resetBtn.focus();
+          return;
+        }
         closeModal();
         return;
       }
@@ -3620,16 +3826,51 @@
     }
 
     function closeModal(restoreFocus = true) {
+      if (closed) return;
+      closed = true;
       document.removeEventListener('keydown', onKeyDown, true);
+      if (activeModalClose === closeModal) activeModalClose = null;
       overlay.remove();
       if (restoreFocus && previousFocus && previousFocus.isConnected && typeof previousFocus.focus === 'function') {
         previousFocus.focus();
       }
     }
+    activeModalClose = closeModal;
 
     overlay._xSuiteCleanup = () => {
+      closed = true;
       document.removeEventListener('keydown', onKeyDown, true);
+      if (activeModalClose === closeModal) activeModalClose = null;
     };
+
+    importFileInput.addEventListener('change', async () => {
+      const file = importFileInput.files && importFileInput.files[0];
+      if (!file) return;
+      try {
+        const rawText = await readTextFile(file);
+        const result = parseAndValidateImportedConfig(rawText);
+        if (!result.ok) {
+          showToast(result.error, 'error');
+          return;
+        }
+        saveConfig({ ...config, ...result.values });
+        applyAllModules();
+        syncDialogInputs(dialog, config);
+        clearWidthError(primaryWidthInput);
+        clearWidthError(forceLeftWidthInput);
+        syncDependentControls();
+        if (resetConfirmBar) resetConfirmBar.hidden = true;
+        const msg =
+          result.skippedCount > 0
+            ? `已导入 ${result.importedCount} 项设置，已忽略 ${result.skippedCount} 项未知或无效键`
+            : `已导入 ${result.importedCount} 项设置并立即生效`;
+        showToast(msg);
+      } catch (_) {
+        showToast('导入失败：无法读取所选文件', 'error');
+      } finally {
+        importFileInput.value = '';
+      }
+    });
 
     dialog.addEventListener('change', (e) => {
       syncDependentControls();
@@ -3672,9 +3913,21 @@
         openMinimalReadingSettings();
         return;
       }
+      if (action === 'export-json') {
+        exportConfigToJsonFile(config);
+        return;
+      }
+      if (action === 'import-json') {
+        importFileInput.value = '';
+        importFileInput.click();
+        return;
+      }
       if (action === 'reset') {
         if (resetConfirmBar) {
           resetConfirmBar.hidden = false;
+          if (typeof resetConfirmBar.scrollIntoView === 'function') {
+            resetConfirmBar.scrollIntoView({ block: 'nearest' });
+          }
           const confirmBtn = resetConfirmBar.querySelector('[data-action="reset-confirm"]');
           if (confirmBtn) confirmBtn.focus();
         }
@@ -3723,11 +3976,11 @@
       if (e.target === overlay) closeModal();
     });
 
+    document.addEventListener('keydown', onKeyDown, true);
     overlay.appendChild(dialog);
     document.body.appendChild(overlay);
     syncMinimalSettings();
     syncDependentControls();
-    document.addEventListener('keydown', onKeyDown, true);
 
     const initialFocusables = getFocusableElements();
     if (initialFocusables.length > 0) initialFocusables[0].focus();
