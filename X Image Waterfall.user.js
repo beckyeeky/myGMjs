@@ -3,7 +3,7 @@
 // @namespace    https://github.com/beckyeeky/myGMjs
 // @author       beckyeeky
 // @license      MIT
-// @version      0.10.1
+// @version      0.11.0
 // @description  面向 Tampermonkey 的 X 图片瀑布流；同推文多图同行仿原生拼接，恢复按需 GraphQL Like，支持一键推送至 Telegram Bot，不拦截 X 启动请求。
 // @homepageURL  https://github.com/beckyeeky/myGMjs
 // @supportURL   https://github.com/beckyeeky/myGMjs/issues
@@ -36,8 +36,8 @@
   const groups = new Map();
   const sentTweetIds = new Set();
   const likedTweetIds = new Set();
-  const collectedImages = new WeakSet();
-  const collectedImageSrc = new WeakMap();
+  let collectedImages = new WeakSet();
+  let collectedImageSrc = new WeakMap();
   let rows = [];
   let opened = false, auto = false, autoTimer = null, mutationTimer = null, resizeTimer = null, autoBusy = false;
   let previousCount = 0, idleRounds = 0, photoSeq = 0, lastGridWidth = 0, tgReqSeq = 0, toastTimer = null;
@@ -67,15 +67,19 @@
 #${ID}-button{position:fixed;right:20px;bottom:88px;z-index:2147483646;pointer-events:auto;border:0;border-radius:999px;padding:11px 16px;background:#1d9bf0;color:#fff;font:600 14px system-ui,-apple-system,sans-serif;box-shadow:0 3px 14px #0008;cursor:pointer}
 :host(.open) #${ID}-button{display:none}
 #${ID}-panel{position:fixed;inset:0;z-index:2147483645;display:none;overflow:hidden;isolation:isolate;background:#000;color:#e7e9ea;box-sizing:border-box;pointer-events:auto;touch-action:none}#${ID}-panel.open{display:flex;flex-direction:column}
-#${ID}-bar{position:sticky;top:0;flex:0 0 54px;width:100%;z-index:10;display:flex;align-items:center;gap:10px;padding:0 14px;box-sizing:border-box;background:#16181c;color:#e7e9ea;font:14px system-ui,-apple-system,sans-serif;border-bottom:1px solid #2f3336;box-shadow:0 2px 8px #0008}#${ID}-bar strong{white-space:nowrap}#${ID}-bar .auto{margin-left:auto;background:#1d9bf0;color:#fff}#${ID}-bar .close{background:#2f3336;color:#e7e9ea}#${ID}-bar button{border:0;border-radius:18px;padding:7px 10px;font-weight:700;cursor:pointer}#${ID}-bar button:active{transform:scale(.96)}
+#${ID}-bar{position:sticky;top:0;flex:0 0 54px;width:100%;z-index:10;display:flex;align-items:center;gap:10px;padding:0 14px;box-sizing:border-box;background:#16181c;color:#e7e9ea;font:14px system-ui,-apple-system,sans-serif;border-bottom:1px solid #2f3336;box-shadow:0 2px 8px #0008}#${ID}-bar strong{white-space:nowrap}#${ID}-bar .auto{margin-left:auto;background:#1d9bf0;color:#fff}#${ID}-bar .auto.running{background:#f4212e;color:#fff}#${ID}-bar .clear,#${ID}-bar .close{background:#2f3336;color:#e7e9ea}#${ID}-bar .clear:hover,#${ID}-bar .close:hover{background:#3e4347}#${ID}-bar button{border:0;border-radius:18px;padding:7px 10px;font-weight:700;cursor:pointer}#${ID}-bar button:active{transform:scale(.96)}
 #${ID}-viewport{position:relative;flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;background:#000;padding:10px 14px 30px;box-sizing:border-box}
-#${ID}-grid{display:flex;flex-direction:column;gap:12px;width:100%;max-width:1600px;margin:auto}
+#${ID}-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;min-height:calc(100% - 20px);max-width:440px;margin:0 auto;padding:36px 20px;box-sizing:border-box;text-align:center;color:#e7e9ea;font:14px/1.55 system-ui,-apple-system,sans-serif}#${ID}-empty[hidden]{display:none}#${ID}-empty h2{margin:0;font-size:18px;font-weight:700;color:#e7e9ea}#${ID}-empty p{margin:0;color:#8b98a5;font-size:13px}#${ID}-empty .${ID}-empty-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:10px;margin-top:4px}#${ID}-empty button{border:1px solid #2f3336;border-radius:999px;padding:8px 16px;font:600 13px/1.2 system-ui,-apple-system,sans-serif;cursor:pointer;background:#16181c;color:#e7e9ea}#${ID}-empty button:hover{background:#22262b}#${ID}-empty button.empty-auto{border-color:#1d9bf0;background:#1d9bf0;color:#fff}#${ID}-empty button.empty-auto:hover{background:#1a8cd8}
+#${ID}-grid{display:flex;flex-direction:column;gap:12px;width:100%;max-width:1600px;margin:auto}#${ID}-grid[hidden]{display:none}
 .${ID}-row{display:flex;align-items:stretch;justify-content:flex-start;gap:12px;width:100%}
 .${ID}-card{position:relative;display:block;min-width:0;height:100%;overflow:hidden;border-radius:12px;border:1px solid #2f3336;background:#000;line-height:0;box-sizing:border-box;box-shadow:0 1px 3px #0005}
 .${ID}-strip{display:flex;align-items:stretch;gap:2px;width:100%;height:100%;overflow:hidden}
 .${ID}-tile{position:relative;flex:1 1 0;min-width:0;height:100%;overflow:hidden;border-radius:2px;border:0;background:#16181c;box-sizing:border-box}
 .${ID}-tile img{display:block;width:100%;height:100%;object-fit:cover;transition:transform .16s ease;pointer-events:none;user-select:none;-webkit-user-drag:none}
 .${ID}-tile:hover img{transform:scale(1.018)}
+.${ID}-tile.is-error img{opacity:0;visibility:hidden}
+.${ID}-tile-error{position:absolute;inset:0;z-index:2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:12px 10px 44px;box-sizing:border-box;background:#16181c;color:#8b98a5;font:12px/1.35 system-ui,-apple-system,sans-serif;text-align:center}.${ID}-tile-error[hidden]{display:none}.${ID}-tile-error-msg{color:#e7e9ea;font-weight:600}.${ID}-tile-error-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px}.${ID}-tile-retry,.${ID}-tile-open{border:1px solid #2f3336;border-radius:999px;padding:5px 10px;background:#202327;color:#e7e9ea;font:600 12px/1.2 system-ui,-apple-system,sans-serif;cursor:pointer}.${ID}-tile-retry{border-color:rgba(29,155,240,.55);background:rgba(29,155,240,.18);color:#7dd3fc}.${ID}-tile-retry:hover{background:rgba(29,155,240,.32)}.${ID}-tile-open:hover{background:#2f3336}
+.${ID}-card.is-compact .${ID}-tile-error,.${ID}-card.is-narrow .${ID}-tile-error{gap:5px;padding:8px 6px 38px;font-size:11px}.${ID}-card.is-compact .${ID}-tile-retry,.${ID}-card.is-compact .${ID}-tile-open,.${ID}-card.is-narrow .${ID}-tile-retry,.${ID}-card.is-narrow .${ID}-tile-open{padding:4px 8px;font-size:11px}
 .${ID}-card.is-carousel{border:0;background:transparent;box-shadow:none}
 .${ID}-card.is-carousel .${ID}-strip{gap:4px;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;touch-action:pan-x pan-y;scrollbar-width:none}
 .${ID}-card.is-carousel .${ID}-strip::-webkit-scrollbar{display:none}
@@ -108,12 +112,16 @@
 
   const launch = document.createElement('button'); launch.id = ID + '-button'; launch.textContent = '图片瀑布流';
   const panel = document.createElement('section'); panel.id = ID + '-panel';
-  panel.innerHTML = `<div id="${ID}-bar"><strong>图片瀑布流</strong><span id="${ID}-count">0 张</span><button class="auto" type="button">自动加载</button><button class="close" type="button">关闭</button></div><div id="${ID}-viewport"><main id="${ID}-grid"></main></div><div id="${ID}-toast" role="status" aria-live="polite"></div>`;
+  panel.innerHTML = `<div id="${ID}-bar"><strong>图片瀑布流</strong><span id="${ID}-count">0 张</span><button class="auto" type="button">自动加载</button><button class="clear" type="button">清空</button><button class="close" type="button">关闭</button></div><div id="${ID}-viewport"><div id="${ID}-empty" hidden><h2>暂未收集到图片</h2><p>当前页面尚未加载包含图片的推文，可重新扫描当前时间线或启动自动加载。</p><div class="${ID}-empty-actions"><button class="rescan" type="button">重新扫描</button><button class="empty-auto" type="button">开始自动加载</button></div></div><main id="${ID}-grid"></main></div><div id="${ID}-toast" role="status" aria-live="polite"></div>`;
   shadowRoot.append(style, launch, panel);
   document.body.append(host);
   const grid = panel.querySelector('#' + ID + '-grid');
+  const emptyEl = panel.querySelector('#' + ID + '-empty');
+  const rescanButton = panel.querySelector('#' + ID + '-empty .rescan');
+  const emptyAutoButton = panel.querySelector('#' + ID + '-empty .empty-auto');
   const counter = panel.querySelector('#' + ID + '-count');
   const autoButton = panel.querySelector('.auto');
+  const clearButton = panel.querySelector('.clear');
   const toastEl = panel.querySelector('#' + ID + '-toast');
 
   const mediaURL = url => url.replace(/([?&])name=[^&]*/i, '$1name=large');
@@ -128,6 +136,11 @@
     if (width >= 1000) return {targetH: 310, minH: 235, maxH: 400, cardGap: 12, tileGap: 2};
     if (width >= 650) return {targetH: 265, minH: 200, maxH: 345, cardGap: 10, tileGap: 2};
     return {targetH: 210, minH: 165, maxH: 280, cardGap: 8, tileGap: 2};
+  }
+  function syncEmptyState() {
+    const isEmpty = groups.size === 0;
+    emptyEl.hidden = !isEmpty;
+    grid.hidden = isEmpty;
   }
   function setCount() {
     const countText = `${items.size}/${maxItems} 张`, launchText = `图片瀑布流 (${items.size})`;
@@ -225,6 +238,19 @@
     }
     return null;
   }
+  function currentArticle(id) {
+    for (const article of document.querySelectorAll('article')) {
+      if (mainStatus(article)?.id === id) return article;
+    }
+    return null;
+  }
+  function isArticleLiked(article) {
+    return !!(article && [...article.querySelectorAll('[data-testid="unlike"], [data-engagement-action="like"] button[aria-pressed="true"]')].some(button =>
+      button.closest('article') === article && !inQuote(button, article)));
+  }
+  function isTweetLikedInDom(id) {
+    return isArticleLiked(currentArticle(id));
+  }
   async function like(entry, likeButton, event) {
     event.preventDefault(); event.stopPropagation();
     if (likeButton.disabled || likeButton.classList.contains('active')) return;
@@ -233,22 +259,29 @@
     likeButton.disabled = true; likeButton.classList.remove('error'); likeButton.classList.add('pending');
     likeButton.textContent = '…'; likeButton.title = '正在喜欢';
     let synced = false;
+    let lastError = '';
     try {
       const action = pageWindow.__X_IMAGE_WATERFALL_ACTION__;
       if (!action || typeof action.like !== 'function') throw new Error('Like adapter unavailable');
       const result = await action.like(id);
       synced = !!(result && result.ok);
-    } catch (_) {}
+      if (!synced) lastError = result && result.error ? String(result.error) : '喜欢请求未成功';
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
+    }
     if (!synced) {
       const button = currentLikeButton(id);
       if (button) { button.click(); synced = true; }
+      else if (isTweetLikedInDom(id)) { synced = true; }
     }
     likeButton.classList.remove('pending'); likeButton.disabled = false;
     if (synced) {
       likedTweetIds.add(id);
       likeButton.classList.add('active'); likeButton.textContent = '♥'; likeButton.title = '已喜欢';
     } else {
-      likeButton.classList.add('error'); likeButton.textContent = '♡'; likeButton.title = '未能同步喜欢，点按重试';
+      const reason = lastError || '未能同步喜欢';
+      likeButton.classList.add('error'); likeButton.textContent = '♡'; likeButton.title = `喜欢失败：${reason}`;
+      showToast(`喜欢失败：${reason}`, 'err');
       setTimeout(() => likeButton.classList.remove('error'), 1600);
     }
   }
@@ -509,14 +542,57 @@
       }
     }
   }
+  function retryMediaURL(src, attempt) {
+    try {
+      const url = new URL(src, location.href);
+      url.searchParams.set('_wf_retry', String(attempt));
+      return url.href;
+    } catch (_) {
+      return src;
+    }
+  }
   function createPhotoTile(group, photo) {
     const tile = document.createElement('div');
     tile.className = ID + '-tile';
+    let retryCount = 0;
     const image = new Image();
     image.loading = 'lazy';
     image.src = photo.src;
     image.alt = '时间线图片';
+
+    const errorBox = document.createElement('div');
+    errorBox.className = ID + '-tile-error';
+    errorBox.hidden = true;
+    const errorMsg = document.createElement('span');
+    errorMsg.className = ID + '-tile-error-msg';
+    errorMsg.textContent = '图片加载失败';
+    const errorActions = document.createElement('div');
+    errorActions.className = ID + '-tile-error-actions';
+    const retryBtn = document.createElement('button');
+    retryBtn.className = ID + '-tile-retry';
+    retryBtn.type = 'button';
+    retryBtn.textContent = '重试';
+    retryBtn.addEventListener('click', event => {
+      event.preventDefault(); event.stopPropagation();
+      tile.classList.remove('is-error');
+      errorBox.hidden = true;
+      retryCount += 1;
+      image.src = retryMediaURL(photo.src, retryCount);
+    });
+    const openBtn = document.createElement('button');
+    openBtn.className = ID + '-tile-open';
+    openBtn.type = 'button';
+    openBtn.textContent = '打开原推文';
+    openBtn.addEventListener('click', event => {
+      event.preventDefault(); event.stopPropagation();
+      GM_openInTab(photo.href || group.href, {active: true, setParent: true});
+    });
+    errorActions.append(retryBtn, openBtn);
+    errorBox.append(errorMsg, errorActions);
+
     image.onload = () => {
+      tile.classList.remove('is-error');
+      errorBox.hidden = true;
       if (!image.naturalWidth || !image.naturalHeight) return;
       const next = image.naturalWidth / image.naturalHeight;
       const prev = Number(photo.ratio);
@@ -524,7 +600,11 @@
       photo.ratio = next;
       if (group.row) reconcileRow(group.row);
     };
-    tile.append(image);
+    image.onerror = () => {
+      tile.classList.add('is-error');
+      errorBox.hidden = false;
+    };
+    tile.append(image, errorBox);
     photo.tileEl = tile;
     return tile;
   }
@@ -749,6 +829,7 @@
       touchedRows.add(current);
     }
     for (const row of touchedRows) layoutRow(row);
+    syncEmptyState();
   }
   function rebuildLayout() {
     grid.replaceChildren();
@@ -767,11 +848,39 @@
       for (const p of group.photos) p.tileEl = null;
     }
     mountNew();
+    syncEmptyState();
+  }
+  function clearCollection() {
+    stopAuto();
+    items.clear();
+    groups.clear();
+    collectedImages = new WeakSet();
+    collectedImageSrc = new WeakMap();
+    rows = [];
+    previousCount = 0;
+    idleRounds = 0;
+    grid.replaceChildren();
+    syncEmptyState();
+    setCount();
+    const added = scan();
+    showToast(added > 0 ? `已清空并重新扫描到 ${added} 张图片` : '已清空当前收集的图片', 'info');
   }
   function scan() {
     if (items.size >= maxItems) return 0;
     let added = 0;
     for (const article of document.querySelectorAll('article')) {
+      if (isArticleLiked(article)) {
+        const main = mainStatus(article);
+        if (main) {
+          likedTweetIds.add(main.id);
+          const existingGroup = groups.get(main.id);
+          if (existingGroup && existingGroup.likeBtn && !existingGroup.likeBtn.classList.contains('active')) {
+            existingGroup.likeBtn.classList.add('active');
+            existingGroup.likeBtn.textContent = '♥';
+            existingGroup.likeBtn.title = '已喜欢';
+          }
+        }
+      }
       if (items.size >= maxItems) break;
       for (const image of article.querySelectorAll('img')) {
         if (items.size >= maxItems) break;
@@ -823,6 +932,7 @@
       syncMountedGroups();
       mountNew();
     }
+    syncEmptyState();
     setCount();
     return added;
   }
@@ -876,9 +986,9 @@
   function scrollTimeline() {
     const articles = document.querySelectorAll('article');
     const last = articles[articles.length - 1];
-    if (last) last.scrollIntoView({block: 'end', behavior: 'smooth'});
-    else window.scrollBy({top: Math.round(innerHeight * .8), behavior: 'smooth'});
-    autoButton.textContent = '滚动加载中…';
+    if (last && typeof last.scrollIntoView === 'function') last.scrollIntoView({block: 'end', behavior: 'smooth'});
+    else if (typeof window.scrollBy === 'function') window.scrollBy({top: Math.round(innerHeight * .8), behavior: 'smooth'});
+    updateAutoLabel();
   }
   async function autoStep() {
     if (!auto || autoBusy) return;
@@ -886,15 +996,30 @@
     await new Promise(resolve => setTimeout(resolve, 650));
     scan();
     autoBusy = false;
+    if (!auto) return;
     idleRounds = items.size === previousCount ? idleRounds + 1 : 0;
     previousCount = items.size;
-    if (items.size >= maxItems || idleRounds >= 14) stopAuto();
+    if (items.size >= maxItems) {
+      stopAuto();
+      showToast(`已达到图片上限（${maxItems} 张），自动加载已停止`, 'ok');
+    } else if (idleRounds >= 14) {
+      stopAuto();
+      showToast('连续 14 轮未发现新图片，自动加载已停止', 'info');
+    }
   }
-  function updateAutoLabel() { autoButton.textContent = auto ? '停止加载' : '自动加载'; }
+  function updateAutoLabel() {
+    autoButton.textContent = auto ? '停止加载' : '自动加载';
+    autoButton.classList.toggle('running', auto);
+    autoButton.setAttribute('aria-pressed', String(auto));
+  }
   function stopAuto() { auto = false; autoBusy = false; clearInterval(autoTimer); autoTimer = null; updateAutoLabel(); }
   function toggleAuto() {
     if (auto) return stopAuto();
-    if (items.size >= maxItems) { setCount(); return; }
+    if (items.size >= maxItems) {
+      setCount();
+      showToast(`已达到收集上限（${maxItems} 张），请先清空后再自动加载`, 'info');
+      return;
+    }
     auto = true; idleRounds = 0; previousCount = items.size; updateAutoLabel();
     autoStep();
     autoTimer = setInterval(autoStep, 1400);
@@ -913,7 +1038,16 @@
     GM_setValue('maxItems', maxItems); setCount();
     if (opened) scan();
   });
-  launch.onclick = () => openGallery(); panel.querySelector('.close').onclick = () => openGallery(false); autoButton.onclick = toggleAuto;
+  launch.onclick = () => openGallery();
+  panel.querySelector('.close').onclick = () => openGallery(false);
+  autoButton.onclick = toggleAuto;
+  clearButton.onclick = clearCollection;
+  rescanButton.onclick = () => {
+    const added = scan();
+    if (groups.size === 0) showToast('当前页面暂未发现包含图片的推文', 'info');
+    else if (added > 0) showToast(`已扫描到 ${added} 张图片`, 'ok');
+  };
+  emptyAutoButton.onclick = () => { if (!auto) toggleAuto(); };
   addEventListener('keydown', e => { if (e.key === 'Escape') openGallery(false); });
   addEventListener('resize', () => {
     if (!opened) return;
