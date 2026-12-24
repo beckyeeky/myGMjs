@@ -297,15 +297,6 @@ export function buildBundleWrapper(targets, baseUrl, options = {}) {
   return lines.join('\n');
 }
 
-/** Generate a Tampermonkey [DEV] wrapper script that loads a single local script. */
-export function buildDevWrapper(relPath, _source, baseUrl) {
-  const target = resolveSafeRelPath(relPath);
-  if (!target) {
-    throw new Error(`Invalid userscript path: ${relPath}`);
-  }
-  return buildBundleWrapper([target], baseUrl, { mode: 'single' });
-}
-
 function ensureTrailingNewline(code) {
   return code.endsWith('\n') ? code : `${code}\n`;
 }

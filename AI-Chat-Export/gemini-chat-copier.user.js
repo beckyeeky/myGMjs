@@ -7,9 +7,19 @@
 // @description  Export Gemini conversations as Markdown/HTML/JSON/TXT/PNG. Auto-scroll, LaTeX, code blocks, tables, settings, preview.
 // @description:zh-CN 一键导出 Gemini 对话为 Markdown/HTML/JSON/TXT/截图，支持设置/预览/自动滚动
 // @license      MIT
+// @homepageURL  https://github.com/beckyeeky/myGMjs/tree/main/AI-Chat-Export
+// @supportURL   https://github.com/beckyeeky/myGMjs/issues
+// @updateURL    https://raw.githubusercontent.com/beckyeeky/myGMjs/main/AI-Chat-Export/gemini-chat-copier.user.js
+// @downloadURL  https://raw.githubusercontent.com/beckyeeky/myGMjs/main/AI-Chat-Export/gemini-chat-copier.user.js
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=gemini.google.com
-// @match        https://gemini.google.com/app/*
 // @match        https://gemini.google.com/app
+// @match        https://gemini.google.com/app/*
+// @match        https://gemini.google.com/u/*/app
+// @match        https://gemini.google.com/u/*/app/*
+// @match        https://gemini.google.com/gem/*
+// @match        https://gemini.google.com/u/*/gem/*
+// @match        https://gemini.google.com/share/*
+// @match        https://gemini.google.com/u/*/share/*
 // @exclude      https://gemini.google.com/agent
 // @exclude      https://gemini.google.com/agent/*
 // @exclude      https://gemini.google.com/u/*/agent
@@ -100,15 +110,48 @@
       headingStyle: 'atx', codeBlockStyle: 'fenced', bulletListMarker: '-',
       emDelimiter: '*', strongDelimiter: '**', linkStyle: 'inlined',
     });
-    if (typeof TurndownPluginGfm !== 'undefined') td.use(TurndownPluginGfm);
+    const gfmPlugin =
+      (typeof turndownPluginGfm !== 'undefined' && turndownPluginGfm && turndownPluginGfm.gfm) ||
+      (typeof TurndownPluginGfm !== 'undefined' && (
+        (TurndownPluginGfm && TurndownPluginGfm.gfm) ||
+        (typeof TurndownPluginGfm === 'function' ? TurndownPluginGfm : null)
+      ));
+    if (gfmPlugin) td.use(gfmPlugin);
 
     // 代码块
     td.addRule('geminiCodeBlock', {
-      filter: (n) => n.nodeName === 'CODE-BLOCK' || n.tagName === 'PRE',
+      filter: (n) => {
+        if (!n || n.nodeType !== 1) return false;
+        if (n.nodeName === 'CODE-BLOCK' || n.tagName === 'PRE') return true;
+        return !!(n.classList && n.classList.contains('code-block'));
+      },
       replacement: (_c, node) => {
-        const codeEl = node.querySelector('code') || node;
-        const lang = (codeEl.className || '').match(/language-(\w+)/)?.[1] || node.getAttribute('data-language') || '';
-        return '\n\n```' + lang + '\n' + (codeEl.textContent || '').trim() + '\n```\n\n';
+        const codeEl = node.querySelector('pre code') || node.querySelector('code') || node.querySelector('pre') || node;
+        let lang = (codeEl.className || '').match(/language-([\w+#.-]+)/)?.[1] || node.getAttribute('data-language') || '';
+        if (!lang && node.querySelector) {
+          const dec = node.querySelector('.code-block-decoration span, .code-block-decoration [class*="language"], [data-language]');
+          const raw = (dec?.getAttribute?.('data-language') || dec?.textContent || '').trim();
+          if (raw && raw.length <= 24 && /^[A-Za-z][\w+#.\- ]*$/.test(raw) && !/copy|wrap|download|run|复制/i.test(raw)) {
+            lang = raw.replace(/\s+/g, '');
+          }
+        }
+        const text = (codeEl.textContent || '').replace(/\r\n/g, '\n').replace(/^\n+|\s+$/g, '');
+        return '\n\n```' + lang + '\n' + text + '\n```\n\n';
+      }
+    });
+    // Gemini math-block / math-inline 容器 (含 data-math 属性)
+    td.addRule('geminiMathContainer', {
+      filter: (n) => !!(n && n.nodeType === 1 && n.classList && (n.classList.contains('math-block') || n.classList.contains('math-inline'))),
+      replacement: (_c, node) => {
+        const isBlock = node.classList.contains('math-block') || !!node.querySelector('.katex-display');
+        const dm = (node.getAttribute('data-math') || '').trim();
+        if (dm) return isBlock ? '\n\n$$' + dm + '$$\n\n' : '$' + dm + '$';
+        const a = node.querySelector('annotation[encoding="application/x-tex"], annotation[encoding="math/tex"]');
+        if (a) {
+          const f = (a.textContent || '').trim();
+          return isBlock ? '\n\n$$' + f + '$$\n\n' : '$' + f + '$';
+        }
+        return (node.textContent || '').trim();
       }
     });
     // 块级公式
@@ -116,7 +159,9 @@
       filter: (n) => n.nodeName === 'MATH' && n.parentElement && (n.parentElement.classList.contains('katex-display') || n.parentElement.tagName === 'DIV'),
       replacement: (_c, node) => {
         const a = node.querySelector('annotation[encoding="application/x-tex"], annotation[encoding="math/tex"]');
-        return a ? '\n\n$$' + (a.textContent || '').trim() + '$$\n\n' : (node.textContent || '');
+        if (a) return '\n\n$$' + (a.textContent || '').trim() + '$$\n\n';
+        const dm = (node.getAttribute('data-math') || '').trim();
+        return dm ? '\n\n$$' + dm + '$$\n\n' : (node.textContent || '');
       }
     });
     // 行内公式
@@ -125,7 +170,7 @@
       replacement: (_c, node) => {
         const a = node.querySelector('annotation[encoding="application/x-tex"], annotation[encoding="math/tex"]');
         if (a) return '$' + (a.textContent || '').trim() + '$';
-        const dm = node.getAttribute('data-math');
+        const dm = (node.getAttribute('data-math') || '').trim();
         return dm ? '$' + dm + '$' : (node.textContent || '');
       }
     });
@@ -205,15 +250,50 @@
 
   const extractUserText = (el) => {
     if (!el) return '';
-    const qt = el.querySelector('div.query-text') || el;
-    const clone = qt.cloneNode(true);
-    clone.querySelectorAll('[class*="visually-hidden"], [aria-hidden="true"]').forEach(e => e.remove());
-    const brs = clone.querySelectorAll('br');
-    if (brs.length > 0) {
-      brs.forEach(b => b.replaceWith('\n'));
-      return cleanNBSP(clone.textContent || '').replace(/[ \t]+$/gm, '').trim();
+    const qt = el.querySelector('div.query-text, .query-text, user-query-content') || el;
+    const normalizeMultiline = (text) => cleanNBSP(text || '')
+      .replace(/[ \t]+$/gm, '')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+
+    // 1. 新版 Gemini DOM: 可见正文位于 <p class="query-text-line" aria-hidden="true"> 内，
+    //    而 <h5 class="cdk-visually-hidden screen-reader-user-query-label"> 仅供读屏使用（含“你说 ”前缀）
+    const lineEls = qt.querySelectorAll('p.query-text-line');
+    if (lineEls.length > 0) {
+      const lines = Array.from(lineEls).map(lineEl => {
+        const lineClone = lineEl.cloneNode(true);
+        lineClone.querySelectorAll('[class*="visually-hidden"], svg, mat-icon, gem-icon, button').forEach(e => e.remove());
+        lineClone.querySelectorAll('br').forEach(b => b.replaceWith('\n'));
+        return normalizeMultiline(lineClone.textContent || '');
+      });
+      const joined = normalizeMultiline(lines.join('\n'));
+      if (joined) return joined;
     }
-    return cleanNBSP(clone.textContent || '').replace(/\s+/g, ' ').trim();
+
+    // 2. 兼容旧版 DOM: 移除 visually-hidden 与 aria-hidden="true"
+    const clone = qt.cloneNode(true);
+    clone.querySelectorAll('button, [class*="visually-hidden"], [aria-hidden="true"]').forEach(e => e.remove());
+    const brs = clone.querySelectorAll('br');
+    const primary = brs.length > 0
+      ? (brs.forEach(b => b.replaceWith('\n')), normalizeMultiline(clone.textContent || ''))
+      : cleanNBSP(clone.textContent || '').replace(/\s+/g, ' ').trim();
+    if (primary) return primary;
+
+    // 3. 兜底: 若可见文本整体被标记为 aria-hidden="true"（无 .query-text-line 类），
+    //    仅移除 visually-hidden 与图标/按钮，并保留换行与段落分隔
+    const fallbackClone = qt.cloneNode(true);
+    fallbackClone.querySelectorAll('[class*="visually-hidden"], svg, mat-icon, gem-icon, button').forEach(e => e.remove());
+    fallbackClone.querySelectorAll('br').forEach(b => b.replaceWith('\n'));
+    const fallbackPs = fallbackClone.querySelectorAll('p');
+    if (fallbackPs.length > 1) {
+      fallbackPs.forEach((p, idx) => {
+        if (idx < fallbackPs.length - 1) p.after('\n');
+      });
+    }
+    const raw = fallbackClone.textContent || '';
+    return (fallbackPs.length > 0 || raw.includes('\n'))
+      ? normalizeMultiline(raw)
+      : cleanNBSP(raw).replace(/\s+/g, ' ').trim();
   };
 
   const THOUGHT_CONTAINER_SEL = [
@@ -278,7 +358,7 @@
     return 'Thinking';
   };
 
-  const extractThinking = (el, td) => {
+  const extractThinking = (el, td, wantHTML = false) => {
     if (!el) return null;
     let container = null;
     for (const node of el.querySelectorAll(THOUGHT_CONTAINER_SEL)) {
@@ -292,6 +372,14 @@
     const contentNode = container.querySelector(THOUGHT_CONTENT_SEL) || container;
     const clone = contentNode.cloneNode(true);
     clone.querySelectorAll(THOUGHT_NOISE_SEL).forEach(e => e.remove());
+
+    if (wantHTML) {
+      if (!hasModelContent(clone)) {
+        warn('Collapsed Gemini thinking block has no rendered content, skipping');
+        return null;
+      }
+      return { text: '', htmlNode: clone, label };
+    }
 
     let text = '';
     if (td) {
@@ -319,6 +407,7 @@
     if (!el) return '';
     const selectors = [
       'message-content div.markdown.markdown-main-panel',
+      'message-content .markdown',
       'div.response-content div.markdown',
       'div.markdown',
       'div.response-content',
@@ -334,26 +423,54 @@
       warn('Markdown panel not found');
       const c = el.cloneNode(true);
       c.querySelectorAll(THOUGHT_CONTAINER_SEL).forEach(e => e.remove());
-      c.querySelectorAll('[class*="visually-hidden"], [aria-hidden="true"]').forEach(e => e.remove());
+      c.querySelectorAll('model-response-disclaimers, [class*="visually-hidden"], [aria-hidden="true"]').forEach(e => e.remove());
       return cleanNBSP(c.textContent || '').trim();
     }
     const clone = panel.cloneNode(true);
     clone.querySelectorAll(THOUGHT_CONTAINER_SEL).forEach(e => e.remove());
-    clone.querySelectorAll('.suggestions-container, .action-bar, .feedback-buttons, .more-menu, .sources-attribution, .grounding, [class*="citation"], button, .copy-button, .edit-button, .regenerate, .thumbs-up, .thumbs-down').forEach(e => e.remove());
+    clone.querySelectorAll([
+      '.suggestions-container', '.action-bar', '.feedback-buttons', '.more-menu',
+      '.sources-attribution', '.grounding', '[class*="citation"]', 'button',
+      '.copy-button', '.edit-button', '.regenerate', '.thumbs-up', '.thumbs-down',
+      'model-response-disclaimers', 'sources-carousel',
+      'source-footnote', 'inline-citation', 'message-actions', 'response-footer', 'tts-control'
+    ].join(', ')).forEach(e => e.remove());
     return clone;
   };
 
-  const extractModelText = (el, td) => {
-    const clone = extractModelHTML(el);
+  const hasModelContent = (node) => {
+    if (!node) return false;
+    if (typeof node === 'string') return node.trim().length > 0;
+    return cleanNBSP(node.textContent || '').trim().length > 0
+      || Boolean(node.querySelector('img, svg, table, pre, video, audio, iframe, canvas'));
+  };
+
+  const modelNodeToMarkdown = (clone, td) => {
+    if (!clone) return '';
     if (typeof clone === 'string') return clone;
     if (td) { try { let md = td.turndown(clone); if (getSetting('stripCitations')) md = stripCites(md); return md; } catch (e) { warn('Turndown failed:', e); } }
     return cleanNBSP(clone.textContent || '').trim();
   };
 
+  const extractModelText = (el, td) => modelNodeToMarkdown(extractModelHTML(el), td);
+
   // ================================================================
   //  格式生成器
   // ================================================================
-  const getTitle = () => (document.title || 'Gemini Conversation').replace(/\s*[-—]\s*(Google\s*)?Gemini\s*$/i, '').trim() || 'Gemini Conversation';
+  const getTitle = () => {
+    let title = (document.title || '')
+      .replace(/\s*[-—–|]\s*(Google\s*)?Gemini\s*$/i, '')
+      .trim();
+    if (!title || /^(google\s*)?gemini$/i.test(title)) {
+      const domTitle =
+        document.querySelector('[data-test-id="conversation-title"]') ||
+        document.querySelector('.conversation-title');
+      const t = (domTitle?.textContent || '').trim();
+      if (t && t.length < 160 && !/^(google\s*)?gemini$/i.test(t)) title = t;
+      else title = '';
+    }
+    return title || 'Gemini Conversation';
+  };
   const getUrl = () => window.location.href;
   const getTimestamp = () => new Date().toISOString().replace('T', ' ').substring(0, 19);
   const getLocalTime = () => new Date().toLocaleString();
@@ -373,20 +490,31 @@
   const escapeHTML = (s) => (s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
   /** 提取所有对话内容 (原始数据) */
-  const extractAllTurns = () => {
+  const extractAllTurns = (exportFormat = getSetting('exportFormat')) => {
+    const wantHTML = exportFormat === 'html';
     const turns = findTurns();
     const includeThinking = getSetting('includeThinking');
-    return turns.map(t => {
-      const thought = includeThinking && t.modelEl ? extractThinking(t.modelEl, turndownService) : null;
-      return {
-        user: extractUserText(t.userEl),
-        model: extractModelText(t.modelEl, turndownService),
-        modelHTML: t.modelEl ? extractModelHTML(t.modelEl) : null,
-        thinking: thought ? thought.text : '',
-        thinkingHTML: thought ? thought.htmlNode : null,
-        thinkingLabel: thought ? thought.label : '',
-      };
-    }).filter(t => t.user || t.model || t.thinking);
+    const results = [];
+    for (const t of turns) {
+      const user = extractUserText(t.userEl);
+      const thought = includeThinking && t.modelEl ? extractThinking(t.modelEl, wantHTML ? null : turndownService, wantHTML) : null;
+      const thinking = thought ? thought.text : '';
+      const thinkingHTML = thought ? thought.htmlNode : null;
+      const thinkingLabel = thought ? thought.label : '';
+      if (wantHTML) {
+        const modelHTML = t.modelEl ? extractModelHTML(t.modelEl) : null;
+        if (user || hasModelContent(modelHTML) || hasModelContent(thinkingHTML)) {
+          results.push({ user, model: '', modelHTML, thinking, thinkingHTML, thinkingLabel });
+        }
+      } else {
+        const modelNode = t.modelEl ? extractModelHTML(t.modelEl) : '';
+        const model = modelNode ? modelNodeToMarkdown(modelNode, turndownService) : '';
+        if (user || model || thinking) {
+          results.push({ user, model, thinking, thinkingHTML, thinkingLabel });
+        }
+      }
+    }
+    return results;
   };
 
   /** 生成 Markdown */
@@ -445,14 +573,16 @@
   const genHTML = (data) => {
     const title = getTitle();
     const S = getAllSettings();
-    const hasThinking = S.includeThinking && data.some(t => t.thinking);
+    const hasThinking = S.includeThinking && data.some(t => hasModelContent(t.thinkingHTML) || t.thinking);
 
     let body = '';
     data.forEach(t => {
       if (t.user) body += `<div class="msg user"><div class="role">🧑 User</div><div class="content">${escapeHTML(t.user).replace(/\n/g, '<br>')}</div></div>\n`;
-      if (t.model || (S.includeThinking && t.thinking)) {
+      const hasTurnThinking = S.includeThinking && (hasModelContent(t.thinkingHTML) || t.thinking);
+      const hasTurnModel = hasModelContent(t.modelHTML) || t.model;
+      if (hasTurnModel || hasTurnThinking) {
         let thinkingBlock = '';
-        if (S.includeThinking && t.thinking) {
+        if (hasTurnThinking) {
           let thinkHtml = '';
           if (t.thinkingHTML && typeof t.thinkingHTML !== 'string') {
             thinkHtml = t.thinkingHTML.innerHTML;
@@ -464,11 +594,12 @@
         }
         // 使用原始 HTML (已清理)
         let html = '';
-        if (t.model) {
+        if (hasTurnModel) {
           if (t.modelHTML && typeof t.modelHTML !== 'string') {
             html = t.modelHTML.innerHTML;
           } else {
-            html = escapeHTML(t.model).replace(/\n/g, '<br>');
+            const fallbackText = typeof t.modelHTML === 'string' && t.modelHTML ? t.modelHTML : t.model;
+            html = escapeHTML(fallbackText).replace(/\n/g, '<br>');
           }
         }
         body += `<div class="msg assistant"><div class="role">🤖 Gemini</div>${thinkingBlock}<div class="content markdown-body">${html}</div></div>\n`;
@@ -575,9 +706,8 @@ ${body}
   };
 
   /** 根据设置生成内容 */
-  const generateContent = (data) => {
-    const fmt = getSetting('exportFormat');
-    switch (fmt) {
+  const generateContent = (data, exportFormat = getSetting('exportFormat')) => {
+    switch (exportFormat) {
       case 'html':  return { content: genHTML(data),  ext: 'html', mime: 'text/html' };
       case 'json':  return { content: genJSON(data),  ext: 'json', mime: 'application/json' };
       case 'txt':   return { content: genText(data),  ext: 'txt',  mime: 'text/plain' };
@@ -664,7 +794,7 @@ ${body}
   const copyToClipboard = async (text) => {
     if (typeof GM_setClipboard !== 'undefined') { try { GM_setClipboard(text, 'text'); return true; } catch {} }
     try { await navigator.clipboard.writeText(text); return true; } catch {}
-    try { const ta = document.createElement('textarea'); ta.value = text; ta.style.cssText = 'position:fixed;opacity:0;'; document.body.appendChild(ta); ta.select(); const ok = document.execCommand('copy'); document.body.removeChild(ta); return ok; } catch { return false; }
+    return false;
   };
 
   const downloadFile = (filename, content, mime) => {
@@ -781,6 +911,7 @@ ${body}
   //  UI: 样式
   // ================================================================
   const injectStyles = () => {
+    if (isDisabledRoute() || document.getElementById('gcc-styles')) return;
     const css = `
       .gcc-bar, .gcc-toast, .gcc-progress, .gcc-overlay,
       .gcc-bar[data-theme="light"], .gcc-toast[data-theme="light"], .gcc-progress[data-theme="light"], .gcc-overlay[data-theme="light"] {
@@ -1012,7 +1143,6 @@ ${body}
       @keyframes gccFadeIn { from { opacity: 0; } to { opacity: 1; } }
       @keyframes gccModalIn { from { opacity: 0; transform: scale(0.95) translateY(-10px); } to { opacity: 1; transform: scale(1) translateY(0); } }
     `;
-    if (isDisabledRoute() || document.getElementById('gcc-styles')) return;
     const style = document.createElement('style');
     style.id = 'gcc-styles';
     style.textContent = css;
@@ -1168,7 +1298,8 @@ ${body}
   let btnBar = null, barPanel = null, handleBtn = null, toggleBtn = null;
   let copyBtn = null, dlBtn = null, formatSelect = null;
   let hoverExpanded = false, isPointerInside = false, isFocusInside = false;
-  let busyCount = 0, hideTimer = null, keepAliveStarted = false;
+  let busyCount = 0, hideTimer = null;
+  let keepAliveTimer = null, visibilityListenerAdded = false, routeHooksInstalled = false;
 
   const clearHideTimer = () => {
     if (hideTimer) {
@@ -1625,11 +1756,12 @@ ${body}
       if (sc) { log('Scroll container:', sc.tagName, sc.className); await autoScroll(sc); }
     }
     // 2. 提取
-    const data = extractAllTurns();
+    const exportFormat = getSetting('exportFormat');
+    const data = extractAllTurns(exportFormat);
     log(`Extracted ${data.length} turns`);
     if (data.length === 0) throw new Error('未找到对话内容，请确保在 Gemini 对话页面中');
     // 3. 生成
-    const result = generateContent(data);
+    const result = generateContent(data, exportFormat);
     if (!result.content || result.content.length < 10) throw new Error('提取的内容为空');
     return { ...result, turnCount: data.length };
   };
@@ -1751,31 +1883,93 @@ ${body}
     if (location.href === lastUrl) return;
     lastUrl = location.href;
     syncRouteState();
-    if (!isDisabledRoute()) {
-      setTimeout(() => { syncRouteState(); }, 1500);
+    if (!isDisabledRoute() && !document.hidden) {
+      setTimeout(() => {
+        if (typeof document === 'undefined' || document.hidden) return;
+        syncRouteState();
+      }, 1500);
     }
   };
 
+  const stopKeepAlive = () => {
+    if (keepAliveTimer !== null) {
+      clearInterval(keepAliveTimer);
+      keepAliveTimer = null;
+    }
+  };
+
+  const keepAliveTick = () => {
+    if (typeof document === 'undefined' || typeof location === 'undefined') return;
+    if (document.hidden) {
+      stopKeepAlive();
+      return;
+    }
+    lastUrl = location.href;
+    if (isDisabledRoute()) {
+      unmountUI();
+      return;
+    }
+    if (initialized) {
+      injectStyles();
+      if ((!btnBar || !btnBar.isConnected) && document.body) {
+        btnBar = null; barPanel = null; handleBtn = null; toggleBtn = null;
+        copyBtn = null; dlBtn = null; formatSelect = null;
+        createButtonBar();
+      }
+    }
+  };
+
+  const ensureKeepAlive = () => {
+    if (typeof document === 'undefined' || document.hidden || keepAliveTimer !== null) return;
+    keepAliveTimer = setInterval(keepAliveTick, 3000);
+  };
+
+  const onVisibilityChange = () => {
+    if (typeof document === 'undefined' || typeof location === 'undefined') return;
+    if (document.hidden) {
+      stopKeepAlive();
+      return;
+    }
+    lastUrl = location.href;
+    syncRouteState();
+    ensureKeepAlive();
+  };
+
   const startKeepAlive = () => {
-    if (keepAliveStarted) return;
-    keepAliveStarted = true;
-    setInterval(() => {
-      if (typeof document === 'undefined' || typeof location === 'undefined') return;
-      lastUrl = location.href;
-      if (isDisabledRoute()) {
-        unmountUI();
-        return;
+    if (!visibilityListenerAdded) {
+      visibilityListenerAdded = true;
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
+    ensureKeepAlive();
+  };
+
+  const installRouteHooks = () => {
+    if (routeHooksInstalled) return;
+    routeHooksInstalled = true;
+    const pageWin = (typeof unsafeWindow !== 'undefined' && unsafeWindow) ? unsafeWindow : window;
+    pageWin.addEventListener('popstate', onRouteChange);
+    pageWin.addEventListener('hashchange', onRouteChange);
+    if (pageWin !== window) {
+      window.addEventListener('popstate', onRouteChange);
+      window.addEventListener('hashchange', onRouteChange);
+    }
+    try {
+      const hist = pageWin.history;
+      if (!hist) return;
+      for (const method of ['pushState', 'replaceState']) {
+        try {
+          const orig = hist[method];
+          if (typeof orig !== 'function' || orig.__gccHistoryWrapped) continue;
+          const wrapped = function (...args) {
+            const res = orig.apply(this, args);
+            try { onRouteChange(); } catch { /* ignore */ }
+            return res;
+          };
+          wrapped.__gccHistoryWrapped = true;
+          hist[method] = wrapped;
+        } catch { /* read-only history method */ }
       }
-      if (initialized) {
-        injectStyles();
-        if ((!btnBar || !btnBar.isConnected) && document.body) {
-          btnBar = null; barPanel = null; handleBtn = null; toggleBtn = null;
-          copyBtn = null; dlBtn = null; formatSelect = null;
-          createButtonBar();
-        }
-        applyTheme();
-      }
-    }, 3000);
+    } catch { /* read-only history in restricted host environments */ }
   };
 
   const init = () => {
@@ -1790,8 +1984,7 @@ ${body}
     startThemeWatcher();
     startKeepAlive();
     document.addEventListener('keydown', onKeyDown);
-    window.addEventListener('popstate', onRouteChange);
-    window.addEventListener('hashchange', onRouteChange);
+    installRouteHooks();
     if (syncRouteState()) {
       log('Ready ✓ — Ctrl+Shift+C=Copy, Ctrl+Shift+S=Save');
     } else {
@@ -1802,11 +1995,5 @@ ${body}
   // 启动
   if (document.readyState === 'complete' || document.readyState === 'interactive') setTimeout(init, 500);
   else window.addEventListener('load', () => setTimeout(init, 500));
-
-  // SPA 路由变化
-  new MutationObserver(() => {
-    if (typeof document === 'undefined' || typeof window === 'undefined' || typeof location === 'undefined') return;
-    onRouteChange();
-  }).observe(document.documentElement, { childList: true, subtree: true });
 
 })();

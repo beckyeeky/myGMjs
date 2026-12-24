@@ -7,6 +7,10 @@
 // @description  Export Grok conversations as Markdown/HTML/JSON/TXT/PNG. Auto-scroll, LaTeX, code blocks, tables, settings, preview.
 // @description:zh-CN 一键导出 Grok 对话为 Markdown/HTML/JSON/TXT/截图，支持设置/预览/自动滚动
 // @license      MIT
+// @homepageURL  https://github.com/beckyeeky/myGMjs/tree/main/AI-Chat-Export
+// @supportURL   https://github.com/beckyeeky/myGMjs/issues
+// @updateURL    https://raw.githubusercontent.com/beckyeeky/myGMjs/main/AI-Chat-Export/grok-chat-copier.user.js
+// @downloadURL  https://raw.githubusercontent.com/beckyeeky/myGMjs/main/AI-Chat-Export/grok-chat-copier.user.js
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=grok.com
 // @match        https://grok.com/*
 // @match        https://grok.x.ai/*
@@ -40,6 +44,19 @@
   const MAX_SCROLL      = 100;
   const STABLE_NEEDED   = 3;
   const STORE_PREFIX    = 'gxc_';
+  const X_HOST_RE       = /^(?:www\.)?(?:x|twitter)\.com$/i;
+  const X_GROK_PATH_RE  = /^\/i\/grok(?:\/|$)/i;
+  const isDisabledRoute = () => {
+    try {
+      const host = (location.hostname || '').toLowerCase();
+      if (X_HOST_RE.test(host)) {
+        return !X_GROK_PATH_RE.test(location.pathname || '');
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  };
 
   // ===============================================================
   //  设置存储 (GM_getValue / GM_setValue)
@@ -98,18 +115,22 @@
       filter: (n) => {
         if (!n || n.nodeType !== 1) return false;
         if (n.tagName === 'PRE') return true;
-        if (n.getAttribute && n.getAttribute('data-testid') === 'code-block') return true;
+        if (n.getAttribute && (
+          n.getAttribute('data-testid') === 'code-block' ||
+          n.getAttribute('data-streamdown') === 'code-block'
+        )) return true;
+        if (n.hasAttribute && (n.hasAttribute('data-markdown-code') || n.hasAttribute('data-code-card'))) return true;
         const c = typeof n.className === 'string' ? n.className : '';
         return c.includes('code-block') || c.includes('md-code-block');
       },
       replacement: (_c, node) => {
-        const codeEl = node.querySelector('code') || node;
+        const codeEl = node.querySelector('pre code') || node.querySelector('code') || node.querySelector('pre') || node;
         const lang =
-          (codeEl.className || '').match(/language-([\w+-]+)/)?.[1] ||
+          (codeEl.className || '').match(/language-([\w+#.-]+)/)?.[1] ||
           node.getAttribute('data-language') ||
           extractCodeLangLabel(node) ||
           '';
-        const text = (codeEl.textContent || '').replace(/\r\n/g, '\n').replace(/\s+$/, '');
+        const text = (codeEl.textContent || '').replace(/\r\n/g, '\n').replace(/^\n+|\s+$/g, '');
         return '\n\n```' + lang + '\n' + text + '\n```\n\n';
       }
     });
@@ -180,19 +201,35 @@
 
   const extractCodeLangLabel = (node) => {
     if (!node || !node.querySelector) return '';
+    const isLangToken = (t) =>
+      !!(t && t.length <= 24 && /^[A-Za-z][\w+#.\- ]*$/.test(t) &&
+      !/copy|wrap|download|preview|expand|collapse|code|复制/i.test(t));
     const selectors = [
-      '.text-xs', '[class*="language"]', '[data-language]',
+      '[data-language]',
+      '[data-streamdown="code-block-header"] span',
+      '.text-xs', '[class*="language"]',
       '.code-block-decoration span', '[class*="code-info"]'
     ];
     for (const sel of selectors) {
       try {
         const el = node.querySelector(sel);
-        const t = (el?.textContent || '').trim();
-        if (t && t.length <= 24 && /^[A-Za-z][\w+#.\- ]*$/.test(t) && !/copy|wrap|download|复制/i.test(t)) {
-          return t.replace(/\s+/g, '');
-        }
+        const t = (el?.getAttribute?.('data-language') || el?.textContent || '').trim();
+        if (isLangToken(t)) return t.replace(/\s+/g, '');
       } catch { /* ignore invalid selectors */ }
     }
+    // StyleX [data-markdown-code] / [data-code-card] header bar sits as first child before <pre>
+    try {
+      const pre = node.querySelector('pre');
+      const header = node.firstElementChild;
+      if (header && header !== pre && (!pre || !header.contains(pre))) {
+        const spans = header.querySelectorAll('span, div');
+        for (const s of spans) {
+          if (s.children.length > 0 || s.closest('button')) continue;
+          const t = (s.textContent || '').trim();
+          if (isLangToken(t)) return t.replace(/\s+/g, '');
+        }
+      }
+    } catch { /* ignore */ }
     return '';
   };
 
@@ -233,7 +270,15 @@
     'button', 'svg', '[role="button"]', 'script', 'style',
     'nav', 'header', 'footer', 'form', 'textarea', 'input',
     '.gxc-bar', '.gxc-toast', '.gxc-progress', '.gxc-overlay',
-    '[class*="sidebar"]', '[data-sidebar]', '.sr-only', '[aria-hidden="true"]'
+    '[class*="sidebar"]', '[data-sidebar]', '.sr-only', '[aria-hidden="true"]',
+    '[data-no-copy]', '[data-copy-skip]', '.no-copy',
+    '[data-testid="response-footer-actions"]',
+    '[data-testid="user-message-actions"]',
+    '[data-testid="user-message-editor"]',
+    '[data-testid="user-message-editor-actions"]',
+    '[data-testid="thinking-indicator"]',
+    '[data-testid="conversation-response-sources"]',
+    '[data-testid="conversation-turn-tail"]'
   ].join(',');
 
   const findScrollContainer = () => {
@@ -272,16 +317,25 @@
     const container = document.querySelector('main') || document.body;
     const primarySelectors = [
       'div[id^="response-"]',
+      '[data-message-bubble]',
       '.message-bubble',
       '.message-row',
       '[data-message-id]',
+      '[data-testid="user-message"], [data-testid="assistant-message"]',
       '[data-testid*="message"]'
     ];
 
     let roots = [];
     for (const sel of primarySelectors) {
       try {
-        const found = Array.from(container.querySelectorAll(sel));
+        let found = Array.from(container.querySelectorAll(sel))
+          .filter(el => !el.hidden && !el.hasAttribute('hidden'));
+        if (sel === '[data-testid*="message"]') {
+          found = found.filter(el => {
+            const tid = (el.getAttribute('data-testid') || '').toLowerCase();
+            return !/editor|action|divider|thumb|input|quote|new-messages/.test(tid);
+          });
+        }
         if (found.length) { roots = found; break; }
       } catch { /* ignore */ }
     }
@@ -295,7 +349,8 @@
         '.whitespace-pre-wrap'
       ];
       for (const sel of contentSels) {
-        const found = Array.from(container.querySelectorAll(sel));
+        const found = Array.from(container.querySelectorAll(sel))
+          .filter(el => !el.hidden && !el.hasAttribute('hidden'));
         if (found.length) { roots = found; break; }
       }
     }
@@ -331,6 +386,19 @@
       if (a.includes('user') || a === 'human') return 'user';
       if (a.includes('assistant') || a.includes('model') || a.includes('grok')) return 'assistant';
     }
+
+    // Grok StyleX 语义属性 (2026+)
+    if (root.hasAttribute?.('data-user-message-row') || root.querySelector?.('[data-user-message-row]')) {
+      return 'user';
+    }
+    const bubble = root.matches?.('[data-message-bubble]') ? root : root.querySelector?.('[data-message-bubble]');
+    if (bubble) {
+      const btid = (bubble.getAttribute('data-testid') || '').toLowerCase();
+      if (btid.includes('user')) return 'user';
+      if (btid.includes('assistant') || btid.includes('model') || btid.includes('grok')) return 'assistant';
+    }
+    if (root.querySelector?.('[data-testid="user-message"]')) return 'user';
+    if (root.querySelector?.('[data-testid="assistant-message"]')) return 'assistant';
 
     // Tailwind / Grok 结构特征
     const cls = typeof root.className === 'string' ? root.className : '';
@@ -464,7 +532,7 @@
     return 'Thinking';
   };
 
-  const extractThinking = (root, td) => {
+  const extractThinking = (root, td, wantHTML = false) => {
     const container = findThinkingContainer(root);
     if (!container) return null;
 
@@ -476,6 +544,14 @@
       return null;
     }
     clone.querySelectorAll(THINKING_NOISE_SEL).forEach(e => e.remove());
+
+    if (wantHTML) {
+      if (!hasAssistantContent(clone)) {
+        warn('Collapsed Grok thinking block has no rendered content, skipping');
+        return null;
+      }
+      return { text: '', htmlNode: clone, label };
+    }
 
     let text = '';
     if (td) {
@@ -505,6 +581,7 @@
     const selectors = [
       '.response-content-markdown',
       '.message-content',
+      '[data-message-bubble]',
       '.message-bubble',
       '.markdown',
       '.prose',
@@ -547,8 +624,14 @@
     return clone;
   };
 
-  const extractAssistantText = (root, td) => {
-    const clone = extractAssistantHTML(root);
+  const hasAssistantContent = (node) => {
+    if (!node) return false;
+    if (typeof node === 'string') return node.trim().length > 0;
+    return normalizeText(node.innerText || node.textContent || '').length > 0
+      || Boolean(node.querySelector('img, svg, table, pre, video, audio, iframe, canvas'));
+  };
+
+  const assistantNodeToMarkdown = (clone, td) => {
     if (!clone) return '';
     if (typeof clone === 'string') return clone;
     if (td) {
@@ -560,6 +643,8 @@
     }
     return normalizeText(clone.innerText || clone.textContent || '');
   };
+
+  const extractAssistantText = (root, td) => assistantNodeToMarkdown(extractAssistantHTML(root), td);
 
   /** 配对 user / assistant turns */
   const findTurns = () => {
@@ -608,26 +693,37 @@
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
 
-  const extractAllTurns = () => {
+  const extractAllTurns = (exportFormat = getSetting('exportFormat')) => {
+    const wantHTML = exportFormat === 'html';
     const turns = findTurns();
     const includeThinking = getSetting('includeThinking');
-    return turns.map(t => {
-      const thought = includeThinking && t.modelEl ? extractThinking(t.modelEl, turndownService) : null;
-      return {
-        user: extractUserText(t.userEl),
-        model: extractAssistantText(t.modelEl, turndownService),
-        modelHTML: t.modelEl ? extractAssistantHTML(t.modelEl) : null,
-        thinking: thought ? thought.text : '',
-        thinkingHTML: thought ? thought.htmlNode : null,
-        thinkingLabel: thought ? thought.label : '',
-      };
-    }).filter(t => t.user || t.model || t.thinking);
+    const results = [];
+    for (const t of turns) {
+      const user = extractUserText(t.userEl);
+      const thought = includeThinking && t.modelEl ? extractThinking(t.modelEl, wantHTML ? null : turndownService, wantHTML) : null;
+      const thinking = thought ? thought.text : '';
+      const thinkingHTML = thought ? thought.htmlNode : null;
+      const thinkingLabel = thought ? thought.label : '';
+      if (wantHTML) {
+        const modelHTML = t.modelEl ? extractAssistantHTML(t.modelEl) : null;
+        if (user || hasAssistantContent(modelHTML) || hasAssistantContent(thinkingHTML)) {
+          results.push({ user, model: '', modelHTML, thinking, thinkingHTML, thinkingLabel });
+        }
+      } else {
+        const modelNode = t.modelEl ? extractAssistantHTML(t.modelEl) : '';
+        const model = modelNode ? assistantNodeToMarkdown(modelNode, turndownService) : '';
+        if (user || model || thinking) {
+          results.push({ user, model, thinking, thinkingHTML, thinkingLabel });
+        }
+      }
+    }
+    return results;
   };
 
   // ===============================================================
   //  格式生成器
   // ===============================================================
-  const getTitle = () => {
+  const getTitle = (turns) => {
     let title = (document.title || '').trim();
     title = title
       .replace(/\s*[-—–|]\s*Grok.*$/i, '')
@@ -647,7 +743,16 @@
 
     // 用第一条用户消息兜底
     if (!title || /^grok$/i.test(title)) {
-      const firstUser = extractAllTurns().find(t => t.user)?.user || '';
+      let firstUser = '';
+      if (Array.isArray(turns)) {
+        firstUser = turns.find(t => t.user)?.user || '';
+      } else {
+        for (const t of findTurns()) {
+          if (!t.userEl) continue;
+          const u = extractUserText(t.userEl);
+          if (u) { firstUser = u; break; }
+        }
+      }
       if (firstUser) title = firstUser.slice(0, 60).replace(/\n/g, ' ');
     }
 
@@ -664,9 +769,9 @@
     .replace(/_+/g, '_')
     .substring(0, 180);
 
-  const buildFilename = (ext) => {
+  const buildFilename = (ext, resolvedTitle) => {
     const fmt = getSetting('filenameFormat');
-    const title = getTitle();
+    const title = resolvedTitle || getTitle();
     const now = new Date();
     const date = now.toISOString().substring(0, 10);
     const ts = now.toISOString().replace(/[:.]/g, '-').substring(0, 19);
@@ -674,10 +779,10 @@
     return sanitizeFilename(name) + '.' + ext;
   };
 
-  const genMarkdown = (data) => {
+  const genMarkdown = (data, resolvedTitle) => {
     const S = getAllSettings();
     const lines = [];
-    const title = getTitle();
+    const title = resolvedTitle || getTitle(data);
 
     if (S.yamlFrontMatter) {
       lines.push('---');
@@ -726,19 +831,21 @@
     return cleanupMD(lines.join('\n'));
   };
 
-  const genHTML = (data) => {
-    const title = getTitle();
+  const genHTML = (data, resolvedTitle) => {
+    const title = resolvedTitle || getTitle(data);
     const S = getAllSettings();
-    const hasThinking = S.includeThinking && data.some(t => t.thinking);
+    const hasThinking = S.includeThinking && data.some(t => hasAssistantContent(t.thinkingHTML) || t.thinking);
 
     let body = '';
     data.forEach(t => {
       if (t.user) {
         body += `<div class="msg user"><div class="role">🧑 User</div><div class="content">${escapeHTML(t.user).replace(/\n/g, '<br>')}</div></div>\n`;
       }
-      if (t.model || (S.includeThinking && t.thinking)) {
+      const hasTurnThinking = S.includeThinking && (hasAssistantContent(t.thinkingHTML) || t.thinking);
+      const hasTurnModel = hasAssistantContent(t.modelHTML) || t.model;
+      if (hasTurnModel || hasTurnThinking) {
         let thinkingBlock = '';
-        if (S.includeThinking && t.thinking) {
+        if (hasTurnThinking) {
           let thinkHtml = '';
           if (t.thinkingHTML && typeof t.thinkingHTML !== 'string') {
             thinkHtml = t.thinkingHTML.innerHTML;
@@ -749,11 +856,12 @@
           thinkingBlock = `<details class="thinking-block"><summary>${summary}</summary><div class="thinking-body markdown-body">${thinkHtml}</div></details>`;
         }
         let html = '';
-        if (t.model) {
+        if (hasTurnModel) {
           if (t.modelHTML && typeof t.modelHTML !== 'string') {
             html = t.modelHTML.innerHTML;
           } else {
-            html = escapeHTML(t.model).replace(/\n/g, '<br>');
+            const fallbackText = typeof t.modelHTML === 'string' && t.modelHTML ? t.modelHTML : t.model;
+            html = escapeHTML(fallbackText).replace(/\n/g, '<br>');
           }
         }
         body += `<div class="msg assistant"><div class="role">🤖 Grok</div>${thinkingBlock}<div class="content markdown-body">${html}</div></div>\n`;
@@ -809,7 +917,7 @@ ${body}
 </html>`;
   };
 
-  const genJSON = (data) => {
+  const genJSON = (data, resolvedTitle) => {
     const S = getAllSettings();
     const messages = [];
     let idx = 0;
@@ -822,7 +930,7 @@ ${body}
       }
     }
     return JSON.stringify({
-      title: getTitle(),
+      title: resolvedTitle || getTitle(data),
       url: getUrl(),
       platform: 'Grok',
       exportedAt: new Date().toISOString(),
@@ -831,10 +939,10 @@ ${body}
     }, null, 2);
   };
 
-  const genText = (data) => {
+  const genText = (data, resolvedTitle) => {
     const S = getAllSettings();
     const lines = [];
-    lines.push(getTitle());
+    lines.push(resolvedTitle || getTitle(data));
     if (S.includeMeta) {
       lines.push(`导出时间: ${getLocalTime()}`);
       lines.push(`来源: ${getUrl()}`);
@@ -862,13 +970,13 @@ ${body}
     return lines.join('\n').trim();
   };
 
-  const generateContent = (data) => {
-    const fmt = getSetting('exportFormat');
-    switch (fmt) {
-      case 'html': return { content: genHTML(data),  ext: 'html', mime: 'text/html' };
-      case 'json': return { content: genJSON(data),  ext: 'json', mime: 'application/json' };
-      case 'txt':  return { content: genText(data),  ext: 'txt',  mime: 'text/plain' };
-      default:     return { content: genMarkdown(data), ext: 'md', mime: 'text/markdown' };
+  const generateContent = (data, resolvedTitle, exportFormat = getSetting('exportFormat')) => {
+    const title = resolvedTitle || getTitle(data);
+    switch (exportFormat) {
+      case 'html': return { content: genHTML(data, title),  ext: 'html', mime: 'text/html' };
+      case 'json': return { content: genJSON(data, title),  ext: 'json', mime: 'application/json' };
+      case 'txt':  return { content: genText(data, title),  ext: 'txt',  mime: 'text/plain' };
+      default:     return { content: genMarkdown(data, title), ext: 'md', mime: 'text/markdown' };
     }
   };
 
@@ -876,6 +984,7 @@ ${body}
   //  截图 (PNG)
   // ===============================================================
   const takeScreenshot = async () => {
+    if (isDisabledRoute()) return;
     if (typeof html2canvas === 'undefined') {
       showToast('html2canvas 未加载，无法截图', 'error');
       return;
@@ -974,16 +1083,7 @@ ${body}
       try { GM_setClipboard(text, 'text'); return true; } catch {}
     }
     try { await navigator.clipboard.writeText(text); return true; } catch {}
-    try {
-      const ta = document.createElement('textarea');
-      ta.value = text;
-      ta.style.cssText = 'position:fixed;opacity:0;';
-      document.body.appendChild(ta);
-      ta.select();
-      const ok = document.execCommand('copy');
-      document.body.removeChild(ta);
-      return ok;
-    } catch { return false; }
+    return false;
   };
 
   const downloadFile = (filename, content, mime) => {
@@ -1016,7 +1116,7 @@ ${body}
   const detectPageTheme = () => {
     const roots = [document.body, document.documentElement].filter(Boolean);
     for (const root of roots) {
-      for (const attr of ['data-theme', 'data-color-scheme', 'data-color-mode']) {
+      for (const attr of ['data-theme', 'data-color-scheme', 'data-color-mode', 'data-desktop-ui']) {
         const val = (root.getAttribute?.(attr) || '').trim().toLowerCase();
         if (val === 'dark') return 'dark';
         if (val === 'light') return 'light';
@@ -1087,7 +1187,7 @@ ${body}
       if (typeof document === 'undefined' || typeof window === 'undefined') return;
       applyTheme();
     };
-    const opts = { attributes: true, attributeFilter: ['class', 'style', 'data-theme', 'data-color-scheme', 'data-color-mode'] };
+    const opts = { attributes: true, attributeFilter: ['class', 'style', 'data-theme', 'data-color-scheme', 'data-color-mode', 'data-desktop-ui'] };
     if (document.documentElement) new MutationObserver(onMutate).observe(document.documentElement, opts);
     if (document.body) new MutationObserver(onMutate).observe(document.body, opts);
     try {
@@ -1099,8 +1199,13 @@ ${body}
   // ===============================================================
   //  UI: 样式（与 Gemini 脚本布局一致，Grok 橙色强调）
   // ===============================================================
+  let styleEl = null;
   const injectStyles = () => {
-    if (document.getElementById('gxc-styles')) return;
+    if (isDisabledRoute() || document.getElementById('gxc-styles')) return;
+    if (styleEl) {
+      if (!styleEl.isConnected) (document.head || document.documentElement).appendChild(styleEl);
+      return;
+    }
     const css = `
       .gxc-bar, .gxc-toast, .gxc-progress, .gxc-overlay,
       .gxc-bar[data-theme="dark"], .gxc-toast[data-theme="dark"], .gxc-progress[data-theme="dark"], .gxc-overlay[data-theme="dark"] {
@@ -1334,20 +1439,10 @@ ${body}
       @keyframes gxcFadeIn { from { opacity: 0; } to { opacity: 1; } }
       @keyframes gxcModalIn { from { opacity: 0; transform: scale(0.95) translateY(-10px); } to { opacity: 1; transform: scale(1) translateY(0); } }
     `;
-    const style = document.createElement('style');
-    style.id = 'gxc-styles';
-    style.textContent = css;
-    (document.head || document.documentElement).appendChild(style);
-    setInterval(() => {
-      if (typeof document === 'undefined') return;
-      if (!style.isConnected) (document.head || document.documentElement).appendChild(style);
-      if (initialized && (!btnBar || !btnBar.isConnected) && document.body) {
-        btnBar = null; barPanel = null; handleBtn = null; toggleBtn = null;
-        copyBtn = null; dlBtn = null; formatSelect = null;
-        createButtonBar();
-      }
-      applyTheme();
-    }, 3000);
+    styleEl = document.createElement('style');
+    styleEl.id = 'gxc-styles';
+    styleEl.textContent = css;
+    (document.head || document.documentElement).appendChild(styleEl);
   };
 
   // ===============================================================
@@ -1360,6 +1455,7 @@ ${body}
     const t = document.createElement('div');
     t.className = `gxc-toast ${type}`;
     t.dataset.theme = resolveTheme();
+    t.setAttribute('data-rx-ignore', '1');
     t.textContent = msg;
     document.body.appendChild(t);
     toastTimer = setTimeout(() => {
@@ -1374,6 +1470,7 @@ ${body}
     if (!progressEl) {
       progressEl = document.createElement('div');
       progressEl.className = 'gxc-progress';
+      progressEl.setAttribute('data-rx-ignore', '1');
       document.body.appendChild(progressEl);
     }
     progressEl.dataset.theme = resolveTheme();
@@ -1510,6 +1607,7 @@ ${body}
   let copyBtn = null, dlBtn = null, formatSelect = null;
   let hoverExpanded = false, isPointerInside = false, isFocusInside = false;
   let busyCount = 0, hideTimer = null;
+  let keepAliveTimer = null, visibilityListenerAdded = false, routeHooksInstalled = false;
 
   const clearHideTimer = () => {
     if (hideTimer) {
@@ -1566,11 +1664,31 @@ ${body}
     }
   };
 
+  const unmountUI = () => {
+    clearHideTimer();
+    if (toastTimer) {
+      clearTimeout(toastTimer);
+      toastTimer = null;
+    }
+    hoverExpanded = false;
+    isPointerInside = false;
+    isFocusInside = false;
+    btnBar?.remove();
+    btnBar = null; barPanel = null; handleBtn = null; toggleBtn = null;
+    copyBtn = null; dlBtn = null; formatSelect = null;
+    document.querySelectorAll('.gxc-overlay, .gxc-toast').forEach(node => node.remove());
+    if (progressEl) {
+      progressEl.remove();
+      progressEl = null;
+    }
+  };
+
   const createButtonBar = () => {
-    if (!document.body || (btnBar && btnBar.isConnected)) return;
+    if (isDisabledRoute() || !document.body || (btnBar && btnBar.isConnected)) return;
     btnBar = document.createElement('div');
     btnBar.className = 'gxc-bar';
     btnBar.dataset.theme = resolveTheme();
+    btnBar.setAttribute('data-rx-ignore', '1');
 
     handleBtn = document.createElement('button');
     handleBtn.type = 'button';
@@ -1747,7 +1865,7 @@ ${body}
     const resetBtn = el('button', { className: 'gxc-btn gxc-btn-secondary', id: 'gxc-reset' }, '恢复默认');
     const saveBtn  = el('button', { className: 'gxc-btn gxc-btn-primary', id: 'gxc-save' }, '保存设置');
 
-    const overlay = el('div', { className: 'gxc-overlay', dataset: { theme: resolveTheme() } },
+    const overlay = el('div', { className: 'gxc-overlay', 'data-rx-ignore': '1', dataset: { theme: resolveTheme() } },
       el('div', { className: 'gxc-modal' },
         el('div', { className: 'gxc-modal-header' },
           el('span', null, '⚙️ 导出设置 · Grok'),
@@ -1881,14 +1999,14 @@ ${body}
   // ===============================================================
   //  UI: 预览对话框
   // ===============================================================
-  const showPreviewModal = (content, ext) => {
+  const showPreviewModal = (content, ext, title) => {
     document.querySelector('.gxc-overlay')?.remove();
     const previewText = content.substring(0, 20000) + (content.length > 20000 ? '\n\n... (仅显示前 20000 字符)' : '');
     const closeBtn = el('button', { className: 'gxc-modal-close' }, createIcon('close'));
     const dlPvBtn  = el('button', { className: 'gxc-btn gxc-btn-secondary', id: 'gxc-pv-dl' }, createIcon('save'), ` 下载 .${ext}`);
     const cpPvBtn  = el('button', { className: 'gxc-btn gxc-btn-primary', id: 'gxc-pv-copy' }, createIcon('copy'), ' 复制全部');
 
-    const overlay = el('div', { className: 'gxc-overlay', dataset: { theme: resolveTheme() } },
+    const overlay = el('div', { className: 'gxc-overlay', 'data-rx-ignore': '1', dataset: { theme: resolveTheme() } },
       el('div', { className: 'gxc-modal', style: { maxWidth: '720px' } },
         el('div', { className: 'gxc-modal-header' },
           el('span', null, '👁 预览导出内容'),
@@ -1916,7 +2034,7 @@ ${body}
       else showToast('复制失败', 'error');
     });
     dlPvBtn.addEventListener('click', () => {
-      downloadFile(buildFilename(ext), content);
+      downloadFile(buildFilename(ext, title), content);
       showToast(`✓ 已下载 .${ext} 文件`, 'success');
       close();
     });
@@ -1935,31 +2053,34 @@ ${body}
       }
     }
 
-    const data = extractAllTurns();
+    const exportFormat = getSetting('exportFormat');
+    const data = extractAllTurns(exportFormat);
     log(`Extracted ${data.length} turns`);
     if (data.length === 0) {
       throw new Error('未找到对话内容，请确保在 Grok 对话页面中，并尝试向下滚动一下再导出');
     }
 
-    const result = generateContent(data);
+    const title = getTitle(data);
+    const result = generateContent(data, title, exportFormat);
     if (!result.content || result.content.length < 10) {
       throw new Error('提取的内容为空');
     }
-    return { ...result, turnCount: data.length };
+    return { ...result, title, turnCount: data.length };
   };
 
   // ===============================================================
   //  事件处理
   // ===============================================================
   const handleCopy = async () => {
+    if (isDisabledRoute()) return;
     busyCount++;
     applyToolbarState();
     setBtnLoading(copyBtn, true);
     try {
-      const { content, ext, turnCount } = await exportConversation();
+      const { content, ext, title, turnCount } = await exportConversation();
       if (getSetting('showPreview')) {
         setBtnLoading(copyBtn, false, 'copy', 'Copy');
-        showPreviewModal(content, ext);
+        showPreviewModal(content, ext, title);
         return;
       }
       showProgress('📋 正在复制...');
@@ -1980,17 +2101,18 @@ ${body}
   };
 
   const handleDownload = async () => {
+    if (isDisabledRoute()) return;
     busyCount++;
     applyToolbarState();
     setBtnLoading(dlBtn, true);
     try {
-      const { content, ext, mime, turnCount } = await exportConversation();
+      const { content, ext, mime, title, turnCount } = await exportConversation();
       if (getSetting('showPreview')) {
         setBtnLoading(dlBtn, false, 'save', 'Save');
-        showPreviewModal(content, ext);
+        showPreviewModal(content, ext, title);
         return;
       }
-      const filename = buildFilename(ext);
+      const filename = buildFilename(ext, title);
       downloadFile(filename, content, mime);
       showToast(`✓ 已下载: ${filename} (${turnCount} 组对话)`, 'success', 3500);
     } catch (err) {
@@ -2005,10 +2127,11 @@ ${body}
   };
 
   const handlePreview = async () => {
+    if (isDisabledRoute()) return;
     showToast('⏳ 正在生成预览...', 'info', 1500);
     try {
-      const { content, ext } = await exportConversation();
-      showPreviewModal(content, ext);
+      const { content, ext, title } = await exportConversation();
+      showPreviewModal(content, ext, title);
     } catch (err) {
       showToast(err.message || '预览失败', 'error');
     }
@@ -2018,6 +2141,7 @@ ${body}
   //  键盘快捷键
   // ===============================================================
   const onKeyDown = (e) => {
+    if (isDisabledRoute()) return;
     if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'C' || e.key === 'c')) {
       const a = document.activeElement;
       if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable)) return;
@@ -2033,23 +2157,138 @@ ${body}
   };
 
   // ===============================================================
-  //  初始化
+  //  路由同步与初始化
   // ===============================================================
+  let lastUrl = location.href;
+
+  const syncRouteState = () => {
+    if (isDisabledRoute()) {
+      unmountUI();
+      return false;
+    }
+    if (!initialized) return false;
+    injectStyles();
+    if ((!btnBar || !btnBar.isConnected) && document.body) {
+      btnBar = null; barPanel = null; handleBtn = null; toggleBtn = null;
+      copyBtn = null; dlBtn = null; formatSelect = null;
+      createButtonBar();
+    }
+    applyTheme();
+    applyToolbarState();
+    return true;
+  };
+
+  const onRouteChange = () => {
+    if (typeof document === 'undefined' || typeof location === 'undefined') return;
+    if (location.href === lastUrl) return;
+    lastUrl = location.href;
+    syncRouteState();
+    if (!isDisabledRoute() && !document.hidden) {
+      setTimeout(() => {
+        if (typeof document === 'undefined' || document.hidden) return;
+        syncRouteState();
+      }, 1500);
+    }
+  };
+
+  const stopKeepAlive = () => {
+    if (keepAliveTimer !== null) {
+      clearInterval(keepAliveTimer);
+      keepAliveTimer = null;
+    }
+  };
+
+  const keepAliveTick = () => {
+    if (typeof document === 'undefined' || typeof location === 'undefined') return;
+    if (document.hidden) {
+      stopKeepAlive();
+      return;
+    }
+    lastUrl = location.href;
+    if (isDisabledRoute()) {
+      unmountUI();
+      return;
+    }
+    if (!initialized) return;
+    injectStyles();
+    if ((!btnBar || !btnBar.isConnected) && document.body) {
+      btnBar = null; barPanel = null; handleBtn = null; toggleBtn = null;
+      copyBtn = null; dlBtn = null; formatSelect = null;
+      createButtonBar();
+    }
+  };
+
+  const ensureKeepAlive = () => {
+    if (typeof document === 'undefined' || document.hidden || keepAliveTimer !== null) return;
+    keepAliveTimer = setInterval(keepAliveTick, 3000);
+  };
+
+  const onVisibilityChange = () => {
+    if (typeof document === 'undefined' || typeof location === 'undefined') return;
+    if (document.hidden) {
+      stopKeepAlive();
+      return;
+    }
+    lastUrl = location.href;
+    syncRouteState();
+    ensureKeepAlive();
+  };
+
+  const startKeepAlive = () => {
+    if (!visibilityListenerAdded) {
+      visibilityListenerAdded = true;
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
+    ensureKeepAlive();
+  };
+
+  const installRouteHooks = () => {
+    if (routeHooksInstalled) return;
+    routeHooksInstalled = true;
+    const pageWin = (typeof unsafeWindow !== 'undefined' && unsafeWindow) ? unsafeWindow : window;
+    pageWin.addEventListener('popstate', onRouteChange);
+    pageWin.addEventListener('hashchange', onRouteChange);
+    if (pageWin !== window) {
+      window.addEventListener('popstate', onRouteChange);
+      window.addEventListener('hashchange', onRouteChange);
+    }
+    try {
+      const hist = pageWin.history;
+      if (!hist) return;
+      for (const method of ['pushState', 'replaceState']) {
+        try {
+          const orig = hist[method];
+          if (typeof orig !== 'function' || orig.__gxcHistoryWrapped) continue;
+          const wrapped = function (...args) {
+            const res = orig.apply(this, args);
+            try { onRouteChange(); } catch { /* ignore */ }
+            return res;
+          };
+          wrapped.__gxcHistoryWrapped = true;
+          hist[method] = wrapped;
+        } catch { /* read-only history method */ }
+      }
+    } catch { /* read-only history in restricted host environments */ }
+  };
+
   const init = () => {
     if (initialized) return;
     initialized = true;
     log('Initializing v1.3.0...');
-    injectStyles();
     turndownService = initTurndown();
     if (!turndownService) warn('Fallback mode (no Turndown)');
     else log('Turndown ready ✓');
     if (typeof html2canvas !== 'undefined') log('html2canvas ready ✓');
     else warn('html2canvas not loaded — screenshot disabled');
-    createButtonBar();
     startThemeWatcher();
-    applyTheme();
+    startKeepAlive();
     document.addEventListener('keydown', onKeyDown);
-    log('Ready ✓ — Ctrl+Shift+C=Copy, Ctrl+Shift+S=Save');
+    installRouteHooks();
+    if (syncRouteState()) {
+      log('Ready ✓ — Ctrl+Shift+C=Copy, Ctrl+Shift+S=Save');
+    } else {
+      log('Paused on disabled route:', location.pathname);
+    }
   };
 
   if (document.readyState === 'complete' || document.readyState === 'interactive') {
@@ -2057,22 +2296,5 @@ ${body}
   } else {
     window.addEventListener('load', () => setTimeout(init, 500));
   }
-
-  // SPA 路由变化后重建按钮栏
-  let lastUrl = location.href;
-  new MutationObserver(() => {
-    if (typeof document === 'undefined' || typeof window === 'undefined' || typeof location === 'undefined') return;
-    if (location.href !== lastUrl) {
-      lastUrl = location.href;
-      setTimeout(() => {
-        if (!btnBar || !btnBar.isConnected) {
-          btnBar = null; barPanel = null; handleBtn = null; toggleBtn = null;
-          copyBtn = null; dlBtn = null; formatSelect = null;
-          createButtonBar();
-        }
-        applyTheme();
-      }, 1500);
-    }
-  }).observe(document.documentElement, { childList: true, subtree: true });
 
 })();
