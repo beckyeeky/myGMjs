@@ -2,7 +2,7 @@
 // @name         Gemini Chat Copier - 一键复制对话
 // @name:zh-CN   Gemini 对话一键复制助手
 // @namespace    https://github.com/beckyeeky/AI-Chat-Export
-// @version      3.3.0
+// @version      3.3.1
 // @author       AI-Chat-Export
 // @description  Export Gemini conversations as Markdown/HTML/JSON/TXT/PNG. Auto-scroll, LaTeX, code blocks, tables, settings, preview.
 // @description:zh-CN 一键导出 Gemini 对话为 Markdown/HTML/JSON/TXT/截图，支持设置/预览/自动滚动
@@ -405,6 +405,7 @@
       lines.push(`title: "${title.replace(/"/g, '\\"')}"`);
       lines.push(`source: ${getUrl()}`);
       lines.push(`exported: ${getTimestamp()}`);
+      lines.push(`platform: Gemini`);
       lines.push(`messages: ${data.length}`);
       lines.push('---');
       lines.push('');
@@ -415,6 +416,7 @@
       lines.push('');
       lines.push(`> **导出时间**: ${getLocalTime()}  `);
       lines.push(`> **来源**: ${getUrl()}  `);
+      lines.push(`> **平台**: Gemini  `);
       lines.push(`> **消息数**: ${data.length} 组对话`);
     }
     lines.push('');
@@ -508,6 +510,7 @@ ${body}
     return JSON.stringify({
       title: getTitle(),
       url: getUrl(),
+      platform: 'Gemini',
       exportedAt: new Date().toISOString(),
       messageCount: messages.length,
       messages,
@@ -519,7 +522,11 @@ ${body}
     const S = getAllSettings();
     const lines = [];
     lines.push(getTitle());
-    if (S.includeMeta) { lines.push(`导出时间: ${getLocalTime()}`); lines.push(`来源: ${getUrl()}`); }
+    if (S.includeMeta) {
+      lines.push(`导出时间: ${getLocalTime()}`);
+      lines.push(`来源: ${getUrl()}`);
+      lines.push('平台: Gemini');
+    }
     lines.push('='.repeat(50));
     lines.push('');
     data.forEach(t => {
@@ -815,10 +822,13 @@ ${body}
       .gcc-bar {
         position: fixed; top: 0; left: 50%; transform: translateX(-50%);
         z-index: 2147483646; display: flex; flex-direction: column; align-items: center;
+        width: max-content; max-width: calc(100vw - 16px);
         pointer-events: none;
       }
       .gcc-bar-panel {
-        display: flex; align-items: center; gap: 6px; padding: 10px 8px 6px;
+        display: flex; flex-wrap: wrap; align-items: center; justify-content: center;
+        gap: 6px; padding: 10px 8px 6px;
+        max-width: calc(100vw - 16px); box-sizing: border-box;
         pointer-events: auto;
         transition: transform 0.22s cubic-bezier(0.16,1,0.3,1), opacity 0.18s ease, visibility 0.18s ease;
         transform: translateY(0); opacity: 1; visibility: visible;
@@ -837,17 +847,18 @@ ${body}
         transition: transform 0.2s cubic-bezier(0.16,1,0.3,1), opacity 0.18s ease, color 0.18s ease, background 0.18s ease, border-color 0.18s ease;
       }
       .gcc-bar[data-mode="auto-hide"] .gcc-handle {
-        top: 0; height: 20px; padding: 0 14px; border-top: none;
-        border-radius: 0 0 10px 10px; opacity: 0.62;
+        top: 0; height: 28px; min-height: 28px; padding: 0 14px; border-top: none;
+        border-radius: 0 0 12px 12px; opacity: 0.88;
       }
-      .gcc-bar[data-mode="auto-hide"] .gcc-handle:hover {
+      .gcc-bar[data-mode="auto-hide"] .gcc-handle:hover,
+      .gcc-bar[data-mode="auto-hide"] .gcc-handle:focus-visible {
         opacity: 1; color: var(--gcc-accent); background: var(--gcc-surface-hover); border-color: var(--gcc-accent);
       }
-      .gcc-bar[data-mode="auto-hide"] .gcc-handle-label { display: none; }
       .gcc-bar[data-mode="collapsible"] .gcc-handle {
-        top: 8px; padding: 6px 12px; border-radius: 20px; opacity: 0.88;
+        top: 8px; height: 28px; min-height: 28px; padding: 0 14px; border-radius: 20px; opacity: 0.9;
       }
-      .gcc-bar[data-mode="collapsible"] .gcc-handle:hover {
+      .gcc-bar[data-mode="collapsible"] .gcc-handle:hover,
+      .gcc-bar[data-mode="collapsible"] .gcc-handle:focus-visible {
         opacity: 1; color: var(--gcc-accent); background: var(--gcc-surface-secondary-hover); border-color: var(--gcc-accent);
       }
       .gcc-bar[data-expanded="true"] .gcc-handle {
@@ -880,6 +891,24 @@ ${body}
       }
       .gcc-select:focus { border-color: var(--gcc-accent); }
       .gcc-select option { background: var(--gcc-bg); color: var(--gcc-fg); }
+      .gcc-handle:focus-visible,
+      .gcc-btn:focus-visible,
+      .gcc-select:focus-visible,
+      .gcc-modal-close:focus-visible,
+      .gcc-var:focus-visible {
+        outline: 2px solid var(--gcc-accent);
+        outline-offset: 2px;
+        box-shadow: 0 0 0 4px var(--gcc-accent-ring);
+      }
+      .gcc-radio input:focus-visible {
+        outline: 2px solid var(--gcc-accent);
+        outline-offset: 2px;
+      }
+      .gcc-toggle input:focus-visible + .gcc-toggle-slider {
+        outline: 2px solid var(--gcc-accent);
+        outline-offset: 2px;
+        box-shadow: 0 0 0 4px var(--gcc-accent-ring);
+      }
 
       .gcc-spinner {
         display: inline-block; width: 15px; height: 15px;
@@ -1064,6 +1093,15 @@ ${body}
         ['path', { d: 'M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z' }],
       ],
     },
+    pinOff: {
+      size: 15,
+      shapes: [
+        ['line', { x1: '2', y1: '2', x2: '22', y2: '22' }],
+        ['line', { x1: '12', y1: '17', x2: '12', y2: '22' }],
+        ['path', { d: 'M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V17h12' }],
+        ['path', { d: 'M15 9.34V6h1a2 2 0 0 0 0-4H7.89' }],
+      ],
+    },
   };
 
   const createIcon = (name) => {
@@ -1124,6 +1162,7 @@ ${body}
   let btnBar = null, barPanel = null, handleBtn = null, toggleBtn = null;
   let copyBtn = null, dlBtn = null, formatSelect = null;
   let hoverExpanded = false, isPointerInside = false, isFocusInside = false;
+  let collapsibleNextAction = 'collapse';
   let busyCount = 0, hideTimer = null;
   let keepAliveTimer = null, visibilityListenerAdded = false, routeHooksInstalled = false;
 
@@ -1167,16 +1206,24 @@ ${body}
 
     if (handleBtn) {
       handleBtn.setAttribute('aria-expanded', String(expanded));
+      handleBtn.setAttribute('aria-label', mode === 'auto-hide' ? '展开导出工具栏' : '展开已折叠的导出工具栏');
       handleBtn.title = mode === 'auto-hide' ? '悬停或点击展开导出工具栏' : '展开导出工具栏';
     }
     if (toggleBtn) {
       if (mode === 'auto-hide') {
         setButtonContent(toggleBtn, 'pin');
+        toggleBtn.dataset.action = 'pin';
         toggleBtn.title = '固定展开（退出自动隐藏）';
         toggleBtn.setAttribute('aria-label', '固定展开');
+      } else if (mode === 'collapsible' && collapsibleNextAction === 'auto-hide') {
+        setButtonContent(toggleBtn, 'pinOff');
+        toggleBtn.dataset.action = 'auto-hide';
+        toggleBtn.title = '恢复自动隐藏（顶部悬停展开）';
+        toggleBtn.setAttribute('aria-label', '恢复自动隐藏');
       } else {
         setButtonContent(toggleBtn, 'chevronUp');
-        toggleBtn.title = '折叠工具栏';
+        toggleBtn.dataset.action = 'collapse';
+        toggleBtn.title = '折叠工具栏（再次展开后可切回自动隐藏）';
         toggleBtn.setAttribute('aria-label', '折叠工具栏');
       }
     }
@@ -1194,7 +1241,7 @@ ${body}
     btnBar?.remove();
     btnBar = null; barPanel = null; handleBtn = null; toggleBtn = null;
     copyBtn = null; dlBtn = null; formatSelect = null;
-    document.querySelectorAll('.gcc-overlay, .gcc-toast').forEach(node => node.remove());
+    document.querySelectorAll('.gcc-overlay, .gcc-toast, .gcc-progress').forEach(node => node.remove());
     if (progressEl) {
       progressEl.remove();
       progressEl = null;
@@ -1231,6 +1278,7 @@ ${body}
     formatSelect = document.createElement('select');
     formatSelect.className = 'gcc-select';
     formatSelect.title = '选择导出格式';
+    formatSelect.setAttribute('aria-label', '选择导出格式');
     const formats = [
       { v: 'md',   l: 'Markdown' },
       { v: 'html', l: 'HTML' },
@@ -1250,6 +1298,7 @@ ${body}
 
     // 复制按钮
     copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
     copyBtn.className = 'gcc-btn gcc-btn-primary';
     setButtonContent(copyBtn, 'copy', 'Copy');
     copyBtn.title = '一键复制对话 (Ctrl+Shift+C)';
@@ -1257,33 +1306,40 @@ ${body}
 
     // 保存按钮
     dlBtn = document.createElement('button');
+    dlBtn.type = 'button';
     dlBtn.className = 'gcc-btn gcc-btn-secondary';
     setButtonContent(dlBtn, 'save', 'Save');
-    dlBtn.title = '下载对话文件';
+    dlBtn.title = '下载对话文件 (Ctrl+Shift+S)';
     dlBtn.addEventListener('click', handleDownload);
 
     // 截图按钮
     const ssBtn = document.createElement('button');
+    ssBtn.type = 'button';
     ssBtn.className = 'gcc-btn gcc-btn-icon';
     setButtonContent(ssBtn, 'camera');
     ssBtn.title = '截图保存为 PNG';
+    ssBtn.setAttribute('aria-label', '截图保存为 PNG');
     ssBtn.addEventListener('click', takeScreenshot);
 
     // 预览按钮
     const pvBtn = document.createElement('button');
+    pvBtn.type = 'button';
     pvBtn.className = 'gcc-btn gcc-btn-icon';
     setButtonContent(pvBtn, 'eye');
     pvBtn.title = '预览导出内容';
+    pvBtn.setAttribute('aria-label', '预览导出内容');
     pvBtn.addEventListener('click', handlePreview);
 
     // 设置按钮
     const setBtn = document.createElement('button');
+    setBtn.type = 'button';
     setBtn.className = 'gcc-btn gcc-btn-icon';
     setButtonContent(setBtn, 'gear');
     setBtn.title = '设置';
+    setBtn.setAttribute('aria-label', '设置');
     setBtn.addEventListener('click', openSettings);
 
-    // 固定 / 折叠按钮
+    // 固定 / 折叠 / 恢复自动隐藏按钮
     toggleBtn = document.createElement('button');
     toggleBtn.type = 'button';
     toggleBtn.className = 'gcc-btn gcc-btn-icon gcc-btn-collapse';
@@ -1293,12 +1349,23 @@ ${body}
       if (mode === 'auto-hide') {
         setSetting('toolbarMode', 'collapsible');
         setSetting('toolbarCollapsed', false);
+        collapsibleNextAction = 'collapse';
         hoverExpanded = false;
         applyToolbarState();
         showToast('📌 工具栏已固定展开', 'info', 1800);
+      } else if (mode === 'collapsible' && collapsibleNextAction === 'auto-hide') {
+        setSetting('toolbarMode', 'auto-hide');
+        setSetting('toolbarCollapsed', false);
+        collapsibleNextAction = 'collapse';
+        hoverExpanded = false;
+        isPointerInside = false;
+        isFocusInside = false;
+        applyToolbarState();
+        showToast('✨ 已恢复自动隐藏模式', 'info', 1800);
       } else {
         if (mode === 'always') setSetting('toolbarMode', 'collapsible');
         setSetting('toolbarCollapsed', true);
+        collapsibleNextAction = 'auto-hide';
         hoverExpanded = false;
         isPointerInside = false;
         isFocusInside = false;
@@ -1381,19 +1448,19 @@ ${body}
           el('div', { className: 'gcc-setting-desc' }, descText),
         ),
         el('label', { className: 'gcc-toggle' },
-          el('input', { type: 'checkbox', id, checked }),
+          el('input', { type: 'checkbox', id, checked, 'aria-label': labelText }),
           el('span', { className: 'gcc-toggle-slider' }),
         ),
       );
 
-    const closeBtn = el('button', { className: 'gcc-modal-close' }, createIcon('close'));
-    const resetBtn = el('button', { className: 'gcc-btn gcc-btn-secondary', id: 'gcc-reset' }, '恢复默认');
-    const saveBtn  = el('button', { className: 'gcc-btn gcc-btn-primary', id: 'gcc-save' }, '保存设置');
+    const closeBtn = el('button', { type: 'button', className: 'gcc-modal-close', title: '关闭设置', 'aria-label': '关闭设置' }, createIcon('close'));
+    const resetBtn = el('button', { type: 'button', className: 'gcc-btn gcc-btn-secondary', id: 'gcc-reset' }, '恢复默认');
+    const saveBtn  = el('button', { type: 'button', className: 'gcc-btn gcc-btn-primary', id: 'gcc-save' }, '保存设置');
 
     const overlay = el('div', { className: 'gcc-overlay', dataset: { theme: resolveTheme() } },
       el('div', { className: 'gcc-modal' },
         el('div', { className: 'gcc-modal-header' },
-          el('span', null, '⚙️ 导出设置'),
+          el('span', null, '⚙️ 导出设置 · Gemini'),
           closeBtn,
         ),
         el('div', { className: 'gcc-modal-body' },
@@ -1440,20 +1507,20 @@ ${body}
           el('div', { className: 'gcc-setting-row' },
             el('div', { className: 'gcc-setting-label' }, '文件名格式'),
             el('div', { className: 'gcc-setting-desc' }, '可用变量: {title} {date} {timestamp}'),
-            el('input', { className: 'gcc-input', id: 'gcc-filename', value: S.filenameFormat }),
+            el('input', { className: 'gcc-input', id: 'gcc-filename', value: S.filenameFormat, 'aria-label': '文件名格式' }),
             el('div', { className: 'gcc-vars' },
               ['title', 'date', 'timestamp'].map(v =>
-                el('span', { className: 'gcc-var', dataset: { insert: v } }, `{${v}}`),
+                el('span', { className: 'gcc-var', role: 'button', tabindex: '0', 'aria-label': `插入变量 {${v}}`, dataset: { insert: v } }, `{${v}}`),
               ),
             ),
           ),
           el('div', { className: 'gcc-setting-row' },
             el('div', { className: 'gcc-setting-label' }, 'Q 标签 (用户消息标题)'),
-            el('input', { className: 'gcc-input', id: 'gcc-qlabel', value: S.qLabel }),
+            el('input', { className: 'gcc-input', id: 'gcc-qlabel', value: S.qLabel, 'aria-label': 'Q 标签 (用户消息标题)' }),
           ),
           el('div', { className: 'gcc-setting-row' },
             el('div', { className: 'gcc-setting-label' }, 'A 标签 (AI 回复标题)'),
-            el('input', { className: 'gcc-input', id: 'gcc-alabel', value: S.aLabel }),
+            el('input', { className: 'gcc-input', id: 'gcc-alabel', value: S.aLabel, 'aria-label': 'A 标签 (AI 回复标题)' }),
           ),
           makeToggleRow('gcc-yaml', 'YAML Front Matter', '在 Markdown 文件头部添加元数据', S.yamlFrontMatter),
           makeToggleRow('gcc-cite', '清理引用标记', '移除 [cite_start] 等引用残留', S.stripCitations),
@@ -1478,17 +1545,22 @@ ${body}
 
     // 变量插入
     overlay.querySelectorAll('.gcc-var').forEach(v => {
-      v.addEventListener('click', () => {
+      const insertVar = () => {
         const input = overlay.querySelector('#gcc-filename');
         const insert = '{' + v.dataset.insert + '}';
         input.value += insert;
         input.focus();
+      };
+      v.addEventListener('click', insertVar);
+      v.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); insertVar(); }
       });
     });
 
     // 恢复默认
     resetBtn.addEventListener('click', () => {
       for (const k of Object.keys(DEFAULTS)) setSetting(k, DEFAULTS[k]);
+      collapsibleNextAction = 'collapse';
       hoverExpanded = false;
       close();
       applyTheme();
@@ -1506,6 +1578,7 @@ ${body}
       setSetting('theme', theme);
       setSetting('toolbarMode', toolbarMode);
       if (toolbarMode !== S.toolbarMode) setSetting('toolbarCollapsed', false);
+      collapsibleNextAction = 'collapse';
       setSetting('exportFormat', fmt);
       setSetting('filenameFormat', overlay.querySelector('#gcc-filename').value || DEFAULTS.filenameFormat);
       setSetting('qLabel', overlay.querySelector('#gcc-qlabel').value || DEFAULTS.qLabel);
@@ -1531,9 +1604,9 @@ ${body}
   const showPreviewModal = (content, ext, onCopy, onDownload) => {
     document.querySelector('.gcc-overlay')?.remove();
     const previewText = content.substring(0, 20000) + (content.length > 20000 ? '\n\n... (仅显示前 20000 字符)' : '');
-    const closeBtn = el('button', { className: 'gcc-modal-close' }, createIcon('close'));
-    const dlPvBtn  = el('button', { className: 'gcc-btn gcc-btn-secondary', id: 'gcc-pv-dl' }, createIcon('save'), ` 下载 .${ext}`);
-    const cpPvBtn  = el('button', { className: 'gcc-btn gcc-btn-primary', id: 'gcc-pv-copy' }, createIcon('copy'), ' 复制全部');
+    const closeBtn = el('button', { type: 'button', className: 'gcc-modal-close', title: '关闭预览', 'aria-label': '关闭预览' }, createIcon('close'));
+    const dlPvBtn  = el('button', { type: 'button', className: 'gcc-btn gcc-btn-secondary', id: 'gcc-pv-dl' }, createIcon('save'), ` 下载 .${ext}`);
+    const cpPvBtn  = el('button', { type: 'button', className: 'gcc-btn gcc-btn-primary', id: 'gcc-pv-copy' }, createIcon('copy'), ' 复制全部');
 
     const overlay = el('div', { className: 'gcc-overlay', dataset: { theme: resolveTheme() } },
       el('div', { className: 'gcc-modal', style: { maxWidth: '720px' } },
@@ -1799,7 +1872,7 @@ ${body}
   const init = () => {
     if (initialized) return;
     initialized = true;
-    log('Initializing v3.3.0...');
+    log('Initializing v3.3.1...');
     turndownService = initTurndown();
     if (!turndownService) warn('Fallback mode (no Turndown)');
     else log('Turndown ready ✓');
