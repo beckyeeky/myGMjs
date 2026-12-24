@@ -959,12 +959,160 @@
         background: var(--xs-danger-hover);
         border-color: var(--xs-danger-hover);
       }
+      #x-suite-preview-overlay {
+        position: fixed;
+        inset: 0;
+        z-index: 2147483640;
+        background: rgba(4, 15, 25, 0.75);
+        backdrop-filter: blur(2px);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+        box-sizing: border-box;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      }
+      #x-suite-preview-dialog {
+        width: 560px;
+        max-width: calc(100vw - 32px);
+        max-height: 90vh;
+        background: #15202b;
+        color: #f7f9f9;
+        border: 1px solid #38444d;
+        border-radius: 16px;
+        padding: 24px;
+        box-sizing: border-box;
+        box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+      #x-suite-preview-dialog .x-suite-preview-header {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 16px;
+      }
+      #x-suite-preview-dialog .x-suite-preview-heading {
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      #x-suite-preview-dialog h2 {
+        margin: 0;
+        font-size: 20px;
+        line-height: 24px;
+        font-weight: 700;
+        letter-spacing: -0.01em;
+        color: #f7f9f9;
+      }
+      #x-suite-preview-dialog .x-suite-preview-meta {
+        margin: 0;
+        font-size: 13px;
+        line-height: 16px;
+        font-weight: 500;
+        color: #8b98a5;
+        word-break: break-all;
+      }
+      #x-suite-preview-dialog .x-suite-preview-close-icon {
+        flex-shrink: 0;
+        width: 32px;
+        height: 32px;
+        padding: 0;
+        border: 0;
+        border-radius: 9999px;
+        background: transparent;
+        color: #8b98a5;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        transition: background-color 150ms ease, color 150ms ease;
+      }
+      #x-suite-preview-dialog .x-suite-preview-close-icon:hover {
+        background: rgba(255, 255, 255, 0.08);
+        color: #f7f9f9;
+      }
+      #x-suite-preview-dialog .x-suite-preview-stage {
+        background: radial-gradient(circle at 50% 45%, rgba(29, 155, 240, 0.22) 0%, rgba(153, 203, 255, 0.07) 42%, rgba(17, 29, 39, 0.95) 80%);
+        border: 1px solid #38444d;
+        border-radius: 12px;
+        padding: 16px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: auto;
+        min-height: 140px;
+        max-height: calc(90vh - 196px);
+        box-sizing: border-box;
+      }
+      #x-suite-preview-dialog .x-suite-preview-img {
+        display: block;
+        max-width: 100%;
+        max-height: calc(90vh - 230px);
+        width: auto;
+        height: auto;
+        object-fit: contain;
+        border-radius: 8px;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+      }
+      #x-suite-preview-dialog .x-suite-preview-actions {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 8px;
+        padding-top: 4px;
+        flex-wrap: wrap;
+      }
+      #x-suite-preview-dialog .x-suite-preview-btn {
+        padding: 8px 18px;
+        border-radius: 9999px;
+        border: 1px solid #38444d;
+        background: transparent;
+        color: #f7f9f9;
+        cursor: pointer;
+        font-size: 14px;
+        line-height: 20px;
+        font-weight: 600;
+        transition: background-color 150ms ease, border-color 150ms ease, opacity 150ms ease, transform 150ms ease;
+      }
+      #x-suite-preview-dialog .x-suite-preview-btn:hover:not(:disabled) {
+        background: rgba(255, 255, 255, 0.08);
+      }
+      #x-suite-preview-dialog .x-suite-preview-btn:active:not(:disabled) {
+        transform: scale(0.97);
+      }
+      #x-suite-preview-dialog .x-suite-preview-btn:disabled {
+        opacity: 0.6;
+        cursor: not-allowed;
+      }
+      #x-suite-preview-dialog .x-suite-preview-btn.ghost {
+        border-color: transparent;
+        color: #8b98a5;
+        padding: 8px 14px;
+      }
+      #x-suite-preview-dialog .x-suite-preview-btn.ghost:hover:not(:disabled) {
+        color: #f7f9f9;
+      }
+      #x-suite-preview-dialog .x-suite-preview-btn.primary {
+        background: #1d9bf0;
+        border-color: #1d9bf0;
+        color: #fff;
+      }
+      #x-suite-preview-dialog .x-suite-preview-btn.primary:hover:not(:disabled) {
+        background: #1a8cd8;
+        border-color: #1a8cd8;
+      }
       @media (prefers-reduced-motion: reduce) {
         #x-suite-settings-dialog .x-suite-swatch-box,
-        #x-suite-settings-dialog button {
+        #x-suite-settings-dialog button,
+        #x-suite-preview-dialog .x-suite-preview-btn,
+        #x-suite-preview-dialog .x-suite-preview-close-icon {
           transition: none;
         }
-        #x-suite-settings-dialog .x-suite-swatch:hover .x-suite-swatch-box {
+        #x-suite-settings-dialog .x-suite-swatch:hover .x-suite-swatch-box,
+        #x-suite-preview-dialog .x-suite-preview-btn:active:not(:disabled) {
           transform: none;
         }
       }
@@ -979,8 +1127,42 @@
         padding: 10px 18px;
         border-radius: 9999px;
         font-size: 13px;
+        line-height: 18px;
+        font-weight: 500;
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-        box-shadow: 0 4px 16px rgba(29, 155, 240, 0.4);
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        max-width: calc(100vw - 32px);
+        box-sizing: border-box;
+      }
+      #x-suite-toast[data-toast-type="error"] {
+        background: #93000a;
+        color: #ffdad6;
+        border: 1px solid rgba(255, 180, 171, 0.35);
+      }
+      #x-suite-toast .x-suite-toast-icon {
+        flex-shrink: 0;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+      }
+      #x-suite-toast .x-suite-toast-action {
+        margin-left: 4px;
+        padding: 4px 12px;
+        border-radius: 9999px;
+        border: 1px solid rgba(255, 255, 255, 0.35);
+        background: rgba(255, 255, 255, 0.14);
+        color: #fff;
+        font-size: 12px;
+        font-weight: 600;
+        line-height: 16px;
+        cursor: pointer;
+        flex-shrink: 0;
+      }
+      #x-suite-toast .x-suite-toast-action:hover {
+        background: rgba(255, 255, 255, 0.24);
       }
       #x-suite-toast.x-suite-toast-error {
         background: #bb0112;
@@ -1004,17 +1186,72 @@
     style.textContent = buildStylesheet(config);
   }
 
-  function showToast(message, type = 'info') {
+  let activeToastTimer = null;
+
+  function showToast(message, options = {}) {
     if (!document.body) return;
+    if (activeToastTimer) {
+      clearTimeout(activeToastTimer);
+      activeToastTimer = null;
+    }
     document.getElementById('x-suite-toast')?.remove();
+
+    const opts = typeof options === 'string' ? { type: options } : (options || {});
+    const type = opts.type || 'info';
+    const actionLabel = opts.actionLabel ? String(opts.actionLabel) : '';
+    const onAction = typeof opts.onAction === 'function' ? opts.onAction : null;
+    const defaultDuration = type === 'error' ? (onAction ? 6000 : 4500) : 2500;
+    const duration =
+      Number.isFinite(opts.duration) && opts.duration > 0 ? opts.duration : defaultDuration;
+
     const toast = document.createElement('div');
     toast.id = 'x-suite-toast';
     if (type === 'error') toast.className = 'x-suite-toast-error';
     toast.setAttribute('data-rx-ignore', '1');
-    toast.setAttribute('role', 'status');
-    toast.textContent = message;
+    toast.setAttribute('data-screenshot-ignore', '1');
+    toast.setAttribute('data-toast-type', type);
+    toast.setAttribute('data-type', type);
+    toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
+    toast.setAttribute('aria-live', type === 'error' ? 'assertive' : 'polite');
+
+    if (type === 'success' || type === 'error') {
+      const iconWrap = document.createElement('span');
+      iconWrap.className = 'x-suite-toast-icon';
+      iconWrap.setAttribute('aria-hidden', 'true');
+      iconWrap.innerHTML =
+        type === 'success'
+          ? '<svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>'
+          : '<svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/></svg>';
+      toast.appendChild(iconWrap);
+    }
+
+    const msgSpan = document.createElement('span');
+    msgSpan.className = 'x-suite-toast-message';
+    msgSpan.textContent = String(message || '');
+    toast.appendChild(msgSpan);
+
+    if (actionLabel && onAction) {
+      const actionBtn = document.createElement('button');
+      actionBtn.type = 'button';
+      actionBtn.className = 'x-suite-toast-action';
+      actionBtn.textContent = actionLabel;
+      actionBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (activeToastTimer) {
+          clearTimeout(activeToastTimer);
+          activeToastTimer = null;
+        }
+        toast.remove();
+        onAction();
+      });
+      toast.appendChild(actionBtn);
+    }
     document.body.appendChild(toast);
-    setTimeout(() => toast.remove(), 2500);
+    activeToastTimer = setTimeout(() => {
+      activeToastTimer = null;
+      toast.remove();
+    }, duration);
   }
 
   // ───────────────────────────────────────── Screenshot Module
@@ -1031,16 +1268,228 @@
     return Promise.allSettled(promises);
   }
 
-  function downloadBlob(blob, extension = 'jpg') {
+  function resolveScreenshotFilename(tweetContainer, buttonGroup, extension = 'jpg') {
+    const ext = String(extension || 'jpg').replace(/^\.+/, '') || 'jpg';
+    let handle = '';
+    let tweetId = '';
+
+    const statusRegex = /\/([^/]+)\/status\/(\d+)/;
+    const tweetUrl = tweetContainer ? extractTweetUrl(tweetContainer, buttonGroup) : null;
+    if (tweetUrl) {
+      const match = statusRegex.exec(tweetUrl);
+      if (match) {
+        if (match[1] && match[1] !== 'i') handle = match[1];
+        tweetId = match[2];
+      }
+    }
+
+    if (tweetContainer && (!handle || !tweetId) && typeof tweetContainer.querySelectorAll === 'function') {
+      for (const anchor of tweetContainer.querySelectorAll('a[href*="/status/"]')) {
+        const match = statusRegex.exec(anchor.getAttribute('href') || '');
+        if (!match) continue;
+        if (!tweetId && match[2]) tweetId = match[2];
+        if (!handle && match[1] && match[1] !== 'i') handle = match[1];
+        if (handle && tweetId) break;
+      }
+    }
+
+    if (!handle && tweetId && tweetContainer) {
+      const footerMeta = extractTweetFooterMeta(tweetContainer);
+      if (footerMeta && typeof footerMeta.handle === 'string' && footerMeta.handle.startsWith('@')) {
+        handle = footerMeta.handle.slice(1);
+      }
+    }
+
+    const safeHandle = String(handle || '')
+      .replace(/^@/, '')
+      .replace(/[^A-Za-z0-9_]/g, '');
+
+    if (safeHandle && tweetId) {
+      return `@${safeHandle}-${tweetId}.${ext}`;
+    }
+    return `tweet-${Date.now()}.${ext}`;
+  }
+
+  function downloadBlob(blob, filename = `tweet-${Date.now()}.jpg`) {
     if (!blob) throw new Error('Canvas blob generation failed');
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `tweet-${Date.now()}.${extension}`;
+    link.download = filename;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  let activePreviewModalClose = null;
+
+  function openScreenshotPreviewModal({ canvas, blob, mimeType, filename, width, height }) {
+    if (!document.body) return;
+    if (typeof activePreviewModalClose === 'function') {
+      activePreviewModalClose();
+    }
+
+    const previewUrl = URL.createObjectURL(blob);
+    let closed = false;
+    let copying = false;
+
+    const overlay = document.createElement('div');
+    overlay.id = 'x-suite-preview-overlay';
+    overlay.setAttribute('data-rx-ignore', '1');
+    overlay.setAttribute('data-x-custom-ui', '1');
+
+    const dialog = document.createElement('div');
+    dialog.id = 'x-suite-preview-dialog';
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-modal', 'true');
+    dialog.setAttribute('aria-labelledby', 'x-suite-preview-title');
+    dialog.setAttribute('data-rx-ignore', '1');
+
+    const header = document.createElement('div');
+    header.className = 'x-suite-preview-header';
+
+    const heading = document.createElement('div');
+    heading.className = 'x-suite-preview-heading';
+
+    const titleEl = document.createElement('h2');
+    titleEl.id = 'x-suite-preview-title';
+    titleEl.textContent = 'Tweet Screenshot Preview';
+    heading.appendChild(titleEl);
+
+    const metaEl = document.createElement('p');
+    metaEl.className = 'x-suite-preview-meta';
+    metaEl.textContent = width > 0 && height > 0 ? `${filename} · ${width} × ${height} px` : filename;
+    heading.appendChild(metaEl);
+
+    const closeIconBtn = document.createElement('button');
+    closeIconBtn.type = 'button';
+    closeIconBtn.className = 'x-suite-preview-close-icon';
+    closeIconBtn.setAttribute('aria-label', 'Close modal');
+    closeIconBtn.dataset.action = 'close';
+    closeIconBtn.innerHTML =
+      '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M18.3 5.71a1 1 0 0 0-1.41 0L12 10.59 7.11 5.7A1 1 0 1 0 5.7 7.11L10.59 12 5.7 16.89a1 1 0 1 0 1.41 1.41L12 13.41l4.89 4.89a1 1 0 0 0 1.41-1.41L13.41 12l4.89-4.89a1 1 0 0 0 0-1.4z"/></svg>';
+
+    header.appendChild(heading);
+    header.appendChild(closeIconBtn);
+
+    const stage = document.createElement('div');
+    stage.className = 'x-suite-preview-stage';
+
+    const img = document.createElement('img');
+    img.className = 'x-suite-preview-img';
+    img.src = previewUrl;
+    img.alt = filename;
+    stage.appendChild(img);
+
+    const actions = document.createElement('div');
+    actions.className = 'x-suite-preview-actions';
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'x-suite-preview-btn ghost';
+    closeBtn.dataset.action = 'close';
+    closeBtn.textContent = 'Close';
+
+    const downloadBtn = document.createElement('button');
+    downloadBtn.type = 'button';
+    downloadBtn.className = 'x-suite-preview-btn';
+    downloadBtn.dataset.action = 'download';
+    downloadBtn.textContent = 'Download';
+
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'x-suite-preview-btn primary';
+    copyBtn.dataset.action = 'copy';
+    copyBtn.textContent = 'Copy Image';
+
+    actions.appendChild(closeBtn);
+    actions.appendChild(downloadBtn);
+    actions.appendChild(copyBtn);
+
+    dialog.appendChild(header);
+    dialog.appendChild(stage);
+    dialog.appendChild(actions);
+    overlay.appendChild(dialog);
+
+    function closeModal() {
+      if (closed) return;
+      closed = true;
+      document.removeEventListener('keydown', onKeyDown, true);
+      overlay.remove();
+      URL.revokeObjectURL(previewUrl);
+      if (activePreviewModalClose === closeModal) {
+        activePreviewModalClose = null;
+      }
+    }
+
+    function onKeyDown(e) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        closeModal();
+      }
+    }
+
+    async function handleCopyImage() {
+      if (copying) return;
+      copying = true;
+      copyBtn.disabled = true;
+      try {
+        if (
+          typeof navigator === 'undefined' ||
+          !navigator.clipboard ||
+          typeof navigator.clipboard.write !== 'function' ||
+          typeof ClipboardItem !== 'function'
+        ) {
+          throw new Error('Clipboard image write is not supported');
+        }
+        const pngBlob =
+          mimeType === 'image/png' && blob
+            ? blob
+            : await new Promise((resolve) => canvas.toBlob(resolve, 'image/png', 1.0));
+        if (!pngBlob) throw new Error('PNG encoding failed');
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })]);
+        showToast('Copied screenshot to clipboard', { type: 'success' });
+      } catch (err) {
+        console.error('[X Enhancement Suite] Clipboard copy failed:', err);
+        showToast('Clipboard copy failed — use Download instead', { type: 'error' });
+      } finally {
+        copying = false;
+        copyBtn.disabled = false;
+      }
+    }
+
+    function handleDownload() {
+      try {
+        downloadBlob(blob, filename);
+        showToast(`Saved ${filename}`, { type: 'success' });
+      } catch (err) {
+        console.error('[X Enhancement Suite] Screenshot download failed:', err);
+        showToast('Download failed. Please try again.', { type: 'error' });
+      }
+    }
+
+    dialog.addEventListener('click', (e) => {
+      const btn = e.target instanceof Element ? e.target.closest('button[data-action]') : null;
+      if (!btn) return;
+      const action = btn.dataset.action;
+      if (action === 'close') {
+        closeModal();
+      } else if (action === 'download') {
+        handleDownload();
+      } else if (action === 'copy') {
+        handleCopyImage();
+      }
+    });
+
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay) closeModal();
+    });
+
+    document.addEventListener('keydown', onKeyDown, true);
+    activePreviewModalClose = closeModal;
+    document.body.appendChild(overlay);
   }
 
   function parseCssColor(cssColor) {
@@ -2666,7 +3115,13 @@
       /Firefox\//i.test(navigator.userAgent || '') && typeof GM_xmlhttpRequest === 'function';
 
     if (!preferForeignObject && !renderer && typeof GM_xmlhttpRequest !== 'function') {
-      window.alert('截图库 html2canvas 尚未加载完成，请稍后重试');
+      showToast('html2canvas is not ready yet. Please try again.', {
+        type: 'error',
+        actionLabel: 'Retry',
+        onAction: () => {
+          if (button.dataset.busy !== '1') captureTweet(button, buttonGroup);
+        },
+      });
       return;
     }
 
@@ -2696,10 +3151,25 @@
       const rawQ = Number.parseInt(config.screenshotQuality, 10);
       const quality = isPng ? 1.0 : Math.min(100, Math.max(50, Number.isFinite(rawQ) ? rawQ : 90)) / 100;
       const blob = await new Promise((resolve) => canvas.toBlob(resolve, mimeType, quality));
-      downloadBlob(blob, ext);
+      if (!blob) throw new Error('Canvas blob generation failed');
+      const filename = resolveScreenshotFilename(tweetContainer, buttonGroup, ext);
+      openScreenshotPreviewModal({
+        canvas,
+        blob,
+        mimeType,
+        filename,
+        width: Number(canvas?.width) || 0,
+        height: Number(canvas?.height) || 0,
+      });
     } catch (error) {
       console.error('[X Enhancement Suite] Screenshot failed:', error);
-      window.alert('截图失败，请刷新页面后重试');
+      showToast('Screenshot capture failed. Please try again.', {
+        type: 'error',
+        actionLabel: 'Retry',
+        onAction: () => {
+          if (button.dataset.busy !== '1') captureTweet(button, buttonGroup);
+        },
+      });
     } finally {
       delete button.dataset.busy;
     }

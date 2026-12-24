@@ -283,7 +283,13 @@ test('X Enhancement Suite falls back to iframe-free SVG foreignObject when html2
     assert.deepEqual(fetchedUrls, ['https://pbs.twimg.com/media/SAMPLE?format=jpg&name=4096x4096']);
     assert.equal(blobMime, 'image/jpeg');
     assert.equal(blobQuality, 0.9);
-    assert.match(downloadedName || '', /^tweet-\d+\.jpg$/);
+    assert.equal(downloadedName, null, 'capture should open preview modal instead of downloading immediately');
+
+    const previewOverlay = w.document.querySelector('#x-suite-preview-overlay');
+    assert.ok(previewOverlay, 'preview modal should open after capture');
+    assert.equal(previewOverlay.getAttribute('data-rx-ignore'), '1');
+    previewOverlay.querySelector('button[data-action="download"]').click();
+    assert.equal(downloadedName, '@alice-1.jpg');
     assert.deepEqual(tracker.gradStops[0], [
       [0, '#050a18'],
       [0.52, '#091836'],
@@ -1137,6 +1143,285 @@ test('X Enhancement Suite imports JSON with obsolete keys, clamps quality, valid
     assert.match(toast.textContent, /已忽略 3 项/);
   } finally {
     dom.window.close();
+  }
+});
+
+function bootScreenshotPreviewHarness({
+  articleHtml,
+  configOverride = {},
+  canvasWidth = 1520,
+  canvasHeight = 840,
+  clipboardWrite = null,
+  withHtml2Canvas = true,
+  withGmXhr = false,
+  html2CanvasImpl = null,
+} = {}) {
+  const html =
+    articleHtml ||
+    `<article style="background-color: transparent">
+      <div data-testid="User-Name"><span>Alex Chen</span><span>@alexchen</span></div>
+      <a href="/alexchen/status/1871234567890"><time datetime="2026-12-24T10:00:00.000Z">Dec 24</time></a>
+      <div data-testid="tweetText">Fast, quiet tools win every time.</div>
+      <div role="group"></div>
+    </article>`;
+
+  const dom = new JSDOM(
+    `<!doctype html><html><head></head><body style="background-color: rgb(21, 32, 43)">${html}</body></html>`,
+    { url: 'https://x.com/home', runScripts: 'outside-only' },
+  );
+  const w = dom.window;
+  const alerts = [];
+  const downloads = [];
+  const toBlobCalls = [];
+  const createdUrls = [];
+  const revokedUrls = [];
+  const clipboardItems = [];
+  const tracker = { gradStops: [], radialGrads: [], texts: [], stats: { patterns: 0, arcs: 0, strokeRects: 0 } };
+
+  w.alert = (msg) => alerts.push(msg);
+  w.console.warn = () => {};
+  w.console.error = () => {};
+  w.GM_getValue = (_k, fallback) => ({ ...fallback, ...configOverride });
+  w.GM_setValue = () => {};
+  w.GM_registerMenuCommand = () => {};
+  if (withGmXhr) {
+    w.GM_xmlhttpRequest = () => {};
+  }
+  let urlSeq = 0;
+  w.URL.createObjectURL = () => {
+    urlSeq += 1;
+    const u = `blob:preview-${urlSeq}`;
+    createdUrls.push(u);
+    return u;
+  };
+  w.URL.revokeObjectURL = (u) => {
+    revokedUrls.push(u);
+  };
+  w.HTMLCanvasElement.prototype.getContext = () => createMockCanvasContext(tracker);
+  w.HTMLCanvasElement.prototype.toBlob = (cb, mime, quality) => {
+    toBlobCalls.push({ mime, quality });
+    cb(new w.Blob([`mock:${mime}`], { type: mime }));
+  };
+  w.HTMLAnchorElement.prototype.click = function () {
+    downloads.push(this.download);
+  };
+  Object.defineProperty(w.HTMLImageElement.prototype, 'complete', { value: true, configurable: true });
+
+  w.ClipboardItem = class MockClipboardItem {
+    constructor(items) {
+      this.items = items;
+    }
+  };
+  Object.defineProperty(w.navigator, 'clipboard', {
+    configurable: true,
+    value: {
+      write: async (items) => {
+        if (typeof clipboardWrite === 'function') return clipboardWrite(items);
+        clipboardItems.push(...items);
+      },
+    },
+  });
+
+  if (withHtml2Canvas) {
+    w.html2canvas =
+      html2CanvasImpl ||
+      (async () => {
+        const c = w.document.createElement('canvas');
+        c.width = canvasWidth;
+        c.height = canvasHeight;
+        return c;
+      });
+  }
+
+  w.eval(suiteSource);
+  return { dom, w, alerts, downloads, toBlobCalls, createdUrls, revokedUrls, clipboardItems };
+}
+
+test('X Enhancement Suite preview modal displays image, dimensions, structured filename, copies PNG to clipboard, and downloads on click', async () => {
+  const ctx = bootScreenshotPreviewHarness({
+    configOverride: { screenshotFormat: 'jpeg', screenshotQuality: 85, screenshotBackground: 'none' },
+    canvasWidth: 1520,
+    canvasHeight: 840,
+  });
+  try {
+    const { w, alerts, downloads, toBlobCalls, clipboardItems } = ctx;
+    w.document.querySelector('.tm-screenshot-btn').click();
+    await new Promise((resolve) => setTimeout(resolve, 40));
+
+    assert.equal(alerts.length, 0);
+    assert.equal(downloads.length, 0, 'no automatic download on screenshot click');
+
+    const overlay = w.document.querySelector('#x-suite-preview-overlay');
+    const dialog = w.document.querySelector('#x-suite-preview-dialog');
+    assert.ok(overlay && dialog);
+    assert.equal(overlay.getAttribute('data-rx-ignore'), '1');
+    assert.equal(dialog.getAttribute('role'), 'dialog');
+
+    const metaText = dialog.querySelector('.x-suite-preview-meta').textContent;
+    assert.equal(metaText, '@alexchen-1871234567890.jpg · 1600 × 920 px');
+
+    const img = dialog.querySelector('.x-suite-preview-img');
+    assert.equal(img.src, 'blob:preview-1');
+    assert.equal(img.alt, '@alexchen-1871234567890.jpg');
+
+    // Copy Image must encode image/png even when screenshotFormat is jpeg
+    dialog.querySelector('button[data-action="copy"]').click();
+    await new Promise((resolve) => setTimeout(resolve, 25));
+
+    assert.equal(clipboardItems.length, 1);
+    assert.ok(clipboardItems[0].items['image/png'], 'ClipboardItem must contain image/png');
+    assert.equal(clipboardItems[0].items['image/png'].type, 'image/png');
+    assert.ok(toBlobCalls.some((c) => c.mime === 'image/jpeg' && c.quality === 0.85));
+    assert.ok(toBlobCalls.some((c) => c.mime === 'image/png'));
+
+    const copyToast = w.document.querySelector('#x-suite-toast');
+    assert.ok(copyToast);
+    assert.equal(copyToast.getAttribute('data-toast-type'), 'success');
+    assert.match(copyToast.textContent, /Copied screenshot to clipboard/);
+
+    // Download saves structured filename and shows success toast
+    dialog.querySelector('button[data-action="download"]').click();
+    assert.deepEqual(downloads, ['@alexchen-1871234567890.jpg']);
+    const saveToast = w.document.querySelector('#x-suite-toast');
+    assert.equal(saveToast.getAttribute('data-toast-type'), 'success');
+    assert.match(saveToast.textContent, /@alexchen-1871234567890\.jpg/);
+  } finally {
+    ctx.dom.window.close();
+  }
+});
+
+test('X Enhancement Suite preview modal falls back to tweet-<timestamp>.png when metadata is missing and handles clipboard errors without closing', async () => {
+  const ctx = bootScreenshotPreviewHarness({
+    articleHtml: `<article style="background-color: transparent"><div data-testid="tweetText">No links</div><div role="group"></div></article>`,
+    configOverride: { screenshotFormat: 'png', screenshotBackground: 'none' },
+    clipboardWrite: async () => {
+      throw new Error('NotAllowedError');
+    },
+  });
+  try {
+    const { w, downloads, revokedUrls } = ctx;
+    w.document.querySelector('.tm-screenshot-btn').click();
+    await new Promise((resolve) => setTimeout(resolve, 40));
+
+    const overlay = w.document.querySelector('#x-suite-preview-overlay');
+    assert.ok(overlay);
+    const metaText = overlay.querySelector('.x-suite-preview-meta').textContent;
+    assert.match(metaText, /^tweet-\d+\.png · 1600 × 920 px$/);
+
+    // Clipboard error keeps modal open and directs user to Download
+    overlay.querySelector('button[data-action="copy"]').click();
+    await new Promise((resolve) => setTimeout(resolve, 25));
+
+    assert.ok(w.document.querySelector('#x-suite-preview-overlay'), 'modal stays open on clipboard failure');
+    const errToast = w.document.querySelector('#x-suite-toast');
+    assert.ok(errToast);
+    assert.equal(errToast.getAttribute('data-toast-type'), 'error');
+    assert.match(errToast.textContent, /Download/i);
+
+    overlay.querySelector('button[data-action="download"]').click();
+    assert.equal(downloads.length, 1);
+    assert.match(downloads[0], /^tweet-\d+\.png$/);
+
+    // Escape key closes modal and revokes preview object URL
+    w.document.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    assert.equal(w.document.querySelector('#x-suite-preview-overlay'), null);
+    assert.ok(revokedUrls.includes('blob:preview-1'), 'preview URL must be revoked on Escape');
+  } finally {
+    ctx.dom.window.close();
+  }
+});
+
+test('X Enhancement Suite preview modal closes and revokes URL on backdrop click and Close button', async () => {
+  const ctx = bootScreenshotPreviewHarness({ configOverride: { screenshotBackground: 'none' } });
+  try {
+    const { w, revokedUrls } = ctx;
+    w.document.querySelector('.tm-screenshot-btn').click();
+    await new Promise((resolve) => setTimeout(resolve, 40));
+
+    let overlay = w.document.querySelector('#x-suite-preview-overlay');
+    assert.ok(overlay);
+    overlay.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+    assert.equal(w.document.querySelector('#x-suite-preview-overlay'), null);
+    assert.ok(revokedUrls.includes('blob:preview-1'));
+
+    // Open again and close via Close button
+    w.document.querySelector('.tm-screenshot-btn').click();
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    overlay = w.document.querySelector('#x-suite-preview-overlay');
+    assert.ok(overlay);
+    overlay.querySelector('button.ghost[data-action="close"]').click();
+    assert.equal(w.document.querySelector('#x-suite-preview-overlay'), null);
+    assert.ok(revokedUrls.includes('blob:preview-2'));
+  } finally {
+    ctx.dom.window.close();
+  }
+});
+
+test('X Enhancement Suite shows non-blocking error toast with Retry on missing renderer and capture failures without calling alert', async () => {
+  // Case 1: Missing renderer (no html2canvas, no GM_xmlhttpRequest)
+  const missingCtx = bootScreenshotPreviewHarness({ withHtml2Canvas: false, withGmXhr: false });
+  try {
+    const { w, alerts } = missingCtx;
+    w.document.querySelector('.tm-screenshot-btn').click();
+    await new Promise((resolve) => setTimeout(resolve, 25));
+
+    assert.equal(alerts.length, 0, 'never call window.alert when renderer is missing');
+    const toast = w.document.querySelector('#x-suite-toast');
+    assert.ok(toast);
+    assert.equal(toast.getAttribute('data-toast-type'), 'error');
+    const retryBtn = toast.querySelector('.x-suite-toast-action');
+    assert.ok(retryBtn);
+    assert.equal(retryBtn.textContent, 'Retry');
+
+    // Provide renderer and click Retry -> modal opens
+    w.html2canvas = async () => {
+      const c = w.document.createElement('canvas');
+      c.width = 640;
+      c.height = 360;
+      return c;
+    };
+    retryBtn.click();
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    assert.ok(w.document.querySelector('#x-suite-preview-overlay'), 'Retry should open preview modal once renderer is ready');
+    assert.equal(alerts.length, 0);
+  } finally {
+    missingCtx.dom.window.close();
+  }
+
+  // Case 2: Render failure then Retry succeeds
+  let attempts = 0;
+  const failCtx = bootScreenshotPreviewHarness({
+    withHtml2Canvas: true,
+    withGmXhr: false,
+    configOverride: { screenshotBackground: 'none' },
+    html2CanvasImpl: async () => {
+      attempts += 1;
+      if (attempts === 1) throw new Error('Simulated render error');
+      const c = failCtx.w.document.createElement('canvas');
+      c.width = 800;
+      c.height = 450;
+      return c;
+    },
+  });
+  try {
+    const { w, alerts } = failCtx;
+    w.document.querySelector('.tm-screenshot-btn').click();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    assert.equal(alerts.length, 0, 'never call window.alert on capture failure');
+    const toast = w.document.querySelector('#x-suite-toast');
+    assert.ok(toast);
+    assert.equal(toast.getAttribute('data-toast-type'), 'error');
+    const retryBtn = toast.querySelector('.x-suite-toast-action');
+    assert.ok(retryBtn);
+    retryBtn.click();
+    await new Promise((resolve) => setTimeout(resolve, 40));
+
+    assert.equal(attempts, 2);
+    assert.ok(w.document.querySelector('#x-suite-preview-overlay'), 'Retry should succeed on second attempt');
+    assert.equal(alerts.length, 0);
+  } finally {
+    failCtx.dom.window.close();
   }
 });
 
