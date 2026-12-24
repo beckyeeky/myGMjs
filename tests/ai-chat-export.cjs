@@ -175,6 +175,7 @@ async function createFixture({ url, html, scriptSrc, title, gmSetClipboard, clip
     activeIntervals,
     downloads,
     getClipboard: () => clipboardText,
+    clearClipboard: () => { clipboardText = ''; },
     cleanup() {
       for (const id of intervals) w.clearInterval(id);
       restoreTT();

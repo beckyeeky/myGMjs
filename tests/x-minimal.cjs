@@ -182,11 +182,11 @@ test('X Minimal Reading Mode clears page styling and keeps the palette usable af
     assert.equal(html.hasAttribute('data-rx-face'), false);
     assert.equal(w.document.querySelector('[data-rx-trbox]'), null);
 
+    const uiHost = await waitFor(() => w.document.querySelector('x-minimal-ui'));
     w.dispatchEvent(
       new w.KeyboardEvent('keydown', { ctrlKey: true, key: 'k', bubbles: true, cancelable: true }),
     );
     await tick();
-    const uiHost = w.document.querySelector('x-minimal-ui');
     assert.equal(uiHost?.hasAttribute('data-off'), true);
     assert.equal(shadowRoots.get(uiHost).querySelector('.scrim').hidden, false);
   } finally {
