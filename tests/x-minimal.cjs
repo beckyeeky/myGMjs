@@ -8,6 +8,7 @@ const { JSDOM, VirtualConsole } = require('jsdom');
 
 const root = path.resolve(__dirname, '..');
 const minimalSource = fs.readFileSync(path.join(root, 'X Minimal Reading Mode.user.js'), 'utf8');
+const grokTranslatorSource = fs.readFileSync(path.join(root, 'X Grok Visible Translator Patch.user.js'), 'utf8');
 const suiteSource = fs.readFileSync(path.join(root, 'X Enhancement Suite.user.js'), 'utf8');
 const waterfallSource = fs.readFileSync(path.join(root, 'X Image Waterfall.user.js'), 'utf8');
 
@@ -674,4 +675,140 @@ test('X Minimal Reading Mode uses --rx-column-width across classic, next, wide r
   assert.match(minimalSource, /margin-left:\s*max\(0px,\s*calc\(var\(--rx-an-w\)\s*-\s*var\(--rx-column-width,\s*640px\)\)\)\s*!important;/);
   assert.match(minimalSource, /html\[data-rx-compose\]:not\(#rx\) #layers \[aria-modal='true'\]\[role='dialog'\]\s*\{\s*width:\s*min\(var\(--rx-column-width,\s*640px\),\s*100vw - 32px\)\s*!important;\s*min-width:\s*0\s*!important;\s*max-width:\s*min\(var\(--rx-column-width,\s*640px\),\s*100vw - 32px\)\s*!important;/);
   assert.match(minimalSource, /html\[data-rx-app='next'\]:not\(\[data-rx-route='chat'\]\) main \{\\nmax-width: min\(var\(--rx-column-width, 640px\), 100%\) !important;/);
+});
+
+test('X Minimal Reading Mode replaces auto-translate toggle with Grok settings handoff when Grok Translator is active', async () => {
+  const { w, shadowRoots, close } = bootMinimal(undefined, {
+    grokReady: true,
+    prepare(win) {
+      // Pre-populate non-default translate=false to verify delegated row is excluded from modified badges and reset-all
+      const saved = JSON.stringify({ v: 10, enabled: true, translate: false });
+      win.localStorage.setItem('rx:settings', saved);
+      win.localStorage.setItem('rx:us:rx:settings', saved);
+    },
+  });
+  try {
+    w.document.body.appendChild(w.document.createElement('article'));
+    const uiHost = await waitFor(() => w.document.querySelector('x-minimal-ui'));
+    const uiRoot = shadowRoots.get(uiHost);
+
+    let openSettingsEvents = 0;
+    w.addEventListener('x-grok-translator:open-settings', () => {
+      openSettingsEvents += 1;
+    });
+
+    // Open tune settings palette
+    uiRoot.querySelector('a[data-act="tune"]').click();
+    await tick();
+    const scrim = uiRoot.querySelector('.scrim');
+    assert.equal(scrim.hidden, false);
+
+    // Only translate differs from default, so reset-all must not appear while delegated
+    assert.equal(uiRoot.querySelector('[data-resetall]'), null);
+
+    // Find the 自动翻译 row: no .seg buttons, no .rs reset, no .dot modified badge, shows zh-CN hint & Grok note
+    const findTranslateRow = () =>
+      [...uiRoot.querySelectorAll('.it')].find((el) => el.querySelector('.nm')?.textContent.includes('自动翻译'));
+    const trRow = findTranslateRow();
+    assert.ok(trRow, 'expected 自动翻译 row to remain visible in palette');
+    assert.equal(trRow.querySelector('.seg'), null, 'delegated row must not render segmented toggle');
+    assert.equal(trRow.querySelector('[data-reset]'), null, 'delegated row must not render per-item reset');
+    assert.equal(trRow.querySelector('.dot'), null, 'delegated row must not render modified dot');
+    assert.match(trRow.querySelector('.hint')?.textContent ?? '', /Grok/);
+    assert.match(trRow.querySelector('small')?.textContent ?? '', /Grok 翻译/);
+
+    // ArrowLeft and ArrowRight on the delegated row do not modify s.translate or throw
+    trRow.dispatchEvent(new w.MouseEvent('mousemove', { bubbles: true }));
+    const input = uiRoot.querySelector('input');
+    input.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true }));
+    input.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+    await tick();
+    assert.equal(JSON.parse(w.localStorage.getItem('rx:settings')).translate, false);
+    assert.equal(openSettingsEvents, 0);
+
+    // Pressing Enter on the delegated row closes the palette and dispatches x-grok-translator:open-settings
+    input.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await tick();
+    assert.equal(scrim.hidden, true);
+    assert.equal(openSettingsEvents, 1);
+
+    // Re-open palette and click the delegated row -> closes palette and dispatches event again
+    uiRoot.querySelector('a[data-act="tune"]').click();
+    await tick();
+    assert.equal(scrim.hidden, false);
+    findTranslateRow().click();
+    await tick();
+    assert.equal(scrim.hidden, true);
+    assert.equal(openSettingsEvents, 2);
+
+    // Modify another setting (columnWidth -> 840) and verify reset-all counts only 1 item and leaves s.translate untouched
+    uiRoot.querySelector('a[data-act="tune"]').click();
+    await tick();
+    [...uiRoot.querySelectorAll('.it')]
+      .find((el) => el.textContent.includes('阅读栏宽'))
+      .querySelector('[data-opt="840"]')
+      .click();
+    await tick();
+    const resetAll1 = uiRoot.querySelector('[data-resetall]');
+    assert.ok(resetAll1);
+    resetAll1.click();
+    await tick();
+    const resetAllConfirm = uiRoot.querySelector('[data-resetall]');
+    assert.equal(resetAllConfirm.textContent, '确认重置 1 项设置？');
+    resetAllConfirm.click();
+    await tick();
+    assert.equal(JSON.parse(w.localStorage.getItem('rx:settings')).columnWidth, '640');
+    assert.equal(JSON.parse(w.localStorage.getItem('rx:settings')).translate, false);
+    assert.equal(uiRoot.querySelector('[data-resetall]'), null);
+
+    // Load X Grok Visible Translator Patch and verify clicking the delegated row opens #grok-tl-picker-overlay
+    w.eval(grokTranslatorSource);
+    await tick();
+    findTranslateRow().click();
+    await tick();
+    assert.equal(scrim.hidden, true);
+    assert.ok(w.document.getElementById('grok-tl-picker-overlay'), 'expected Grok Translator settings modal to open');
+  } finally {
+    close();
+  }
+});
+
+test('X Minimal Reading Mode keeps working auto-translate toggle when Grok Translator is absent', async () => {
+  const { w, shadowRoots, close } = bootMinimal();
+  try {
+    w.document.body.appendChild(w.document.createElement('article'));
+    const uiHost = await waitFor(() => w.document.querySelector('x-minimal-ui'));
+    const uiRoot = shadowRoots.get(uiHost);
+
+    assert.equal(w.document.documentElement.dataset.xGrokTranslatorReady, undefined);
+
+    uiRoot.querySelector('a[data-act="tune"]').click();
+    await tick();
+
+    const findTranslateRow = () =>
+      [...uiRoot.querySelectorAll('.it')].find((el) => el.querySelector('.nm')?.textContent.includes('自动翻译'));
+    const trRow = findTranslateRow();
+    assert.ok(trRow, 'expected 自动翻译 row in standalone mode');
+    const opts = [...trRow.querySelectorAll('[data-opt]')].map((el) => el.dataset.opt);
+    assert.deepEqual(opts, ['on', 'off']);
+    assert.equal(trRow.querySelector('[data-opt="on"]').classList.contains('on'), true);
+
+    // Toggle off -> updates s.translate to false and shows modified indicator + reset-all
+    trRow.querySelector('[data-opt="off"]').click();
+    await tick();
+    assert.equal(JSON.parse(w.localStorage.getItem('rx:settings')).translate, false);
+    assert.equal(findTranslateRow().querySelector('[data-opt="off"]').classList.contains('on'), true);
+    assert.ok(findTranslateRow().querySelector('.dot'), 'expected modified dot in standalone mode');
+
+    // Reset all restores s.translate to true
+    uiRoot.querySelector('[data-resetall]').click();
+    await tick();
+    assert.equal(uiRoot.querySelector('[data-resetall]').textContent, '确认重置 1 项设置？');
+    uiRoot.querySelector('[data-resetall]').click();
+    await tick();
+    assert.equal(JSON.parse(w.localStorage.getItem('rx:settings')).translate, true);
+    assert.equal(findTranslateRow().querySelector('[data-opt="on"]').classList.contains('on'), true);
+  } finally {
+    close();
+  }
 });

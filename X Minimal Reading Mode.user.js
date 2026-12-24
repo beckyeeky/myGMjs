@@ -2,7 +2,7 @@
 // @name         X Minimal Reading Mode (x–minimal)
 // @name:zh-CN   X 极简阅读模式 (x–minimal)
 // @namespace    https://github.com/beckyeeky/myGMjs
-// @version      1.0.4-mygmjs.6
+// @version      1.0.4-mygmjs.7
 // @description  Restyles X (Twitter) as one quiet column in dark or light with words in place of icons; conflict-safe Firefox/Tampermonkey fork of os6/x-minimal.
 // @description:zh-CN 将 X (Twitter) 重排为安静的单栏极简阅读视图（文字替代图标）；面向 Firefox + Tampermonkey 的 os6/x-minimal 防冲突适配版。
 // @author       Cody Collier (original); beckyeeky (userscript fork)
@@ -6023,6 +6023,8 @@ color: var(--rx-ink-3);
         });
       }, 130);
     }
+    const grokOwnsTranslate = () => document.documentElement.dataset.xGrokTranslatorReady === "1";
+    const activeTune = () => grokOwnsTranslate() ? TUNE.filter((x) => x.key !== "translate") : TUNE;
     function commands(q) {
       if (accountsOnly) return accountCommands(q);
       const s = d.settings();
@@ -6062,7 +6064,14 @@ color: var(--rx-ink-3);
         } },
         { group: "debug", label: "复制诊断摘要", note: "仅复制脱敏后的页面结构摘要，便于自行发送", run: () => void d.capture("report").then(toast, (e) => toast(`复制失败：${e}`)) }
       ];
-      const tune = TUNE.map((t) => ({ group: "tune", label: t.label, key: t.key, options: t.options, note: t.note, section: t.section, show: t.show }));
+      const tune = TUNE.map((t) => t.key === "translate" && grokOwnsTranslate() ? {
+        group: "tune",
+        label: t.label,
+        section: t.section,
+        hint: "打开 Grok 设置",
+        note: "当前由 Grok 翻译管理，选择以打开 Grok 翻译设置",
+        run: () => window.dispatchEvent(new CustomEvent("x-grok-translator:open-settings"))
+      } : { group: "tune", label: t.label, key: t.key, options: t.options, note: t.note, section: t.section, show: t.show });
       if (true) debug.splice(0, debug.length - 3);
       const all = [...go, ...act, ...tune, ...debug];
       const query = q.trim().toLowerCase();
@@ -6158,7 +6167,7 @@ color: var(--rx-ink-3);
       }
       if (tuneOnly) {
         const s = d.settings();
-        const n = TUNE.filter((x) => s[x.key] !== DEFAULTS[x.key]).length;
+        const n = activeTune().filter((x) => s[x.key] !== DEFAULTS[x.key]).length;
         keys.innerHTML = `<span>↑↓ 移动 · ←→ 切换 · esc 关闭</span>${n ? `<u data-resetall>${armed ? `确认重置 ${n} 项设置？` : "全部重置"}</u>` : ""}`;
       }
     }
@@ -6192,7 +6201,7 @@ color: var(--rx-ink-3);
         return;
       }
       armed = false;
-      d.save(Object.fromEntries(TUNE.map((x) => [x.key, DEFAULTS[x.key]])));
+      d.save(Object.fromEntries(activeTune().map((x) => [x.key, DEFAULTS[x.key]])));
       scrim.classList.add("peek");
       drawList();
       input.focus();
