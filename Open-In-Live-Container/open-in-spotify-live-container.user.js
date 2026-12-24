@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Open in Spotify Live Container (Improved)
-// @version      1.1.0
+// @version      1.1.1
 // @author       aazz18 + nathandaven (improved by beckyeeky)
 // @match        *://*.spotify.com/*
 // @run-at       document-start
@@ -11,7 +11,7 @@
 
 /**
  * 改进内容 (v1.1.0):
- * 1. 使用 decodeURIComponent 替代已弃用的 unescape()
+ * 1. 使用 TextEncoder 替代已弃用的 unescape()
  * 2. 添加错误处理和 try-catch
  * 3. 添加 SPA 路由监听
  * 4. 优化路径构建
@@ -20,7 +20,12 @@
 // 编码字符串为 base64 (修复: 使用标准 API)
 function utf8_to_b64(str) {
   try {
-    return window.btoa(decodeURIComponent(encodeURIComponent(str)));
+    const bytes = new TextEncoder().encode(str);
+    let binary = '';
+    for (let i = 0; i < bytes.length; i++) {
+      binary += String.fromCharCode(bytes[i]);
+    }
+    return window.btoa(binary);
   } catch (e) {
     console.error('[OpenInSpotify] Base64 encoding failed:', e);
     return null;

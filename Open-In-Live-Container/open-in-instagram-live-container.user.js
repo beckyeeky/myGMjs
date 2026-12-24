@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Open in Instagram Live Container (Improved)
-// @version      1.1.0
+// @version      1.1.1
 // @author       nathandaven (improved by beckyeeky)
 // @match        *://*.instagram.com/*
 // @run-at       document-start
@@ -11,7 +11,7 @@
 
 /**
  * 改进内容 (v1.1.0):
- * 1. 使用 decodeURIComponent 替代已弃用的 unescape()
+ * 1. 使用 TextEncoder 替代已弃用的 unescape()
  * 2. 添加错误处理和 try-catch
  * 3. 添加元标签缺失的降级处理
  * 4. 添加 SPA 路由监听
@@ -21,7 +21,12 @@
 function utf8_to_b64(str) {
   try {
     if (!str) return null;
-    return window.btoa(decodeURIComponent(encodeURIComponent(str)));
+    const bytes = new TextEncoder().encode(str);
+    let binary = '';
+    for (let i = 0; i < bytes.length; i++) {
+      binary += String.fromCharCode(bytes[i]);
+    }
+    return window.btoa(binary);
   } catch (e) {
     console.error('[OpenInInstagram] Base64 encoding failed:', e);
     return null;

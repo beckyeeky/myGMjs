@@ -7,7 +7,7 @@ This improved version fixes critical issues and adds SPA (Single Page Applicatio
 ## ✨ Improvements (v1.1.0)
 
 ### Bug Fixes
-- ✅ **Fixed deprecated API**: Replaced `unescape()` with `decodeURIComponent()` (standard API)
+- ✅ **Fixed deprecated API**: Replaced `unescape()` with `TextEncoder` (standard API)
 - ✅ **Fixed SPA navigation**: Added `MutationObserver` to detect URL changes in single-page apps
 - ✅ **Fixed potential crashes**: Added null checks for regex matches
 - ✅ **Fixed variable leak**: Added proper variable declarations
@@ -78,7 +78,12 @@ return window.btoa(unescape(encodeURIComponent(str)));
 
 // After: Standard API with error handling
 try {
-  return window.btoa(decodeURIComponent(encodeURIComponent(str)));
+  const bytes = new TextEncoder().encode(str);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return window.btoa(binary);
 } catch (e) {
   console.error('[OpenInApp] Base64 encoding failed:', e);
   return null;
