@@ -119,9 +119,39 @@
     }
   }
 
+  function formatGraphQLErrors(errors) {
+    return errors
+      .map(err => {
+        if (!err) return '';
+        const msg = err.message ? String(err.message).trim() : '';
+        const code = err.code !== undefined && err.code !== null ? String(err.code) : '';
+        if (msg && code && !msg.includes(code)) return msg + ' (' + code + ')';
+        return msg || (code ? 'code ' + code : '');
+      })
+      .filter(Boolean)
+      .join('; ');
+  }
+
+  function isStaleQueryError(status, errors) {
+    if (status === 400 || status === 404 || status === 422) return true;
+    return errors.some(err =>
+      /query\s*id|persisted|operation|not\s+found|unknown\s+query|stale/i.test(
+        String(err && (err.message || ''))
+      )
+    );
+  }
+
   async function favoriteTweet(tweetId, allowRetry = true) {
-    const queryId = cachedQueryId || findQueryId() || FALLBACK_QUERY_ID;
-    cachedQueryId = queryId;
+    let queryId = cachedQueryId;
+    if (!queryId) {
+      const discovered = findQueryId();
+      if (discovered) {
+        cachedQueryId = discovered;
+        queryId = discovered;
+      } else {
+        queryId = FALLBACK_QUERY_ID;
+      }
+    }
     const response = await fetchWithTimeout(
       location.origin + '/i/api/graphql/' + queryId + '/FavoriteTweet',
       {
@@ -143,14 +173,20 @@
     if (response.ok && (!errors.length || alreadyFavorited)) {
       return { ok: true, already: alreadyFavorited, data };
     }
-    if (allowRetry && (response.status === 400 || response.status === 404)) {
+    if (allowRetry && isStaleQueryError(response.status, errors)) {
+      cachedQueryId = '';
       const refreshedQueryId = findQueryId();
       if (refreshedQueryId && refreshedQueryId !== queryId) {
         cachedQueryId = refreshedQueryId;
         return favoriteTweet(tweetId, false);
       }
     }
-    throw new Error('Like request failed (' + response.status + ')');
+    const detail = formatGraphQLErrors(errors);
+    throw new Error(
+      detail
+        ? 'Like request failed (' + response.status + '): ' + detail
+        : 'Like request failed (' + response.status + ')'
+    );
   }
 
   async function like(tweetRef) {
