@@ -540,3 +540,316 @@ test('MutationObserver injects button on dynamically appended posts without dupl
     dom.window.close();
   }
 });
+
+test('error toast is persistent, interactive, XSS-safe, and wires Retry, Open Settings, and Dismiss', async () => {
+  const { dom, w, xhrCalls } = bootThreads(buildSampleCarouselPostHtml(), {
+    configOverride: {
+      botBaseUrl: 'https://bot.example',
+      botToken: 'mi_tag_test',
+      threadsCookie: 'sessionid=sess123',
+      autoRefreshCookie: false,
+      requireCookie: true,
+    },
+  });
+
+  try {
+    // Track setTimeout delays to verify actionable error toast does NOT schedule 3600ms auto-dismiss
+    const scheduledDelays = [];
+    const origSetTimeout = w.setTimeout.bind(w);
+    w.setTimeout = (fn, delay, ...args) => {
+      scheduledDelays.push(delay);
+      return origSetTimeout(fn, delay, ...args);
+    };
+
+    const styleEl = w.document.getElementById('jy-threads-tg-style');
+    assert.ok(styleEl);
+    assert.match(styleEl.textContent, /#jy-threads-tg-toast\[data-interactive="1"\][\s\S]*pointer-events:\s*auto/);
+
+    const btn = w.document.querySelector('.jy-threads-tg-btn');
+    assert.ok(btn);
+
+    // 1. Trigger push failure with HTML/XSS-like server response
+    w.GM_xmlhttpRequest = (opts) => {
+      xhrCalls.push(opts);
+      opts.onload({ status: 500, responseText: '<img src=x onerror=alert(1)>' });
+    };
+    btn.click();
+    await tick();
+
+    const toast = w.document.getElementById('jy-threads-tg-toast');
+    assert.ok(toast, 'Error toast must be rendered');
+    assert.equal(toast.dataset.type, 'error');
+    assert.equal(toast.dataset.interactive, '1');
+    assert.equal(toast.getAttribute('role'), 'alert');
+    assert.equal(toast.querySelector('img'), null, 'Toast must render message with textContent, not innerHTML');
+    assert.match(toast.querySelector('.jy-ttg-toast-msg').textContent, /<img src=x onerror=alert\(1\)>/);
+    assert.equal(
+      scheduledDelays.includes(3600),
+      false,
+      'Actionable error toast must not auto-dismiss after 3600ms',
+    );
+
+    const retryBtn = toast.querySelector('button[data-toast-action="retry"]');
+    const settingsBtn = toast.querySelector('button[data-toast-action="open-settings"]');
+    const dismissBtn = toast.querySelector('button[data-toast-action="dismiss"]');
+    assert.ok(retryBtn && settingsBtn && dismissBtn);
+
+    // 2. Clicking Dismiss removes the error toast
+    dismissBtn.click();
+    assert.equal(w.document.getElementById('jy-threads-tg-toast'), null);
+
+    // 3. Trigger 401 failure and click Open Settings -> closes toast and opens modal with error notice
+    w.GM_xmlhttpRequest = (opts) => {
+      xhrCalls.push(opts);
+      opts.onload({ status: 401, responseText: 'unauthorized' });
+    };
+    btn.click();
+    await tick();
+
+    const toast2 = w.document.getElementById('jy-threads-tg-toast');
+    assert.ok(toast2);
+    toast2.querySelector('button[data-toast-action="open-settings"]').click();
+    assert.equal(w.document.getElementById('jy-threads-tg-toast'), null);
+
+    const dialog = w.document.getElementById('jy-threads-tg-dialog');
+    assert.ok(dialog);
+    const notice = dialog.querySelector('[data-notice]');
+    assert.equal(notice.style.display, 'block');
+    assert.match(notice.textContent, /发送失败：.*401/);
+    dialog.querySelector('button[data-action="close"]').click();
+
+    // 4. Trigger network failure and click Retry -> closes toast, re-runs push, succeeds with auto-dismiss info toast
+    w.GM_xmlhttpRequest = (opts) => {
+      xhrCalls.push(opts);
+      opts.onerror();
+    };
+    btn.click();
+    await tick();
+
+    const toast3 = w.document.getElementById('jy-threads-tg-toast');
+    assert.ok(toast3);
+    assert.equal(btn.dataset.state, 'error');
+
+    w.GM_xmlhttpRequest = (opts) => {
+      xhrCalls.push(opts);
+      opts.onload({ status: 200, responseText: '{"ok":true}' });
+    };
+    toast3.querySelector('button[data-toast-action="retry"]').click();
+    await tick();
+
+    assert.equal(xhrCalls.length, 4);
+    assert.equal(btn.dataset.state, 'done');
+    const infoToast = w.document.getElementById('jy-threads-tg-toast');
+    assert.ok(infoToast);
+    assert.equal(infoToast.dataset.type, 'info');
+    assert.equal(infoToast.dataset.interactive, undefined);
+    assert.equal(scheduledDelays.includes(3600), true, 'Info toast should auto-dismiss at 3600ms');
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('settings modal Test Connection validates inputs, reports probe states, blocks duplicates, and guards mid-probe close', async () => {
+  const { dom, w, menus, xhrCalls } = bootThreads(buildSampleCarouselPostHtml(), {
+    configOverride: {
+      botBaseUrl: '',
+      botToken: '',
+      endpointPath: '/v1/threads-push',
+    },
+  });
+
+  try {
+    const openSettings = menus.get('⚙️ 配置 Threads 镜屿 TG Bot 与 Cookie');
+    openSettings();
+
+    const dialog = w.document.getElementById('jy-threads-tg-dialog');
+    const baseUrlInput = dialog.querySelector('input[data-key="botBaseUrl"]');
+    const tokenInput = dialog.querySelector('input[data-key="botToken"]');
+    const endpointInput = dialog.querySelector('input[data-key="endpointPath"]');
+    const testBtn = dialog.querySelector('button[data-action="test-connection"]');
+    const connStatus = dialog.querySelector('[data-connection-status]');
+
+    assert.ok(testBtn && connStatus);
+    assert.equal(connStatus.style.display, 'none');
+
+    // Validation: missing URL
+    testBtn.click();
+    await tick();
+    assert.equal(xhrCalls.length, 0);
+    assert.equal(connStatus.dataset.error, '1');
+    assert.match(connStatus.textContent, /Bot Worker 地址/);
+
+    // Validation: invalid protocol
+    baseUrlInput.value = 'bot.example';
+    testBtn.click();
+    await tick();
+    assert.equal(xhrCalls.length, 0);
+    assert.equal(connStatus.dataset.error, '1');
+    assert.match(connStatus.textContent, /http:\/\/|https:\/\//);
+
+    // Validation: missing token
+    baseUrlInput.value = 'https://probe.example///';
+    endpointInput.value = 'v1/custom-push';
+    testBtn.click();
+    await tick();
+    assert.equal(xhrCalls.length, 0);
+    assert.equal(connStatus.dataset.error, '1');
+    assert.match(connStatus.textContent, /Bot Token/);
+
+    // Valid unsaved form values: verify URL/endpoint normalization, header, 10s timeout, and no post URL
+    tokenInput.value = 'mi_tag_probe';
+
+    const runProbeCase = async (handler) => {
+      w.GM_xmlhttpRequest = (opts) => {
+        xhrCalls.push(opts);
+        handler(opts);
+      };
+      testBtn.click();
+      await tick();
+    };
+
+    // 200 OK
+    await runProbeCase((opts) => opts.onload({ status: 200, responseText: '{"ok":true}' }));
+    const probeReq = xhrCalls[xhrCalls.length - 1];
+    assert.equal(probeReq.url, 'https://probe.example/v1/custom-push');
+    assert.equal(probeReq.headers.Authorization, 'Bearer mi_tag_probe');
+    assert.equal(probeReq.timeout, 10000);
+    assert.equal(JSON.parse(probeReq.data).url, undefined, 'Probe must not push a real post URL');
+    assert.equal(connStatus.dataset.ok, '1');
+    assert.equal(connStatus.dataset.error, '0');
+    assert.match(connStatus.textContent, /200/);
+
+    // 400 dry-run reachable (distinct from 401)
+    await runProbeCase((opts) => opts.onload({ status: 400, responseText: '{"error":"missing url"}' }));
+    assert.equal(connStatus.dataset.ok, '1');
+    assert.equal(connStatus.dataset.error, '0');
+    assert.match(connStatus.textContent, /400/);
+
+    // 405 dry-run reachable (distinct from 401)
+    await runProbeCase((opts) => opts.onload({ status: 405, responseText: 'Method Not Allowed' }));
+    assert.equal(connStatus.dataset.ok, '1');
+    assert.equal(connStatus.dataset.error, '0');
+    assert.match(connStatus.textContent, /405/);
+
+    // 401 auth error
+    await runProbeCase((opts) => opts.onload({ status: 401, responseText: 'unauthorized' }));
+    assert.equal(connStatus.dataset.ok, '0');
+    assert.equal(connStatus.dataset.error, '1');
+    assert.match(connStatus.textContent, /401/);
+
+    // 404 path error
+    await runProbeCase((opts) => opts.onload({ status: 404, responseText: 'not found' }));
+    assert.equal(connStatus.dataset.error, '1');
+    assert.match(connStatus.textContent, /404/);
+
+    // Network failure
+    await runProbeCase((opts) => opts.onerror());
+    assert.equal(connStatus.dataset.error, '1');
+    assert.match(connStatus.textContent, /网络连接失败/);
+
+    // Timeout
+    await runProbeCase((opts) => opts.ontimeout());
+    assert.equal(connStatus.dataset.error, '1');
+    assert.match(connStatus.textContent, /超时/);
+
+    // In-flight duplicate click prevention + mid-probe modal close guard
+    let pendingOpts = null;
+    const countBefore = xhrCalls.length;
+    w.GM_xmlhttpRequest = (opts) => {
+      xhrCalls.push(opts);
+      pendingOpts = opts;
+    };
+    testBtn.click();
+    assert.equal(testBtn.disabled, true);
+    testBtn.click();
+    assert.equal(xhrCalls.length, countBefore + 1, 'Duplicate clicks while in flight must be blocked');
+
+    // Close modal before probe finishes, then resolve probe -> should not throw or mutate detached UI
+    dialog.querySelector('button[data-action="close"]').click();
+    assert.equal(w.document.getElementById('jy-threads-tg-dialog'), null);
+    pendingOpts.onload({ status: 200, responseText: 'ok' });
+    await tick();
+    assert.equal(w.document.getElementById('jy-threads-tg-dialog'), null);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('settings modal Reset to Defaults requires two-step confirmation, disarms after 4s, and clears timer on close', async () => {
+  const { dom, w, menus, store } = bootThreads(buildSampleCarouselPostHtml(), {
+    configOverride: {
+      botBaseUrl: 'https://keep-me.example',
+      botToken: 'mi_tag_secret',
+      threadsCookie: 'sessionid=keep_sess',
+      endpointPath: '/v1/custom',
+    },
+  });
+
+  try {
+    let resetTimerCallback = null;
+    let resetTimerCleared = false;
+    const origSetTimeout = w.setTimeout.bind(w);
+    const origClearTimeout = w.clearTimeout.bind(w);
+
+    w.setTimeout = (fn, delay, ...args) => {
+      if (delay === 4000) {
+        resetTimerCallback = fn;
+        resetTimerCleared = false;
+        return 999001;
+      }
+      return origSetTimeout(fn, delay, ...args);
+    };
+    w.clearTimeout = (id) => {
+      if (id === 999001) {
+        resetTimerCleared = true;
+        return;
+      }
+      return origClearTimeout(id);
+    };
+
+    const openSettings = menus.get('⚙️ 配置 Threads 镜屿 TG Bot 与 Cookie');
+    openSettings();
+
+    const dialog = w.document.getElementById('jy-threads-tg-dialog');
+    const resetBtn = dialog.querySelector('button[data-action="reset"]');
+    assert.equal(resetBtn.textContent, '恢复默认');
+
+    // 1. First click arms confirmation without wiping credentials
+    resetBtn.click();
+    assert.equal(resetBtn.dataset.confirmArmed, '1');
+    assert.equal(resetBtn.textContent, '再次点击确认重置');
+    assert.equal(store.get('threads_jy_tg_config_v1').botToken, 'mi_tag_secret');
+    assert.equal(dialog.querySelector('input[data-key="botBaseUrl"]').value, 'https://keep-me.example');
+    assert.equal(typeof resetTimerCallback, 'function');
+
+    // 2. When 4s window expires, button disarms without wiping credentials
+    resetTimerCallback();
+    assert.equal(resetBtn.dataset.confirmArmed, undefined);
+    assert.equal(resetBtn.textContent, '恢复默认');
+    assert.equal(store.get('threads_jy_tg_config_v1').botToken, 'mi_tag_secret');
+
+    // 3. Closing modal while armed clears the confirmation timer
+    resetBtn.click();
+    assert.equal(resetBtn.dataset.confirmArmed, '1');
+    dialog.querySelector('button[data-action="close"]').click();
+    assert.equal(resetTimerCleared, true, 'Closing modal must clear pending reset confirmation timer');
+
+    // 4. Re-open modal and click Reset twice within window -> resets saved config & inputs
+    openSettings();
+    const dialog2 = w.document.getElementById('jy-threads-tg-dialog');
+    const resetBtn2 = dialog2.querySelector('button[data-action="reset"]');
+    resetBtn2.click();
+    assert.equal(resetBtn2.dataset.confirmArmed, '1');
+    resetBtn2.click();
+
+    assert.equal(resetBtn2.dataset.confirmArmed, undefined);
+    assert.equal(resetBtn2.textContent, '恢复默认');
+    assert.equal(store.get('threads_jy_tg_config_v1').botBaseUrl, '');
+    assert.equal(store.get('threads_jy_tg_config_v1').botToken, '');
+    assert.equal(store.get('threads_jy_tg_config_v1').threadsCookie, '');
+    assert.equal(dialog2.querySelector('input[data-key="botBaseUrl"]').value, '');
+    assert.equal(dialog2.querySelector('input[data-key="botToken"]').value, '');
+  } finally {
+    dom.window.close();
+  }
+});

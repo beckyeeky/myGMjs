@@ -2,7 +2,7 @@
 // @name         Threads Jingyu Telegram Bot
 // @name:zh-CN   Threads 一键发送到镜屿 Telegram Bot
 // @namespace    https://github.com/beckyeeky/myGMjs
-// @version      1.0.0
+// @version      1.1.0
 // @description  在 Threads 串文底部操作栏增加镜屿 Telegram Bot 一键发送按钮，支持通过设置面板自动读取或手动填写 Cookie 以供 Bot 解析图片。
 // @author       beckyeeky (adapted from jingyu's X Telegram Bot userscript)
 // @license      MIT
@@ -59,6 +59,7 @@
 
   let toastTimer = null;
   let rescanTimer = null;
+  let activeModalCleanup = null;
 
   function gmGet(key, fallback) {
     try {
@@ -667,9 +668,48 @@
         line-height: 1.45;
         box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
         pointer-events: none;
+        box-sizing: border-box;
       }
       #${TOAST_ID}[data-type="error"] {
         background: rgba(185, 28, 28, 0.94);
+      }
+      #${TOAST_ID}[data-interactive="1"] {
+        pointer-events: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        padding: 12px 16px;
+      }
+      #${TOAST_ID} .jy-ttg-toast-msg {
+        word-break: break-word;
+      }
+      #${TOAST_ID} .jy-ttg-toast-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        justify-content: flex-end;
+      }
+      #${TOAST_ID} .jy-ttg-toast-btn {
+        border: 1px solid rgba(255, 255, 255, 0.28);
+        background: rgba(255, 255, 255, 0.14);
+        color: #fff;
+        border-radius: 7px;
+        padding: 5px 10px;
+        font-size: 12px;
+        font-weight: 600;
+        line-height: 1.3;
+        cursor: pointer;
+      }
+      #${TOAST_ID} .jy-ttg-toast-btn:hover {
+        background: rgba(255, 255, 255, 0.24);
+      }
+      #${TOAST_ID} .jy-ttg-toast-btn.primary {
+        background: #fff;
+        border-color: #fff;
+        color: #991b1b;
+      }
+      #${TOAST_ID} .jy-ttg-toast-btn.primary:hover {
+        background: #f4f4f5;
       }
 
       #${OVERLAY_ID} {
@@ -769,6 +809,10 @@
         background: rgba(245, 158, 11, 0.16);
         color: #fde68a;
       }
+      #${DIALOG_ID} .jy-ttg-status[data-error="1"] {
+        background: rgba(239, 68, 68, 0.16);
+        color: #fca5a5;
+      }
       #${DIALOG_ID} .jy-ttg-btn-row {
         display: flex;
         flex-wrap: wrap;
@@ -811,6 +855,19 @@
       #${DIALOG_ID} button:hover {
         background: #3f3f46;
       }
+      #${DIALOG_ID} button:disabled {
+        opacity: 0.6;
+        cursor: not-allowed;
+      }
+      #${DIALOG_ID} button[data-confirm-armed="1"] {
+        background: rgba(185, 28, 28, 0.9);
+        border-color: rgba(248, 113, 113, 0.7);
+        color: #fff;
+        font-weight: 600;
+      }
+      #${DIALOG_ID} button[data-confirm-armed="1"]:hover {
+        background: rgba(220, 38, 38, 0.95);
+      }
       #${DIALOG_ID} button.primary {
         background: #1d9bf0;
         border-color: #1d9bf0;
@@ -833,19 +890,84 @@
     (document.head || document.documentElement).appendChild(style);
   }
 
-  function showToast(message, type = 'info') {
+  function dismissToast() {
+    clearTimeout(toastTimer);
+    toastTimer = null;
+    const toast = document.getElementById(TOAST_ID);
+    if (toast) toast.remove();
+  }
+
+  function showToast(message, type = 'info', options = {}) {
     ensureStyle();
     let toast = document.getElementById(TOAST_ID);
     if (!toast) {
       toast = document.createElement('div');
       toast.id = TOAST_ID;
-      toast.setAttribute('role', 'status');
       (document.body || document.documentElement).appendChild(toast);
     }
-    toast.dataset.type = type;
-    toast.textContent = String(message || '');
+
     clearTimeout(toastTimer);
+    toastTimer = null;
+
+    const actions = Array.isArray(options.actions) ? options.actions : [];
+    const isInteractive = actions.length > 0 || Boolean(options.persistent);
+
+    toast.dataset.type = type;
+    toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
+    toast.textContent = '';
+
+    if (isInteractive) {
+      toast.dataset.interactive = '1';
+
+      const msgEl = document.createElement('div');
+      msgEl.className = 'jy-ttg-toast-msg';
+      msgEl.textContent = String(message || '');
+      toast.appendChild(msgEl);
+
+      const actionsEl = document.createElement('div');
+      actionsEl.className = 'jy-ttg-toast-actions';
+
+      for (const act of actions) {
+        if (!act || !act.label) continue;
+        const actionBtn = document.createElement('button');
+        actionBtn.type = 'button';
+        actionBtn.className = act.primary ? 'jy-ttg-toast-btn primary' : 'jy-ttg-toast-btn';
+        actionBtn.textContent = String(act.label);
+        if (act.action) {
+          actionBtn.dataset.toastAction = String(act.action);
+        }
+        actionBtn.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          dismissToast();
+          if (typeof act.onClick === 'function') {
+            act.onClick();
+          }
+        });
+        actionsEl.appendChild(actionBtn);
+      }
+
+      const dismissBtn = document.createElement('button');
+      dismissBtn.type = 'button';
+      dismissBtn.className = 'jy-ttg-toast-btn';
+      dismissBtn.dataset.toastAction = 'dismiss';
+      dismissBtn.setAttribute('aria-label', '关闭提示');
+      dismissBtn.textContent = '关闭';
+      dismissBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        dismissToast();
+      });
+      actionsEl.appendChild(dismissBtn);
+
+      toast.appendChild(actionsEl);
+      return;
+    }
+
+    delete toast.dataset.interactive;
+    toast.textContent = String(message || '');
     toastTimer = setTimeout(() => {
+      toastTimer = null;
       toast.remove();
     }, 3600);
   }
@@ -879,6 +1001,9 @@
 
   function openSettingsModal(noticeText = '') {
     ensureStyle();
+    if (typeof activeModalCleanup === 'function') {
+      activeModalCleanup();
+    }
     const existing = document.getElementById(OVERLAY_ID);
     if (existing) existing.remove();
 
@@ -952,8 +1077,11 @@
         </div>
       </details>
 
+      <div class="jy-ttg-status" data-connection-status role="status" style="display:none"></div>
+
       <div class="jy-ttg-footer">
         <button type="button" data-action="reset">恢复默认</button>
+        <button type="button" data-action="test-connection">测试连接</button>
         <button type="button" data-action="close">关闭</button>
         <button type="button" class="primary" data-action="save">保存并应用</button>
       </div>
@@ -976,6 +1104,15 @@
 
     const cookieArea = dialog.querySelector('textarea[data-key="threadsCookie"]');
     const statusEl = dialog.querySelector('[data-cookie-status]');
+    const connStatusEl = dialog.querySelector('[data-connection-status]');
+    const resetBtn = dialog.querySelector('button[data-action="reset"]');
+    const RESET_DEFAULT_LABEL = '恢复默认';
+    const RESET_CONFIRM_LABEL = '再次点击确认重置';
+    let resetConfirmTimer = null;
+    let resetArmed = false;
+    let isTestingConnection = false;
+    let isModalClosed = false;
+
     const updateCookieStatus = (sourceLabel = '') => {
       const status = formatCookieStatus(cookieArea.value, sourceLabel);
       statusEl.textContent = status.text;
@@ -984,12 +1121,46 @@
     };
     updateCookieStatus();
 
+    const updateConnectionStatus = ({ text = '', ok = false, warn = false, error = false } = {}) => {
+      if (!connStatusEl) return;
+      if (!text) {
+        connStatusEl.textContent = '';
+        connStatusEl.style.display = 'none';
+        delete connStatusEl.dataset.ok;
+        delete connStatusEl.dataset.warn;
+        delete connStatusEl.dataset.error;
+        return;
+      }
+      connStatusEl.textContent = String(text);
+      connStatusEl.dataset.ok = ok ? '1' : '0';
+      connStatusEl.dataset.warn = warn ? '1' : '0';
+      connStatusEl.dataset.error = error ? '1' : '0';
+      connStatusEl.style.display = 'block';
+    };
+
+    const disarmReset = () => {
+      resetArmed = false;
+      clearTimeout(resetConfirmTimer);
+      resetConfirmTimer = null;
+      if (resetBtn) {
+        resetBtn.textContent = RESET_DEFAULT_LABEL;
+        delete resetBtn.dataset.confirmArmed;
+      }
+    };
+
     cookieArea.addEventListener('input', () => updateCookieStatus());
 
     const closeModal = () => {
+      if (isModalClosed) return;
+      isModalClosed = true;
+      disarmReset();
       document.removeEventListener('keydown', onKeyDown);
+      if (activeModalCleanup === closeModal) {
+        activeModalCleanup = null;
+      }
       overlay.remove();
     };
+    activeModalCleanup = closeModal;
 
     const onKeyDown = (e) => {
       if (e.key === 'Escape') {
@@ -1054,7 +1225,59 @@
         return;
       }
 
+      if (action === 'test-connection') {
+        if (isTestingConnection || btn.disabled) return;
+
+        const baseUrl = normalizeBaseUrl(dialog.querySelector('input[data-key="botBaseUrl"]').value);
+        const token = String(dialog.querySelector('input[data-key="botToken"]').value || '').trim();
+        const endpoint = normalizeEndpointPath(dialog.querySelector('input[data-key="endpointPath"]').value);
+
+        if (!baseUrl) {
+          updateConnectionStatus({ text: '请先填写 Bot Worker 地址', error: true });
+          return;
+        }
+        if (!/^https?:\/\//i.test(baseUrl)) {
+          updateConnectionStatus({ text: 'Bot Worker 地址必须以 http:// 或 https:// 开头', error: true });
+          return;
+        }
+        if (!token) {
+          updateConnectionStatus({ text: '请先填写 Bot Token', error: true });
+          return;
+        }
+
+        isTestingConnection = true;
+        btn.disabled = true;
+        const originalText = btn.textContent;
+        btn.textContent = '测试中...';
+        updateConnectionStatus({ text: `正在测试连接 ${baseUrl}${endpoint} ...` });
+
+        try {
+          const result = await testBotConnection({ baseUrl, token, endpoint });
+          if (isModalClosed || !dialog.isConnected) return;
+          updateConnectionStatus(result);
+        } finally {
+          isTestingConnection = false;
+          if (!isModalClosed && dialog.isConnected) {
+            btn.disabled = false;
+            btn.textContent = originalText;
+          }
+        }
+        return;
+      }
+
       if (action === 'reset') {
+        if (!resetArmed) {
+          resetArmed = true;
+          btn.textContent = RESET_CONFIRM_LABEL;
+          btn.dataset.confirmArmed = '1';
+          clearTimeout(resetConfirmTimer);
+          resetConfirmTimer = setTimeout(() => {
+            disarmReset();
+          }, 4000);
+          return;
+        }
+
+        disarmReset();
         saveConfig(DEFAULT_CONFIG);
         for (const input of dialog.querySelectorAll('[data-key]')) {
           const key = input.dataset.key;
@@ -1062,6 +1285,7 @@
           else input.value = String(config[key] ?? '');
         }
         updateCookieStatus();
+        updateConnectionStatus();
         syncAllPosts();
         showToast('已恢复默认设置');
         return;
@@ -1123,6 +1347,74 @@
       }
     }
     return saved.cookieString;
+  }
+
+  function testBotConnection({ baseUrl, token, endpoint }) {
+    if (typeof GM_xmlhttpRequest !== 'function') {
+      return Promise.resolve({
+        text: '当前环境不支持 GM_xmlhttpRequest',
+        error: true,
+      });
+    }
+
+    const url = `${baseUrl}${endpoint}`;
+    return new Promise((resolve) => {
+      GM_xmlhttpRequest({
+        method: 'POST',
+        url,
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        data: JSON.stringify({ dryRun: true }),
+        timeout: 10000,
+        onload(res) {
+          if (res.status >= 200 && res.status < 300) {
+            resolve({
+              text: `连接成功（HTTP ${res.status}），Worker 与凭据正常。`,
+              ok: true,
+            });
+          } else if (res.status === 400) {
+            resolve({
+              text: 'Worker 可达且凭据校验通过（HTTP 400，探测请求未推送真实串文）。',
+              ok: true,
+            });
+          } else if (res.status === 405) {
+            resolve({
+              text: 'Worker 可达（HTTP 405，探测请求未推送真实串文）。',
+              ok: true,
+            });
+          } else if (res.status === 401) {
+            resolve({
+              text: '凭据无效或已过期/撤销 (HTTP 401)，请在 TG 私聊发送 /tagrule token 获取新凭据。',
+              error: true,
+            });
+          } else if (res.status === 404) {
+            resolve({
+              text: `接口路径不存在 (HTTP 404)，请检查推送接口路径（${endpoint}）。`,
+              error: true,
+            });
+          } else {
+            resolve({
+              text: `连接失败：${parseErrorResponse(res)}`,
+              error: true,
+            });
+          }
+        },
+        onerror() {
+          resolve({
+            text: '网络连接失败，请检查 Worker 地址是否正确或网络是否畅通。',
+            error: true,
+          });
+        },
+        ontimeout() {
+          resolve({
+            text: '连接测试超时（10s），请检查 Worker 地址或网络状态。',
+            error: true,
+          });
+        },
+      });
+    });
   }
 
   async function sendToBot(payload) {
@@ -1223,12 +1515,7 @@
       openSettingsModal();
     });
 
-    btn.addEventListener('click', async (e) => {
-      stopEvent(e);
-      if (e.shiftKey) {
-        openSettingsModal();
-        return;
-      }
+    const runPush = async () => {
       if (btn.dataset.state === 'loading') return;
 
       const postUrl = extractPostUrl(postEl);
@@ -1262,8 +1549,35 @@
         const msg = err instanceof Error ? err.message : String(err);
         btn.title = `发送失败：${msg}`;
         console.error('[jy-threads-tg-bot]', err);
-        showToast(`发送失败：${msg}`, 'error');
+        showToast(`发送失败：${msg}`, 'error', {
+          actions: [
+            {
+              label: '重试',
+              action: 'retry',
+              primary: true,
+              onClick: () => {
+                runPush();
+              },
+            },
+            {
+              label: '打开设置',
+              action: 'open-settings',
+              onClick: () => {
+                openSettingsModal(`发送失败：${msg}`);
+              },
+            },
+          ],
+        });
       }
+    };
+
+    btn.addEventListener('click', (e) => {
+      stopEvent(e);
+      if (e.shiftKey) {
+        openSettingsModal();
+        return;
+      }
+      runPush();
     });
 
     wrap.appendChild(btn);
