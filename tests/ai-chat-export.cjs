@@ -751,11 +751,21 @@ test('Gemini Chat Copier v3.3.0 supports /u/*/app, /gem/*, /share/*, query-text-
 
     assert.match(copied, /title: "Quantum Notes"/);
     assert.match(copied, /First paragraph\nSecond paragraph/);
-    assert.doesNotMatch(copied, /Hidden chain of thought/);
+    assert.match(copied, /<details>\n<summary>Thinking<\/summary>\n\nHidden chain of thought\n\n<\/details>/);
+    assert.equal((copied.match(/Hidden chain of thought/g) || []).length, 1, 'model-thoughts must not duplicate into main answer');
     assert.doesNotMatch(copied, /Disclaimer text/);
     assert.match(copied, /\$E=mc\^2\$/);
     assert.match(copied, /\$\$\\int_0\^1 x\\,dx = \\frac\{1\}\{2\}\$\$/);
     assert.match(copied, /```c\+\+\nint main\(\) \{ return 0; \}\n```/);
+
+    // When includeThinking is disabled, model-thoughts is filtered out completely
+    doc.querySelector('.gcc-bar button[title="设置"]').click();
+    doc.querySelector('#gcc-thinking').checked = false;
+    doc.querySelector('#gcc-save').click();
+    f.clearClipboard();
+    copyBtn.click();
+    const copiedNoThinking = await waitFor(() => f.getClipboard());
+    assert.doesNotMatch(copiedNoThinking, /Hidden chain of thought/);
     assert.equal(f.errors.length, 0);
   } finally {
     f.cleanup();
@@ -1260,7 +1270,6 @@ test('Gemini and Grok avoid whole-document MutationObserver and fire 0 streaming
     }
   }
 });
-
 test('Gemini and Grok pause keep-alive in hidden tabs and resume with immediate sync on visibilitychange', async () => {
   const configs = [
     {
@@ -1471,5 +1480,244 @@ test('Gemini and Grok detect pushState/replaceState navigation without popstate 
     assert.equal(fUW.errors.length, 0);
   } finally {
     fUW.cleanup();
+  }
+});
+
+test('Gemini Chat Copier exports thinking blocks across formats and respects includeThinking toggle', async () => {
+  const html = `<!doctype html><html><head></head><body>
+    <main>
+      <div class="conversation-container">
+        <user-query><div class="query-text">Solve 2 + 2</div></user-query>
+        <model-response>
+          <model-thoughts>
+            <button class="thoughts-header-button">Thought for 12s</button>
+            <div class="thoughts-content">
+              <div class="markdown"><p>Step 1: Add 2 and 2 to get 4.</p></div>
+            </div>
+          </model-thoughts>
+          <message-content>
+            <div class="markdown markdown-main-panel"><p>The answer is 4.</p></div>
+          </message-content>
+        </model-response>
+      </div>
+    </main>
+  </body></html>`;
+
+  const f = await createFixture({
+    url: 'https://gemini.google.com/app/thinking-test',
+    title: 'Thinking Test - Google Gemini',
+    scriptSrc: geminiSrc,
+    html,
+  });
+
+  try {
+    const doc = f.w.document;
+    const bar = doc.querySelector('.gcc-bar');
+    const select = bar.querySelector('.gcc-select');
+    const copyBtn = bar.querySelector('.gcc-btn-primary');
+
+    const copyFormat = async (fmt) => {
+      select.value = fmt;
+      select.dispatchEvent(new f.w.Event('change', { bubbles: true }));
+      const prev = f.getClipboard();
+      f.clearClipboard();
+      copyBtn.click();
+      const out = await waitFor(() => f.getClipboard());
+      assert.ok(out && out !== prev, `expected non-empty output for ${fmt}`);
+      return out;
+    };
+
+    // 1. Default includeThinking=true exports across all 4 formats
+    const md = await copyFormat('md');
+    assert.match(md, /<details>\n<summary>Thought for 12s<\/summary>\n\nStep 1: Add 2 and 2 to get 4\.\n\n<\/details>\n\nThe answer is 4\./);
+    assert.equal((md.match(/Step 1: Add 2 and 2 to get 4\./g) || []).length, 1, 'reasoning should not be duplicated');
+
+    const htmlOut = await copyFormat('html');
+    assert.match(htmlOut, /<details class="thinking-block"><summary>Thought for 12s<\/summary><div class="thinking-body markdown-body">\s*<div class="markdown"><p>Step 1: Add 2 and 2 to get 4\.<\/p><\/div>\s*<\/div><\/details>/);
+    assert.match(htmlOut, /details\.thinking-block \{[^}]*var\(--border\)/);
+    assert.match(htmlOut, /The answer is 4\./);
+
+    const jsonOut = JSON.parse(await copyFormat('json'));
+    assert.equal(jsonOut.messages.length, 2);
+    assert.equal('thinking' in jsonOut.messages[0], false);
+    assert.equal(jsonOut.messages[1].role, 'assistant');
+    assert.equal(jsonOut.messages[1].content, 'The answer is 4.');
+    assert.equal(jsonOut.messages[1].thinking, 'Step 1: Add 2 and 2 to get 4.');
+
+    const txtOut = await copyFormat('txt');
+    assert.match(txtOut, /Gemini:\n\[Thinking\] \(Thought for 12s\)\nStep 1: Add 2 and 2 to get 4\.\n\nThe answer is 4\./);
+
+    // 2. Settings toggle persists false and omits thinking across all formats
+    bar.querySelector('button[title="设置"]').click();
+    const toggle = doc.querySelector('#gcc-thinking');
+    assert.ok(toggle, '#gcc-thinking toggle should exist in Settings');
+    assert.equal(toggle.checked, true);
+    toggle.checked = false;
+    doc.querySelector('#gcc-save').click();
+    assert.equal(JSON.parse(f.store.get('gcc_includeThinking')), false);
+
+    const mdOff = await copyFormat('md');
+    assert.doesNotMatch(mdOff, /<details>/);
+    assert.doesNotMatch(mdOff, /Step 1: Add 2 and 2/);
+    assert.match(mdOff, /The answer is 4\./);
+
+    const htmlOff = await copyFormat('html');
+    assert.doesNotMatch(htmlOff, /thinking-block/);
+    assert.doesNotMatch(htmlOff, /Step 1: Add 2 and 2/);
+
+    const jsonOff = JSON.parse(await copyFormat('json'));
+    assert.equal('thinking' in jsonOff.messages[1], false);
+    assert.equal(jsonOff.messages[1].content, 'The answer is 4.');
+
+    const txtOff = await copyFormat('txt');
+    assert.doesNotMatch(txtOff, /\[Thinking\]/);
+    assert.doesNotMatch(txtOff, /Step 1: Add 2 and 2/);
+
+    // 3. Reset restores includeThinking to true
+    bar.querySelector('button[title="设置"]').click();
+    doc.querySelector('#gcc-reset').click();
+    assert.equal(JSON.parse(f.store.get('gcc_includeThinking')), true);
+    assert.equal(f.errors.length, 0);
+  } finally {
+    f.cleanup();
+  }
+});
+
+test('Grok Chat Copier exports Think Mode blocks across formats without leaking into primary response', async () => {
+  const html = `<!doctype html><html><head></head><body>
+    <main>
+      <div id="response-1" class="message-row items-end" data-message-author-role="user">
+        <div class="message-bubble">Why is the sky blue?</div>
+      </div>
+      <div id="response-2" class="message-row items-start" data-message-author-role="assistant">
+        <div class="thinking-container">
+          <button>Thought for 8s</button>
+          <div class="thinking-content">
+            <div class="response-content-markdown"><p>Consider Rayleigh scattering of short wavelengths.</p></div>
+          </div>
+        </div>
+        <div class="response-content-markdown"><p>Because of Rayleigh scattering.</p></div>
+      </div>
+    </main>
+  </body></html>`;
+
+  const f = await createFixture({
+    url: 'https://grok.com/c/think-mode',
+    title: 'Rayleigh - Grok',
+    scriptSrc: grokSrc,
+    html,
+  });
+
+  try {
+    const doc = f.w.document;
+    const bar = doc.querySelector('.gxc-bar');
+    const select = bar.querySelector('.gxc-select');
+    const copyBtn = bar.querySelector('.gxc-btn-primary');
+
+    const copyFormat = async (fmt) => {
+      select.value = fmt;
+      select.dispatchEvent(new f.w.Event('change', { bubbles: true }));
+      f.clearClipboard();
+      copyBtn.click();
+      return waitFor(() => f.getClipboard());
+    };
+
+    const md = await copyFormat('md');
+    assert.match(md, /<details>\n<summary>Thought for 8s<\/summary>\n\nConsider Rayleigh scattering of short wavelengths\.\n\n<\/details>\n\nBecause of Rayleigh scattering\./);
+    assert.equal((md.match(/Consider Rayleigh scattering/g) || []).length, 1);
+
+    const htmlOut = await copyFormat('html');
+    assert.match(htmlOut, /<details class="thinking-block"><summary>Thought for 8s<\/summary>/);
+    assert.match(htmlOut, /Consider Rayleigh scattering of short wavelengths\./);
+    assert.match(htmlOut, /Because of Rayleigh scattering\./);
+
+    const jsonOut = JSON.parse(await copyFormat('json'));
+    assert.equal(jsonOut.messages[1].content, 'Because of Rayleigh scattering.');
+    assert.equal(jsonOut.messages[1].thinking, 'Consider Rayleigh scattering of short wavelengths.');
+
+    const txtOut = await copyFormat('txt');
+    assert.match(txtOut, /Grok:\n\[Thinking\] \(Thought for 8s\)\nConsider Rayleigh scattering of short wavelengths\.\n\nBecause of Rayleigh scattering\./);
+
+    // Disable thinking in Settings and verify omission + Reset restoration
+    bar.querySelector('button[title="设置"]').click();
+    const toggle = doc.querySelector('#gxc-thinking');
+    assert.ok(toggle);
+    assert.equal(toggle.checked, true);
+    toggle.checked = false;
+    doc.querySelector('#gxc-save').click();
+    assert.equal(JSON.parse(f.store.get('gxc_includeThinking')), false);
+
+    const jsonOff = JSON.parse(await copyFormat('json'));
+    assert.equal('thinking' in jsonOff.messages[1], false);
+    assert.equal(jsonOff.messages[1].content, 'Because of Rayleigh scattering.');
+
+    bar.querySelector('button[title="设置"]').click();
+    doc.querySelector('#gxc-reset').click();
+    assert.equal(JSON.parse(f.store.get('gxc_includeThinking')), true);
+    assert.equal(f.errors.length, 0);
+  } finally {
+    f.cleanup();
+  }
+});
+
+test('Collapsed empty reasoning panels and standard chats skip thinking cleanly without DOM mutation', async () => {
+  const cases = [
+    {
+      name: 'Gemini collapsed empty thinking',
+      url: 'https://gemini.google.com/app/collapsed',
+      scriptSrc: geminiSrc,
+      prefix: 'gcc',
+      html: `<!doctype html><html><head></head><body><main><div class="conversation-container">
+        <user-query><div class="query-text">Hi</div></user-query>
+        <model-response>
+          <model-thoughts>
+            <button class="thoughts-header-button">Thought for 5s</button>
+            <div class="thoughts-content"></div>
+          </model-thoughts>
+          <message-content><div class="markdown markdown-main-panel"><p>Plain answer</p></div></message-content>
+        </model-response>
+      </div></main></body></html>`,
+    },
+    {
+      name: 'Grok collapsed empty thinking',
+      url: 'https://grok.com/c/collapsed',
+      scriptSrc: grokSrc,
+      prefix: 'gxc',
+      html: `<!doctype html><html><head></head><body><main>
+        <div id="response-1" class="message-row items-end" data-message-author-role="user"><div class="message-bubble">Hi</div></div>
+        <div id="response-2" class="message-row items-start" data-message-author-role="assistant">
+          <div class="thinking-container"><button>Thought for 5s</button><div class="thinking-content"></div></div>
+          <div class="response-content-markdown"><p>Plain answer</p></div>
+        </div>
+      </main></body></html>`,
+    },
+  ];
+
+  for (const c of cases) {
+    const f = await createFixture({ url: c.url, scriptSrc: c.scriptSrc, html: c.html });
+    try {
+      const doc = f.w.document;
+      let clicked = false;
+      const toggleBtn = doc.querySelector('main button');
+      toggleBtn.addEventListener('click', () => { clicked = true; });
+
+      const bar = doc.querySelector(`.${c.prefix}-bar`);
+      const select = bar.querySelector(`.${c.prefix}-select`);
+      const copyBtn = bar.querySelector(`.${c.prefix}-btn-primary`);
+
+      select.value = 'json';
+      select.dispatchEvent(new f.w.Event('change', { bubbles: true }));
+      copyBtn.click();
+      const rawJson = await waitFor(() => f.getClipboard());
+      const parsed = JSON.parse(rawJson);
+
+      assert.equal(clicked, false, `${c.name}: must not click page controls`);
+      assert.equal('thinking' in parsed.messages[1], false, `${c.name}: must omit empty thinking field`);
+      assert.equal(parsed.messages[1].content, 'Plain answer');
+      assert.ok(f.logs.some(l => /no rendered content/i.test(l)), `${c.name}: should log warning for empty collapsed thinking`);
+      assert.equal(f.errors.length, 0);
+    } finally {
+      f.cleanup();
+    }
   }
 });

@@ -70,6 +70,7 @@
     stripCitations:  true,
     autoScroll:      true,
     includeMeta:     true,
+    includeThinking: true,
     showPreview:     false,
     theme:           'auto',         // auto | light | dark
     toolbarMode:     'auto-hide',    // auto-hide | collapsible | always
@@ -458,8 +459,124 @@
     return clone;
   };
 
+  const THINKING_CONTAINER_SEL = [
+    '.thinking-container',
+    '[class*="thinking-container"]',
+    '[data-testid*="thinking"]',
+    '[data-testid*="thought"]',
+    '[data-testid*="reasoning"]',
+    '.thought-container',
+    '.reasoning-container',
+    '.think-container',
+    '[class*="thought-process"]',
+    '[class*="thinking-process"]',
+    '[class*="reasoning-block"]',
+    '.message-thinking',
+  ].join(', ');
+
+  const THINKING_CONTENT_SEL = [
+    '.thinking-content',
+    '.thought-content',
+    '.reasoning-content',
+    '[class*="thinking-content"]',
+    '[class*="thought-content"]',
+    '[class*="reasoning-content"]',
+    '.response-content-markdown',
+    '.markdown',
+    '.prose',
+  ].join(', ');
+
+  const THINKING_NOISE_SEL = [
+    'button',
+    '[role="button"]',
+    'summary',
+    '[class*="thinking-header"]',
+    '[class*="thought-header"]',
+    '[class*="reasoning-header"]',
+    '.sr-only',
+    '[aria-hidden="true"]',
+  ].join(', ');
+
+  const findThinkingContainer = (root) => {
+    if (!root) return null;
+    const matched = root.querySelector(THINKING_CONTAINER_SEL);
+    if (matched) return matched;
+    for (const det of root.querySelectorAll('details')) {
+      if (det.closest('.response-content-markdown')) continue;
+      const summaryText = cleanNBSP(det.querySelector('summary')?.textContent || '').trim();
+      if (/(?:thought|thinking|reason|思考|推理)/i.test(summaryText)) return det;
+    }
+    return null;
+  };
+
+  const extractThinkingLabel = (container) => {
+    if (!container) return 'Thinking';
+    const headerSels = [
+      '[class*="thinking-header"]',
+      '[class*="thought-header"]',
+      '[class*="reasoning-header"]',
+      'summary',
+      'button',
+      '[role="button"]',
+    ];
+    for (const sel of headerSels) {
+      for (const node of container.querySelectorAll(sel)) {
+        const text = cleanNBSP(node.textContent || '').replace(/\s+/g, ' ').trim();
+        if (!text || text.length > 80) continue;
+        const enMatch = text.match(/\b(?:thought|thinking|reasoned)\s+for\s+[\w\s.]+?(?=\s*[·|•]|$)/i);
+        if (enMatch) return enMatch[0].trim();
+        const zhMatch = text.match(/(?:已思考|思考了|思考用时|推理用时)\s*[\d.]+\s*(?:秒|分钟|分|ms|s|m)/i);
+        if (zhMatch) return zhMatch[0].trim();
+      }
+    }
+    return 'Thinking';
+  };
+
+  const extractThinking = (root, td, wantHTML = false) => {
+    const container = findThinkingContainer(root);
+    if (!container) return null;
+
+    const label = extractThinkingLabel(container);
+    const contentNode = container.querySelector(THINKING_CONTENT_SEL) || container;
+    const clone = prepareContentNode(contentNode);
+    if (!clone) {
+      warn('Collapsed Grok thinking block has no rendered content, skipping');
+      return null;
+    }
+    clone.querySelectorAll(THINKING_NOISE_SEL).forEach(e => e.remove());
+
+    if (wantHTML) {
+      if (!hasAssistantContent(clone)) {
+        warn('Collapsed Grok thinking block has no rendered content, skipping');
+        return null;
+      }
+      return { text: '', htmlNode: clone, label };
+    }
+
+    let text = '';
+    if (td) {
+      try {
+        let md = td.turndown(clone);
+        if (getSetting('stripCitations')) md = stripCites(md);
+        text = cleanupMD(md);
+      } catch (e) {
+        warn('Thinking Turndown failed:', e);
+        text = normalizeText(clone.innerText || clone.textContent || '');
+      }
+    } else {
+      text = normalizeText(clone.innerText || clone.textContent || '');
+    }
+
+    if (!text) {
+      warn('Collapsed Grok thinking block has no rendered content, skipping');
+      return null;
+    }
+
+    return { text, htmlNode: clone, label };
+  };
+
   /** 提取单条消息的内容节点 */
-  const getContentNode = (root) => {
+  const getContentNode = (root, excludeThinking = false) => {
     if (!root) return null;
     const selectors = [
       '.response-content-markdown',
@@ -472,8 +589,14 @@
       '[data-message-content]'
     ];
     for (const sel of selectors) {
-      const el = root.matches?.(sel) ? root : root.querySelector?.(sel);
-      if (el && (el.textContent || '').trim().length > 0) return el;
+      if (root.matches?.(sel) && (!excludeThinking || !root.closest(THINKING_CONTAINER_SEL))) {
+        if ((root.textContent || '').trim().length > 0) return root;
+      }
+      const candidates = root.querySelectorAll ? root.querySelectorAll(sel) : [];
+      for (const el of candidates) {
+        if (excludeThinking && el.closest(THINKING_CONTAINER_SEL)) continue;
+        if ((el.textContent || '').trim().length > 0) return el;
+      }
     }
     return root;
   };
@@ -488,9 +611,16 @@
   };
 
   const extractAssistantHTML = (root) => {
-    const content = getContentNode(root);
+    const content = getContentNode(root, true);
     const clone = prepareContentNode(content);
     if (!clone) return '';
+    try {
+      clone.querySelectorAll(THINKING_CONTAINER_SEL).forEach(el => el.remove());
+      clone.querySelectorAll('details').forEach(det => {
+        const s = cleanNBSP(det.querySelector('summary')?.textContent || '').trim();
+        if (/(?:thought|thinking|reason|思考|推理)/i.test(s)) det.remove();
+      });
+    } catch (e) { warn('extractAssistantHTML thinking cleanup:', e); }
     return clone;
   };
 
@@ -557,22 +687,33 @@
     return turns;
   };
 
+  const escapeHTML = (s) => (s || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+
   const extractAllTurns = (exportFormat = getSetting('exportFormat')) => {
     const wantHTML = exportFormat === 'html';
     const turns = findTurns();
+    const includeThinking = getSetting('includeThinking');
     const results = [];
     for (const t of turns) {
       const user = extractUserText(t.userEl);
+      const thought = includeThinking && t.modelEl ? extractThinking(t.modelEl, wantHTML ? null : turndownService, wantHTML) : null;
+      const thinking = thought ? thought.text : '';
+      const thinkingHTML = thought ? thought.htmlNode : null;
+      const thinkingLabel = thought ? thought.label : '';
       if (wantHTML) {
         const modelHTML = t.modelEl ? extractAssistantHTML(t.modelEl) : null;
-        if (user || hasAssistantContent(modelHTML)) {
-          results.push({ user, model: '', modelHTML });
+        if (user || hasAssistantContent(modelHTML) || hasAssistantContent(thinkingHTML)) {
+          results.push({ user, model: '', modelHTML, thinking, thinkingHTML, thinkingLabel });
         }
       } else {
         const modelNode = t.modelEl ? extractAssistantHTML(t.modelEl) : '';
         const model = modelNode ? assistantNodeToMarkdown(modelNode, turndownService) : '';
-        if (user || model) {
-          results.push({ user, model });
+        if (user || model || thinking) {
+          results.push({ user, model, thinking, thinkingHTML, thinkingLabel });
         }
       }
     }
@@ -668,7 +809,21 @@
 
     data.forEach(t => {
       if (t.user) { lines.push(S.qLabel); lines.push(''); lines.push(t.user); lines.push(''); }
-      if (t.model) { lines.push(S.aLabel); lines.push(''); lines.push(t.model); lines.push(''); }
+      if (t.model || (S.includeThinking && t.thinking)) {
+        lines.push(S.aLabel);
+        lines.push('');
+        if (S.includeThinking && t.thinking) {
+          const summary = escapeHTML(t.thinkingLabel || 'Thinking');
+          lines.push('<details>');
+          lines.push(`<summary>${summary}</summary>`);
+          lines.push('');
+          lines.push(t.thinking);
+          lines.push('');
+          lines.push('</details>');
+          lines.push('');
+        }
+        if (t.model) { lines.push(t.model); lines.push(''); }
+      }
       lines.push('---');
       lines.push('');
     });
@@ -679,26 +834,37 @@
   const genHTML = (data, resolvedTitle) => {
     const title = resolvedTitle || getTitle(data);
     const S = getAllSettings();
-    const escapeHTML = (s) => (s || '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
+    const hasThinking = S.includeThinking && data.some(t => hasAssistantContent(t.thinkingHTML) || t.thinking);
 
     let body = '';
     data.forEach(t => {
       if (t.user) {
         body += `<div class="msg user"><div class="role">🧑 User</div><div class="content">${escapeHTML(t.user).replace(/\n/g, '<br>')}</div></div>\n`;
       }
-      if (hasAssistantContent(t.modelHTML) || t.model) {
-        let html = '';
-        if (t.modelHTML && typeof t.modelHTML !== 'string') {
-          html = t.modelHTML.innerHTML;
-        } else {
-          const fallbackText = typeof t.modelHTML === 'string' && t.modelHTML ? t.modelHTML : t.model;
-          html = escapeHTML(fallbackText).replace(/\n/g, '<br>');
+      const hasTurnThinking = S.includeThinking && (hasAssistantContent(t.thinkingHTML) || t.thinking);
+      const hasTurnModel = hasAssistantContent(t.modelHTML) || t.model;
+      if (hasTurnModel || hasTurnThinking) {
+        let thinkingBlock = '';
+        if (hasTurnThinking) {
+          let thinkHtml = '';
+          if (t.thinkingHTML && typeof t.thinkingHTML !== 'string') {
+            thinkHtml = t.thinkingHTML.innerHTML;
+          } else {
+            thinkHtml = escapeHTML(t.thinking).replace(/\n/g, '<br>');
+          }
+          const summary = escapeHTML(t.thinkingLabel || 'Thinking');
+          thinkingBlock = `<details class="thinking-block"><summary>${summary}</summary><div class="thinking-body markdown-body">${thinkHtml}</div></details>`;
         }
-        body += `<div class="msg assistant"><div class="role">🤖 Grok</div><div class="content markdown-body">${html}</div></div>\n`;
+        let html = '';
+        if (hasTurnModel) {
+          if (t.modelHTML && typeof t.modelHTML !== 'string') {
+            html = t.modelHTML.innerHTML;
+          } else {
+            const fallbackText = typeof t.modelHTML === 'string' && t.modelHTML ? t.modelHTML : t.model;
+            html = escapeHTML(fallbackText).replace(/\n/g, '<br>');
+          }
+        }
+        body += `<div class="msg assistant"><div class="role">🤖 Grok</div>${thinkingBlock}<div class="content markdown-body">${html}</div></div>\n`;
       }
     });
 
@@ -709,6 +875,11 @@
       : S.theme === 'dark'
         ? darkVars
         : `${darkVars}\n  @media (prefers-color-scheme: light) { ${lightVars} }`;
+    const thinkingCSS = hasThinking ? `
+  details.thinking-block { margin:0 0 12px; border:1px solid var(--border); border-radius:10px; background:var(--bg); overflow:hidden; }
+  details.thinking-block summary { cursor:pointer; padding:8px 12px; font-size:0.85em; font-weight:600; color:var(--accent); user-select:none; }
+  details.thinking-block[open] summary { border-bottom:1px solid var(--border); }
+  details.thinking-block .thinking-body { padding:10px 14px; font-size:0.92em; color:var(--fg); opacity:0.88; }` : '';
 
     return `<!DOCTYPE html>
 <html lang="zh">
@@ -733,7 +904,7 @@
   .markdown-body code { background:rgba(249,115,22,0.12); padding:2px 6px; border-radius:4px; font-family:ui-monospace,monospace; }
   .markdown-body table { border-collapse:collapse; width:100%; margin:12px 0; }
   .markdown-body th, .markdown-body td { border:1px solid var(--border); padding:8px 12px; text-align:left; }
-  .markdown-body blockquote { border-left:3px solid var(--accent); margin:12px 0; padding:8px 16px; opacity:0.9; }
+  .markdown-body blockquote { border-left:3px solid var(--accent); margin:12px 0; padding:8px 16px; opacity:0.9; }${thinkingCSS}
 </style>
 </head>
 <body>
@@ -747,11 +918,16 @@ ${body}
   };
 
   const genJSON = (data, resolvedTitle) => {
+    const S = getAllSettings();
     const messages = [];
     let idx = 0;
     for (const t of data) {
       if (t.user)  messages.push({ index: ++idx, role: 'user', content: t.user });
-      if (t.model) messages.push({ index: ++idx, role: 'assistant', content: t.model });
+      if (t.model || (S.includeThinking && t.thinking)) {
+        const entry = { index: ++idx, role: 'assistant', content: t.model || '' };
+        if (S.includeThinking && t.thinking) entry.thinking = t.thinking;
+        messages.push(entry);
+      }
     }
     return JSON.stringify({
       title: resolvedTitle || getTitle(data),
@@ -776,7 +952,18 @@ ${body}
     lines.push('');
     data.forEach(t => {
       if (t.user) { lines.push('User:'); lines.push(t.user); lines.push(''); }
-      if (t.model) { lines.push('Grok:'); lines.push(t.model); lines.push(''); }
+      if (t.model || (S.includeThinking && t.thinking)) {
+        lines.push('Grok:');
+        if (S.includeThinking && t.thinking) {
+          const label = t.thinkingLabel && t.thinkingLabel !== 'Thinking'
+            ? `[Thinking] (${t.thinkingLabel})`
+            : '[Thinking]';
+          lines.push(label);
+          lines.push(t.thinking);
+          lines.push('');
+        }
+        if (t.model) { lines.push(t.model); lines.push(''); }
+      }
       lines.push('-'.repeat(50));
       lines.push('');
     });
@@ -1747,6 +1934,7 @@ ${body}
           makeToggleRow('gxc-cite', '清理引用标记', '移除引用脚注等残留符号', S.stripCitations),
           makeToggleRow('gxc-scroll', '自动滚动加载', '导出前自动滚动加载完整对话历史', S.autoScroll),
           makeToggleRow('gxc-meta', '包含元数据', '在导出内容中包含导出时间、来源 URL、消息数', S.includeMeta),
+          makeToggleRow('gxc-thinking', '包含思考过程', '导出 Grok Think Mode 的推理过程（折叠块）', S.includeThinking),
           makeToggleRow('gxc-preview', '导出前预览', '点击复制/下载时先弹出预览确认', S.showPreview),
         ),
         el('div', { className: 'gxc-modal-footer' }, resetBtn, saveBtn),
@@ -1796,6 +1984,7 @@ ${body}
       setSetting('stripCitations', overlay.querySelector('#gxc-cite').checked);
       setSetting('autoScroll', overlay.querySelector('#gxc-scroll').checked);
       setSetting('includeMeta', overlay.querySelector('#gxc-meta').checked);
+      setSetting('includeThinking', overlay.querySelector('#gxc-thinking').checked);
       setSetting('showPreview', overlay.querySelector('#gxc-preview').checked);
       if (formatSelect) formatSelect.value = fmt;
       hoverExpanded = false;
