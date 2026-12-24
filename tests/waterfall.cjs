@@ -507,6 +507,50 @@ const stitchTests = [
       uiRoot(e).querySelector('#minis-x-waterfall-button').click();
       assert.equal(e.w.document.documentElement.dataset.xWaterfallOpen, '1');
     }
+  },
+  {
+    name: 'x-web repost with data-href and data-engagement-action="like" collects photo and supports DOM like fallback',
+    html: `
+      <div role="link" data-href="/nanamonaneco/status/2130784566428446787">
+        <article id="outer">
+          <div>reposted</div>
+          <article id="inner">
+            <a href="/nanamonaneco/status/2130784566428446787">4小时</a>
+            <a data-engagement-action="media" href="/nanamonaneco/status/2130784566428446787/photo/1">
+              ${media('XWEB1')}
+            </a>
+            <button data-engagement-action="like" id="xweb-like">Like</button>
+          </article>
+        </article>
+      </div>
+    `,
+    async check(e) {
+      let clicked = 0;
+      e.w.document.getElementById('xweb-like').addEventListener('click', () => { clicked++; });
+      const c = card(e);
+      assert.ok(c);
+      assert.equal(c.dataset.tweetId, '2130784566428446787');
+      await like(e);
+      assert.equal(clicked, 1);
+      assert.equal(active(e), true);
+    }
+  },
+  {
+    name: 'x-web quoted article inside [data-navigation-stop] does not inherit outer data-href',
+    html: `
+      <div role="link" data-href="/alice/status/11111">
+        <article id="alice">
+          <div data-navigation-stop="">
+            <article id="quoted">
+              ${media('QUOTED_UNLINKED')}
+            </article>
+          </div>
+        </article>
+      </div>
+    `,
+    async check(e) {
+      assert.equal(card(e), null);
+    }
   }
 ];
 

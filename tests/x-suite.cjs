@@ -1021,3 +1021,58 @@ test('X Enhancement Suite injects TG button on x-web photo tweets when telegramO
     dom.window.close();
   }
 });
+
+test('X Enhancement Suite matches pro.x.com and extracts x-web data-href handle in screenshot footer', async () => {
+  assert.match(suiteSource, /\/\/ @match\s+https:\/\/pro\.x\.com\/\*/);
+  const { dom, w } = bootSuite(
+    `
+      <div role="link" data-href="/xweb_artist/status/2130784566428446787">
+        <article style="background-color: rgb(255, 255, 255);">
+          <div lang="en">x-web screenshot test</div>
+          <a data-engagement-action="media" href="/xweb_artist/status/2130784566428446787/photo/1">
+            <img src="https://pbs.twimg.com/media/XWEBSHOT?format=jpg&name=large" />
+          </a>
+          <div role="group" data-rxr-group=""></div>
+        </article>
+      </div>
+    `,
+    { screenshotButton: true, screenshotFooter: true, telegramBotButton: false },
+  );
+  try {
+    const tracker = {
+      gradStops: [],
+      radialGrads: [],
+      texts: [],
+      stats: { patterns: 0, arcs: 0, strokeRects: 0 },
+      svgDataUrl: null,
+      getImageData: null,
+    };
+    w.GM_xmlhttpRequest = (opts) => opts.onerror?.(new Error('offline'));
+    w.Image = class MockImage {
+      set src(value) {
+        this._src = value;
+        if (typeof this.onload === 'function') this.onload();
+      }
+      get src() {
+        return this._src;
+      }
+    };
+    Object.defineProperty(w.HTMLImageElement.prototype, 'complete', { value: true, configurable: true });
+    w.HTMLCanvasElement.prototype.getContext = () => createMockCanvasContext(tracker);
+    w.HTMLCanvasElement.prototype.toBlob = (cb, mime) => cb(new w.Blob(['ok'], { type: mime }));
+    w.HTMLAnchorElement.prototype.click = () => {};
+    w.URL.createObjectURL = () => 'blob:xweb-test';
+    w.URL.revokeObjectURL = () => {};
+    w.html2canvas = async () => {
+      throw new w.DOMException('The operation is insecure.', 'SecurityError');
+    };
+
+    const btn = w.document.querySelector('.tm-screenshot-btn');
+    assert.ok(btn);
+    btn.click();
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    assert.ok(tracker.texts.some((t) => t.text === '@xweb_artist'));
+  } finally {
+    dom.window.close();
+  }
+});

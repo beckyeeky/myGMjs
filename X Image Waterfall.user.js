@@ -3,7 +3,7 @@
 // @namespace    https://github.com/beckyeeky/myGMjs
 // @author       beckyeeky
 // @license      MIT
-// @version      0.10.0
+// @version      0.10.1
 // @description  面向 Tampermonkey 的 X 图片瀑布流；同推文多图同行仿原生拼接，恢复按需 GraphQL Like，支持一键推送至 Telegram Bot，不拦截 X 启动请求。
 // @homepageURL  https://github.com/beckyeeky/myGMjs
 // @supportURL   https://github.com/beckyeeky/myGMjs/issues
@@ -12,6 +12,8 @@
 // @require      https://raw.githubusercontent.com/beckyeeky/myGMjs/main/dist/x-like-adapter.js
 // @match        https://x.com/*
 // @match        https://twitter.com/*
+// @match        https://pro.x.com/*
+// @match        https://pro.twitter.com/*
 // @grant        GM_openInTab
 // @grant        GM_registerMenuCommand
 // @grant        GM_getValue
@@ -170,14 +172,14 @@
   function statusInfo(href) {
     try {
       const url = new URL(href, location.href);
-      if (url.protocol !== 'https:' || !/^(?:www\.)?(?:x\.com|twitter\.com)$/.test(url.hostname)) return null;
+      if (url.protocol !== 'https:' || !/^(?:(?:www|pro)\.)?(?:x\.com|twitter\.com)$/.test(url.hostname)) return null;
       const match = url.pathname.match(/^\/(?:[^/]+|i\/web)\/status\/(\d{5,25})(?:\/photo\/(\d+))?\/?$/);
       return match ? {id: match[1], href: url.href, photo: !!match[2], photoIndex: match[2] ? Number(match[2]) : 0} : null;
     } catch (_) { return null; }
   }
   function inQuote(node, article) {
     for (let parent = node.parentElement; parent && parent !== article; parent = parent.parentElement) {
-      if (parent.matches('[role="link"], article')) return true;
+      if (parent.matches('[role="link"], article, [data-navigation-stop]')) return true;
     }
     return false;
   }
@@ -191,7 +193,15 @@
       if (main && main.id !== status.id) return null;
       main = status;
     }
-    return main;
+    if (main) return main;
+    // X new x-web frontend omits <time> and places the tweet permalink on an outer [data-href*="/status/"] wrapper.
+    const host = article.closest('[data-href*="/status/"]');
+    const navStop = article.closest('[data-navigation-stop]');
+    if (host && (!navStop || navStop.contains(host))) {
+      const status = statusInfo(host.getAttribute('data-href') || '');
+      if (status && !status.photo) return status;
+    }
+    return null;
   }
   function imageStatus(image, article) {
     if (image.closest('article') !== article) return null;
@@ -204,16 +214,14 @@
     }
     return inQuote(image, article) ? null : mainStatus(article);
   }
-  function currentArticle(id) {
+  function currentLikeButton(id) {
     for (const article of document.querySelectorAll('article')) {
-      if (mainStatus(article)?.id === id) return article;
+      if (mainStatus(article)?.id !== id) continue;
+      const button = [...article.querySelectorAll('[data-testid="like"], [data-engagement-action="like"]')].find(btn =>
+        btn.closest('article') === article && !inQuote(btn, article));
+      if (button) return button;
     }
     return null;
-  }
-  function currentLikeButton(id) {
-    const article = currentArticle(id);
-    return article && [...article.querySelectorAll('[data-testid="like"]')].find(button =>
-      button.closest('article') === article && !inQuote(button, article));
   }
   async function like(entry, likeButton, event) {
     event.preventDefault(); event.stopPropagation();
@@ -251,7 +259,7 @@
   function canonicalTweetUrl(href) {
     try {
       const url = new URL(href, location.href);
-      if (url.protocol !== 'https:' || !/^(?:www\.)?(?:x\.com|twitter\.com)$/.test(url.hostname)) return null;
+      if (url.protocol !== 'https:' || !/^(?:(?:www|pro)\.)?(?:x\.com|twitter\.com)$/.test(url.hostname)) return null;
       const match = url.pathname.match(/^\/(i\/web|[^/]+)\/status\/(\d{5,25})(?:\/photo\/\d+)?\/?$/);
       return match ? `https://x.com/${match[1]}/status/${match[2]}` : null;
     } catch (_) { return null; }

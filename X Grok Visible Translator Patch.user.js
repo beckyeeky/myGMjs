@@ -5,7 +5,7 @@
 // @name:ja      X Grok 自動翻訳（ネイティブ優先）
 // @name:ko      X Grok 자동 번역 (기본 번역 우선)
 // @namespace    ben/x-grok-visible-translator
-// @version      1.1.1
+// @version      1.2.0
 // @description  Translates visible posts into X's interface language (or a custom target language), preferring X's native control, and rewrites Grok translation dst_lang requests in one unified hook.
 // @description:zh-TW 僅翻譯可視貼文；可跟隨 X 介面語言或自訂目標語言，優先使用 X 原生翻譯，並統一改寫 Grok 翻譯請求語言。
 // @description:zh-CN 仅翻译可见帖子；可跟随 X 界面语言或自定义目标语言，优先使用 X 原生翻译，并统一改写 Grok 翻译请求目标语言。
@@ -13,6 +13,8 @@
 // @description:ko 보이는 게시물만 X 표시 언어(또는 사용자 지정 언어)로 번역하며, X 기본 번역을 우선 사용합니다.
 // @match        https://x.com/*
 // @match        https://twitter.com/*
+// @match        https://pro.x.com/*
+// @match        https://pro.twitter.com/*
 // @match        https://grok.com/*
 // @grant        none
 // @run-at       document-start
@@ -243,7 +245,7 @@
           ? input.url
           : input?.url || String(input);
 
-      if (/api\.x\.com|twitter\.com\/i\/api/.test(url)) {
+      if (/api\.x\.com|(?:x|twitter)\.com\/i\/api/.test(url)) {
         captureHeaders(typeof Request !== 'undefined' && input instanceof Request ? input.headers : null);
         captureHeaders(init?.headers);
       }
@@ -313,7 +315,7 @@
 
     XMLHttpRequest.prototype.send = function (body) {
       const url = this.__xTranslateUrl || '';
-      if (/api\.x\.com|twitter\.com\/i\/api/.test(url)) {
+      if (/api\.x\.com|(?:x|twitter)\.com\/i\/api/.test(url)) {
         captureHeaders(this.__xTranslateHeaders);
       }
 
@@ -341,10 +343,20 @@
   function tweetIdFor(textNode) {
     if (textNode.dataset.xGrokTweetId) return textNode.dataset.xGrokTweetId;
     const article = textNode.closest('article');
+    // Quoted posts live in a nested link card or x-web [data-navigation-stop] with their own status link.
+    const card = textNode.closest('[role="link"]');
+    const scope = card && article && card !== article && article.contains(card) ? card : article;
     const match =
-      article?.querySelector('time')?.closest('a[href*="/status/"]')?.getAttribute('href')?.match(/\/status\/(\d+)/) ||
-      article?.querySelector('a[href*="/status/"]')?.getAttribute('href')?.match(/\/status\/(\d+)/);
+      scope?.querySelector('time')?.closest('a[href*="/status/"]')?.getAttribute('href')?.match(/\/status\/(\d+)/) ||
+      scope?.querySelector('a[href*="/status/"]')?.getAttribute('href')?.match(/\/status\/(\d+)/);
     if (match) return (textNode.dataset.xGrokTweetId = match[1]);
+    // X new x-web frontend: outer status wrapper may carry data-href="/user/status/<id>" without <time>.
+    const hostDataHrefEl = article?.closest?.('[data-href*="/status/"]');
+    const navStop = article?.closest?.('[data-navigation-stop]');
+    if (hostDataHrefEl && (!navStop || navStop.contains(hostDataHrefEl))) {
+      const hostMatch = (hostDataHrefEl.getAttribute('data-href') || '').match(/\/status\/(\d+)/);
+      if (hostMatch) return (textNode.dataset.xGrokTweetId = hostMatch[1]);
+    }
     // Last-resort compatibility path; X changes this private React shape often.
     for (let node = textNode, depth = 0; node && depth++ < 8; node = node.parentElement) {
       const key = Object.keys(node).find((name) => name.startsWith('__reactFiber$'));
@@ -363,10 +375,15 @@
   }
 
   function hasNativeTranslation(article) {
-    const originals = new Set(Object.values(UI_LABELS).map((labels) => labels.original));
-    return [...(article?.querySelectorAll('button, [role="button"], span') || [])].some((node) =>
-      originals.has((node.getAttribute('aria-label') || node.textContent || '').trim()),
+    const nativeStates = new Set(
+      Object.values(UI_LABELS).flatMap((labels) => [labels.original, labels.translate]),
     );
+    return [...(article?.querySelectorAll('button, [role="button"], span') || [])].some((node) => {
+      if (node.closest('[data-x-grok-toggle]')) return false;
+      const aria = (node.getAttribute('aria-label') || '').trim();
+      const text = (node.textContent || '').trim();
+      return nativeStates.has(aria) || nativeStates.has(text);
+    });
   }
 
   function shouldTranslate(node) {
@@ -405,15 +422,15 @@
     const cacheId = `${lang}:${id}`;
     const cached = state.cache.get(cacheId);
     if (cached && cached.at > Date.now() - SETTINGS.cacheTtlMs) return cached.text;
-    const headers = {
-      authorization: state.headers.authorization || `Bearer ${decodeURIComponent(FALLBACK_BEARER)}`,
-      'content-type': 'text/plain;charset=UTF-8',
-      'x-csrf-token': state.headers['x-csrf-token'] || csrfCookie(),
-      'x-twitter-active-user': 'yes',
-      'x-twitter-client-language': lang,
-      ...state.headers,
-    };
     for (let attempt = 0; attempt < 3; attempt++) {
+      const headers = {
+        authorization: state.headers.authorization || `Bearer ${decodeURIComponent(FALLBACK_BEARER)}`,
+        'content-type': 'text/plain;charset=UTF-8',
+        'x-csrf-token': state.headers['x-csrf-token'] || csrfCookie(),
+        'x-twitter-active-user': 'yes',
+        'x-twitter-client-language': lang,
+        ...state.headers,
+      };
       const response = await fetch(API_URL, {
         method: 'POST',
         credentials: 'include',
@@ -429,6 +446,11 @@
           saveCache();
           return text;
         }
+      }
+      // Captured headers can go stale (e.g., csrf rotation); drop and retry once with fallback headers.
+      if ([401, 403].includes(response.status) && attempt === 0) {
+        state.headers = {};
+        continue;
       }
       if (response.status === 429) {
         state.cooldownUntil = Math.max(state.cooldownUntil, Date.now() + 5_000 + Math.floor(Math.random() * 2_000));
@@ -589,13 +611,32 @@
     pump();
   }
 
+  // Only match the initial "Translate post" control, not "Show translation",
+  // so clicking X's "Show original" does not bounce back to translation.
+  const NATIVE_TRANSLATE_LABELS = new Set([
+    'Translate post',
+    '翻譯貼文',
+    '翻译帖子',
+    '投稿を翻訳',
+    '게시물 번역하기',
+    '게시물 번역',
+  ]);
+  const TEXT_SELECTOR = '[data-testid="tweetText"], article div[lang]';
+
   function nativeTranslateButton(article) {
-    const translations = new Set([...Object.values(UI_LABELS).map((labels) => labels.translate), 'Translate post']);
-    const buttons = [...article.querySelectorAll('button[aria-label], [role="button"][aria-label]')];
-    const known = buttons.find((button) => translations.has((button.getAttribute('aria-label') || '').trim()));
+    if (!article) return null;
+    const buttons = [...article.querySelectorAll('button, [role="button"]')].filter(
+      (button) => !button.closest('[data-x-grok-toggle]'),
+    );
+    const known = buttons.find(
+      (button) =>
+        NATIVE_TRANSLATE_LABELS.has((button.getAttribute('aria-label') || '').trim()) ||
+        NATIVE_TRANSLATE_LABELS.has((button.textContent || '').trim()),
+    );
     if (known) return known;
     const text = article.querySelector('[data-testid="tweetText"]');
     return buttons.find((button) => {
+      if (!button.hasAttribute('aria-label')) return false;
       const control = button.parentElement;
       return control?.querySelector('svg') && control.parentElement === text?.parentElement;
     });
@@ -621,7 +662,9 @@
       cursor: 'pointer',
       font: 'inherit',
     });
-    button.onclick = () => {
+    button.onclick = (event) => {
+      event.preventDefault();
+      event.stopPropagation();
       const version = state.versions.get(node);
       if (!version) return;
       version.showingOriginal = !version.showingOriginal;
@@ -659,10 +702,25 @@
       if (!node.dataset.xGrokState) node.dataset.xGrokState = 'skip';
       return;
     }
-    const button = nativeTranslateButton(node.closest('article'));
+    const article = node.closest('article');
+    const button = nativeTranslateButton(article);
     if (!button) return enqueue(node);
     node.dataset.xGrokState = 'native';
+    const before = node.textContent || '';
     button.click();
+    setTimeout(() => {
+      if (!node.isConnected || node.dataset.xGrokState !== 'native') return;
+      const worked =
+        hasNativeTranslation(article) ||
+        (node.textContent || '') !== before ||
+        (node.lang || '').toLowerCase().startsWith(targetLang().split('-')[0].toLowerCase());
+      if (worked) {
+        node.dataset.xGrokState = 'done';
+      } else {
+        delete node.dataset.xGrokState;
+        enqueue(node);
+      }
+    }, 2_500);
   }
 
   function cancel(node) {
@@ -699,10 +757,17 @@
   }
 
   function scan(root) {
-    if (typeof Element !== 'undefined' && root instanceof Element && root.matches?.('[data-testid="tweetText"]')) {
-      observe(root);
+    const found = new Set();
+    if (typeof Element !== 'undefined' && root instanceof Element && root.matches?.(TEXT_SELECTOR)) {
+      found.add(root);
     }
-    root.querySelectorAll?.('[data-testid="tweetText"]').forEach(observe);
+    root.querySelectorAll?.(TEXT_SELECTOR).forEach((node) => found.add(node));
+    for (const node of found) {
+      // Keep only the outermost text container per post; skip name/header areas.
+      if ([...found].some((other) => other !== node && other.contains(node))) continue;
+      if (!node.closest('article') || node.closest('[data-testid="User-Name"]')) continue;
+      observe(node);
+    }
   }
 
   function queueScan(root) {
@@ -971,7 +1036,8 @@
       const article = more?.closest('article');
       if (!article) return;
       setTimeout(() => {
-        article.querySelectorAll('[data-testid="tweetText"]').forEach((node) => {
+        article.querySelectorAll(TEXT_SELECTOR).forEach((node) => {
+          if (node.closest('[data-testid="User-Name"]')) return;
           state.versions.delete(node);
           node.parentElement?.querySelector(':scope > [data-x-grok-toggle]')?.remove();
           delete node.dataset.xGrokState;
