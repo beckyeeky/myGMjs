@@ -63,7 +63,7 @@ function installStrictTrustedTypes(w) {
   };
 }
 
-async function createFixture({ url, html, scriptSrc, title }) {
+async function createFixture({ url, html, scriptSrc, title, evaluateTurndownRules = false }) {
   const dom = new JSDOM(html, { url, runScripts: 'outside-only' });
   const w = dom.window;
   if (title) w.document.title = title;
@@ -92,13 +92,26 @@ async function createFixture({ url, html, scriptSrc, title }) {
   w.GM_setValue = (k, v) => { store.set(k, v); };
   w.GM_setClipboard = (text) => { clipboardText = text; };
 
+  const turndownRules = [];
   w.TurndownService = class {
     use() { return this; }
-    addRule() { return this; }
+    addRule(name, rule) { turndownRules.push({ name, rule }); return this; }
     turndown(node) {
       assert.equal(typeof node, 'object');
       assert.ok(node && node.nodeType, 'TurndownService.turndown must receive a DOM node');
-      return (node.textContent || '').trim();
+      if (!evaluateTurndownRules) return (node.textContent || '').trim();
+      const render = (n) => {
+        if (n.nodeType === 3) return n.nodeValue || '';
+        if (n.nodeType !== 1) return '';
+        for (const { rule } of turndownRules) {
+          const matched = typeof rule.filter === 'function'
+            ? rule.filter(n)
+            : (typeof rule.filter === 'string' && n.tagName.toLowerCase() === rule.filter.toLowerCase());
+          if (matched) return rule.replacement(n.textContent || '', n);
+        }
+        return Array.from(n.childNodes).map(render).join('');
+      };
+      return render(node).trim();
     }
   };
   w.TurndownPluginGfm = {};
@@ -518,6 +531,175 @@ test('Gemini Chat Copier is disabled on /agent subpages (direct load and SPA nav
     f.w.dispatchEvent(new f.w.PopStateEvent('popstate'));
     const remounted = await waitFor(() => doc.querySelector('.gcc-bar'));
     assert.ok(remounted, 'toolbar should remount when navigating back to /app');
+    assert.equal(f.errors.length, 0);
+  } finally {
+    f.cleanup();
+  }
+});
+
+test('Gemini Chat Copier v3.3.0 supports /u/*/app, /gem/*, /share/*, query-text-line, model-thoughts filtering, code-block & math-block', async () => {
+  for (const pat of [
+    /\/\/\s*@match\s+https:\/\/gemini\.google\.com\/u\/\*\/app\b/,
+    /\/\/\s*@match\s+https:\/\/gemini\.google\.com\/u\/\*\/app\/\*/,
+    /\/\/\s*@match\s+https:\/\/gemini\.google\.com\/gem\/\*/,
+    /\/\/\s*@match\s+https:\/\/gemini\.google\.com\/u\/\*\/gem\/\*/,
+    /\/\/\s*@match\s+https:\/\/gemini\.google\.com\/share\/\*/,
+    /\/\/\s*@match\s+https:\/\/gemini\.google\.com\/u\/\*\/share\/\*/,
+  ]) {
+    assert.match(geminiSrc, pat);
+  }
+
+  const f = await createFixture({
+    url: 'https://gemini.google.com/u/1/gem/abc123/chat456',
+    title: 'Google Gemini',
+    scriptSrc: geminiSrc,
+    evaluateTurndownRules: true,
+    html: `<!doctype html><html><head></head><body>
+      <div class="conversation-title">Quantum Notes</div>
+      <main>
+        <div class="conversation-container">
+          <user-query>
+            <div class="query-text">
+              <p class="query-text-line">First paragraph</p>
+              <p class="query-text-line">Second paragraph</p>
+            </div>
+          </user-query>
+          <model-response>
+            <model-thoughts><div class="markdown"><p>Hidden chain of thought</p></div></model-thoughts>
+            <message-content>
+              <div class="markdown markdown-main-panel">
+                <p>Result: <span class="math-inline" data-math="E=mc^2">E=mc2</span></p>
+                <div class="math-block" data-math="\\int_0^1 x\\,dx = \\frac{1}{2}">integral</div>
+                <code-block>
+                  <div class="code-block-decoration"><span>c++</span><button>Copy code</button></div>
+                  <pre><code>int main() { return 0; }</code></pre>
+                </code-block>
+                <model-response-disclaimers>Disclaimer text</model-response-disclaimers>
+              </div>
+            </message-content>
+          </model-response>
+        </div>
+      </main>
+    </body></html>`,
+  });
+
+  try {
+    const doc = f.w.document;
+    const copyBtn = doc.querySelector('.gcc-btn-primary');
+    copyBtn.click();
+    const copied = await waitFor(() => f.getClipboard());
+
+    assert.match(copied, /title: "Quantum Notes"/);
+    assert.match(copied, /First paragraph\nSecond paragraph/);
+    assert.doesNotMatch(copied, /Hidden chain of thought/);
+    assert.doesNotMatch(copied, /Disclaimer text/);
+    assert.match(copied, /\$E=mc\^2\$/);
+    assert.match(copied, /\$\$\\int_0\^1 x\\,dx = \\frac\{1\}\{2\}\$\$/);
+    assert.match(copied, /```c\+\+\nint main\(\) \{ return 0; \}\n```/);
+    assert.equal(f.errors.length, 0);
+  } finally {
+    f.cleanup();
+  }
+});
+
+test('Grok Chat Copier v1.3.0 supports live StyleX DOM, data-no-copy/data-copy-skip stripping, code-card, and data-desktop-ui theme', async () => {
+  const f = await createFixture({
+    url: 'https://grok.com/c/stylex-chat',
+    title: 'StyleX Chat - Grok',
+    scriptSrc: grokSrc,
+    evaluateTurndownRules: true,
+    html: `<!doctype html><html data-desktop-ui="dark"><head></head><body>
+      <main>
+        <div id="response-hidden" hidden>
+          <div data-message-bubble="" data-testid="user-message">Should be skipped</div>
+        </div>
+        <div id="response-u1" data-user-message-row="" class="grok-78zum5 grok-dt5ytf">
+          <div role="article" data-testid="user-message" data-message-bubble="" class="grok-bubble">
+            <h2 id="turn-heading-u1" data-no-copy="true">You</h2>
+            <div>Explain quicksort</div>
+          </div>
+          <div data-testid="user-message-actions"><button>Edit</button></div>
+        </div>
+        <div id="response-a1" class="grok-78zum5 grok-dt5ytf">
+          <div role="article" data-testid="assistant-message" data-message-bubble="" class="grok-bubble">
+            <h2 id="turn-heading-a1" data-no-copy="true">Grok</h2>
+            <p>Quicksort is fast.<a data-copy-skip="" data-no-copy="" href="https://example.com">example.com</a></p>
+            <div data-markdown-code="" data-code-card="" dir="ltr">
+              <div><span>python</span><div><button>Copy code</button></div></div>
+              <pre><code>def qs(a): return a</code></pre>
+            </div>
+            <div data-streamdown="code-block" data-language="bash">
+              <div data-streamdown="code-block-header"><span>bash</span></div>
+              <pre><code>echo hi</code></pre>
+            </div>
+          </div>
+          <div data-testid="response-footer-actions"><button>Regenerate</button></div>
+        </div>
+      </main>
+    </body></html>`,
+  });
+
+  try {
+    const doc = f.w.document;
+    const bar = doc.querySelector('.gxc-bar');
+    assert.ok(bar);
+    assert.equal(bar.dataset.theme, 'dark', 'data-desktop-ui="dark" should be detected');
+    assert.equal(bar.getAttribute('data-rx-ignore'), '1', 'toolbar should opt out of X Minimal Reading Mode');
+
+    const copyBtn = bar.querySelector('.gxc-btn-primary');
+    copyBtn.click();
+    const copied = await waitFor(() => f.getClipboard());
+
+    assert.doesNotMatch(copied, /Should be skipped/);
+    assert.match(copied, /## 🧑 Q:\n\nExplain quicksort/);
+    assert.match(copied, /## 🤖 A:\n\nQuicksort is fast\./);
+    assert.doesNotMatch(copied, /\bYou\b/);
+    assert.doesNotMatch(copied, /example\.com/);
+    assert.doesNotMatch(copied, /Regenerate/);
+    assert.match(copied, /```python\ndef qs\(a\): return a\n```/);
+    assert.match(copied, /```bash\necho hi\n```/);
+    assert.equal(f.errors.length, 0);
+  } finally {
+    f.cleanup();
+  }
+});
+
+test('Grok Chat Copier unmounts on x.com SPA navigation away from /i/grok and remounts on return', async () => {
+  const f = await createFixture({
+    url: 'https://x.com/i/grok?conversation=999',
+    title: 'Grok / X',
+    scriptSrc: grokSrc,
+    html: `<!doctype html><html><head></head><body><main>
+      <div id="response-1" data-user-message-row=""><div data-message-bubble="" data-testid="user-message">Hi</div></div>
+      <div id="response-2"><div data-message-bubble="" data-testid="assistant-message">Hello from X Grok</div></div>
+    </main></body></html>`,
+  });
+
+  try {
+    const doc = f.w.document;
+    assert.ok(doc.querySelector('.gxc-bar'), 'toolbar should mount on x.com/i/grok');
+
+    // Open settings modal then navigate away to /home
+    doc.querySelector('.gxc-bar button[title="设置"]').click();
+    const overlay = doc.querySelector('.gxc-overlay');
+    assert.ok(overlay);
+    assert.equal(overlay.getAttribute('data-rx-ignore'), '1');
+
+    f.w.history.pushState({}, '', '/home');
+    f.w.dispatchEvent(new f.w.PopStateEvent('popstate'));
+    await waitFor(() => !doc.querySelector('.gxc-bar'));
+    assert.equal(doc.querySelector('.gxc-bar'), null, 'toolbar must unmount on x.com/home');
+    assert.equal(doc.querySelector('.gxc-overlay'), null, 'overlay must close on x.com/home');
+
+    // Keep-alive must NOT remount on /home
+    await tick(60);
+    assert.equal(doc.querySelector('.gxc-bar'), null);
+
+    // Navigating back to /i/grok remounts cleanly
+    f.w.history.pushState({}, '', '/i/grok');
+    f.w.dispatchEvent(new f.w.PopStateEvent('popstate'));
+    const remounted = await waitFor(() => doc.querySelector('.gxc-bar'));
+    assert.ok(remounted, 'toolbar should remount when returning to /i/grok');
     assert.equal(f.errors.length, 0);
   } finally {
     f.cleanup();

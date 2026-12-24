@@ -2,14 +2,20 @@
 // @name         Gemini Chat Copier - 一键复制对话
 // @name:zh-CN   Gemini 对话一键复制助手
 // @namespace    https://github.com/beckyeeky/AI-Chat-Export
-// @version      3.2.0
+// @version      3.3.0
 // @author       AI-Chat-Export
 // @description  Export Gemini conversations as Markdown/HTML/JSON/TXT/PNG. Auto-scroll, LaTeX, code blocks, tables, settings, preview.
 // @description:zh-CN 一键导出 Gemini 对话为 Markdown/HTML/JSON/TXT/截图，支持设置/预览/自动滚动
 // @license      MIT
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=gemini.google.com
-// @match        https://gemini.google.com/app/*
 // @match        https://gemini.google.com/app
+// @match        https://gemini.google.com/app/*
+// @match        https://gemini.google.com/u/*/app
+// @match        https://gemini.google.com/u/*/app/*
+// @match        https://gemini.google.com/gem/*
+// @match        https://gemini.google.com/u/*/gem/*
+// @match        https://gemini.google.com/share/*
+// @match        https://gemini.google.com/u/*/share/*
 // @exclude      https://gemini.google.com/agent
 // @exclude      https://gemini.google.com/agent/*
 // @exclude      https://gemini.google.com/u/*/agent
@@ -103,11 +109,38 @@
 
     // 代码块
     td.addRule('geminiCodeBlock', {
-      filter: (n) => n.nodeName === 'CODE-BLOCK' || n.tagName === 'PRE',
+      filter: (n) => {
+        if (!n || n.nodeType !== 1) return false;
+        if (n.nodeName === 'CODE-BLOCK' || n.tagName === 'PRE') return true;
+        return !!(n.classList && n.classList.contains('code-block'));
+      },
       replacement: (_c, node) => {
-        const codeEl = node.querySelector('code') || node;
-        const lang = (codeEl.className || '').match(/language-(\w+)/)?.[1] || node.getAttribute('data-language') || '';
-        return '\n\n```' + lang + '\n' + (codeEl.textContent || '').trim() + '\n```\n\n';
+        const codeEl = node.querySelector('pre code') || node.querySelector('code') || node.querySelector('pre') || node;
+        let lang = (codeEl.className || '').match(/language-([\w+#.-]+)/)?.[1] || node.getAttribute('data-language') || '';
+        if (!lang && node.querySelector) {
+          const dec = node.querySelector('.code-block-decoration span, .code-block-decoration [class*="language"], [data-language]');
+          const raw = (dec?.getAttribute?.('data-language') || dec?.textContent || '').trim();
+          if (raw && raw.length <= 24 && /^[A-Za-z][\w+#.\- ]*$/.test(raw) && !/copy|wrap|download|run|复制/i.test(raw)) {
+            lang = raw.replace(/\s+/g, '');
+          }
+        }
+        const text = (codeEl.textContent || '').replace(/\r\n/g, '\n').replace(/^\n+|\s+$/g, '');
+        return '\n\n```' + lang + '\n' + text + '\n```\n\n';
+      }
+    });
+    // Gemini math-block / math-inline 容器 (含 data-math 属性)
+    td.addRule('geminiMathContainer', {
+      filter: (n) => !!(n && n.nodeType === 1 && n.classList && (n.classList.contains('math-block') || n.classList.contains('math-inline'))),
+      replacement: (_c, node) => {
+        const isBlock = node.classList.contains('math-block') || !!node.querySelector('.katex-display');
+        const dm = (node.getAttribute('data-math') || '').trim();
+        if (dm) return isBlock ? '\n\n$$' + dm + '$$\n\n' : '$' + dm + '$';
+        const a = node.querySelector('annotation[encoding="application/x-tex"], annotation[encoding="math/tex"]');
+        if (a) {
+          const f = (a.textContent || '').trim();
+          return isBlock ? '\n\n$$' + f + '$$\n\n' : '$' + f + '$';
+        }
+        return (node.textContent || '').trim();
       }
     });
     // 块级公式
@@ -115,7 +148,9 @@
       filter: (n) => n.nodeName === 'MATH' && n.parentElement && (n.parentElement.classList.contains('katex-display') || n.parentElement.tagName === 'DIV'),
       replacement: (_c, node) => {
         const a = node.querySelector('annotation[encoding="application/x-tex"], annotation[encoding="math/tex"]');
-        return a ? '\n\n$$' + (a.textContent || '').trim() + '$$\n\n' : (node.textContent || '');
+        if (a) return '\n\n$$' + (a.textContent || '').trim() + '$$\n\n';
+        const dm = (node.getAttribute('data-math') || '').trim();
+        return dm ? '\n\n$$' + dm + '$$\n\n' : (node.textContent || '');
       }
     });
     // 行内公式
@@ -124,7 +159,7 @@
       replacement: (_c, node) => {
         const a = node.querySelector('annotation[encoding="application/x-tex"], annotation[encoding="math/tex"]');
         if (a) return '$' + (a.textContent || '').trim() + '$';
-        const dm = node.getAttribute('data-math');
+        const dm = (node.getAttribute('data-math') || '').trim();
         return dm ? '$' + dm + '$' : (node.textContent || '');
       }
     });
@@ -204,9 +239,16 @@
 
   const extractUserText = (el) => {
     if (!el) return '';
-    const qt = el.querySelector('div.query-text') || el;
+    const qt = el.querySelector('div.query-text, .query-text, user-query-content') || el;
     const clone = qt.cloneNode(true);
-    clone.querySelectorAll('[class*="visually-hidden"], [aria-hidden="true"]').forEach(e => e.remove());
+    clone.querySelectorAll('button, [class*="visually-hidden"], [aria-hidden="true"]').forEach(e => e.remove());
+    const lines = clone.querySelectorAll('p.query-text-line');
+    if (lines.length > 0) {
+      return Array.from(lines).map(p => {
+        p.querySelectorAll('br').forEach(b => b.replaceWith('\n'));
+        return cleanNBSP(p.textContent || '').replace(/[ \t]+$/gm, '').trim();
+      }).filter(Boolean).join('\n');
+    }
     const brs = clone.querySelectorAll('br');
     if (brs.length > 0) {
       brs.forEach(b => b.replaceWith('\n'));
@@ -217,13 +259,27 @@
 
   const extractModelHTML = (el) => {
     if (!el) return '';
-    const panel = el.querySelector('message-content div.markdown.markdown-main-panel')
-      || el.querySelector('div.response-content div.markdown')
-      || el.querySelector('div.markdown')
-      || el.querySelector('div.response-content');
-    if (!panel) { warn('Markdown panel not found'); const c = el.cloneNode(true); c.querySelectorAll('[class*="visually-hidden"], [aria-hidden="true"]').forEach(e => e.remove()); return cleanNBSP(c.textContent || '').trim(); }
+    let panel = el.querySelector('message-content div.markdown.markdown-main-panel')
+      || el.querySelector('message-content .markdown')
+      || el.querySelector('div.response-content div.markdown');
+    if (!panel) {
+      panel = Array.from(el.querySelectorAll('div.markdown')).find(m => !m.closest('model-thoughts'))
+        || el.querySelector('div.response-content');
+    }
+    if (!panel) {
+      warn('Markdown panel not found');
+      const c = el.cloneNode(true);
+      c.querySelectorAll('model-thoughts, model-response-disclaimers, [class*="visually-hidden"], [aria-hidden="true"]').forEach(e => e.remove());
+      return cleanNBSP(c.textContent || '').trim();
+    }
     const clone = panel.cloneNode(true);
-    clone.querySelectorAll('.suggestions-container, .action-bar, .feedback-buttons, .more-menu, .sources-attribution, .grounding, [class*="citation"], button, .copy-button, .edit-button, .regenerate, .thumbs-up, .thumbs-down').forEach(e => e.remove());
+    clone.querySelectorAll([
+      '.suggestions-container', '.action-bar', '.feedback-buttons', '.more-menu',
+      '.sources-attribution', '.grounding', '[class*="citation"]', 'button',
+      '.copy-button', '.edit-button', '.regenerate', '.thumbs-up', '.thumbs-down',
+      'model-thoughts', 'model-response-disclaimers', 'sources-carousel',
+      'source-footnote', 'inline-citation', 'message-actions', 'response-footer', 'tts-control'
+    ].join(', ')).forEach(e => e.remove());
     return clone;
   };
 
@@ -237,7 +293,20 @@
   // ================================================================
   //  格式生成器
   // ================================================================
-  const getTitle = () => (document.title || 'Gemini Conversation').replace(/\s*[-—]\s*(Google\s*)?Gemini\s*$/i, '').trim() || 'Gemini Conversation';
+  const getTitle = () => {
+    let title = (document.title || '')
+      .replace(/\s*[-—–|]\s*(Google\s*)?Gemini\s*$/i, '')
+      .trim();
+    if (!title || /^(google\s*)?gemini$/i.test(title)) {
+      const domTitle =
+        document.querySelector('[data-test-id="conversation-title"]') ||
+        document.querySelector('.conversation-title');
+      const t = (domTitle?.textContent || '').trim();
+      if (t && t.length < 160 && !/^(google\s*)?gemini$/i.test(t)) title = t;
+      else title = '';
+    }
+    return title || 'Gemini Conversation';
+  };
   const getUrl = () => window.location.href;
   const getTimestamp = () => new Date().toISOString().replace('T', ' ').substring(0, 19);
   const getLocalTime = () => new Date().toLocaleString();
@@ -1606,7 +1675,7 @@ ${body}
   const init = () => {
     if (initialized) return;
     initialized = true;
-    log('Initializing v3.2.0...');
+    log('Initializing v3.3.0...');
     turndownService = initTurndown();
     if (!turndownService) warn('Fallback mode (no Turndown)');
     else log('Turndown ready ✓');
