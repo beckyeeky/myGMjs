@@ -1280,3 +1280,266 @@ test('X Enhancement Suite enhances articles whose action bar mounts late and coa
     dom.window.close();
   }
 });
+
+test('X Enhancement Suite settings modal uses plain Chinese labels without DOM or CSS jargon', () => {
+  const { dom, w, menus } = bootSuite('<main></main>');
+  try {
+    menus.get('⚙️ X 综合增强套件设置')();
+    const dialog = w.document.getElementById('x-suite-settings-dialog');
+    assert.ok(dialog);
+    const layoutText = dialog.querySelector('fieldset.x-suite-layout').textContent;
+    for (const jargon of ['primaryColumn', 'Force Left', 'sidebarColumn', 'banner', 'tweetText']) {
+      assert.equal(layoutText.includes(jargon), false, `Layout labels should not contain ${jargon}`);
+    }
+    assert.match(layoutText, /加宽时间线主列/);
+    assert.match(layoutText, /时间线页面靠左显示/);
+    assert.match(layoutText, /隐藏右侧栏/);
+    assert.match(layoutText, /隐藏左侧导航栏/);
+    assert.match(layoutText, /隐藏推文正文/);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('X Enhancement Suite settings modal synchronizes dependent controls on open and change', () => {
+  const { dom, w, menus } = bootSuite('<main></main>', {
+    widenTimeline: false,
+    forceLeft: false,
+    screenshotButton: true,
+    screenshotBackground: 'none',
+    screenshotFormat: 'png',
+    telegramBotButton: false,
+  });
+  try {
+    menus.get('⚙️ X 综合增强套件设置')();
+    const dialog = w.document.getElementById('x-suite-settings-dialog');
+    const widenCb = dialog.querySelector('[data-key="widenTimeline"]');
+    const primaryWidth = dialog.querySelector('[data-key="primaryColumnMaxWidth"]');
+    const forceLeftCb = dialog.querySelector('[data-key="forceLeft"]');
+    const forceLeftWidth = dialog.querySelector('[data-key="forceLeftWidth"]');
+    const shotCb = dialog.querySelector('[data-key="screenshotButton"]');
+    const bgRadios = Array.from(dialog.querySelectorAll('input[type="radio"][data-key="screenshotBackground"]'));
+    const footerCb = dialog.querySelector('[data-key="screenshotFooter"]');
+    const footerNote = dialog.querySelector('[data-helper-for="screenshotFooter"]');
+    const scaleSelect = dialog.querySelector('[data-key="screenshotScale"]');
+    const formatSelect = dialog.querySelector('[data-key="screenshotFormat"]');
+    const qualityRange = dialog.querySelector('[data-key="screenshotQuality"]');
+    const tgCb = dialog.querySelector('[data-key="telegramBotButton"]');
+    const tgPhotoCb = dialog.querySelector('[data-key="telegramOnlyWithPhoto"]');
+
+    // Initial state on open
+    assert.equal(primaryWidth.disabled, true);
+    assert.equal(forceLeftWidth.disabled, true);
+    assert.equal(footerCb.disabled, true);
+    assert.equal(footerNote.hidden, false);
+    assert.equal(qualityRange.disabled, true);
+    assert.equal(tgPhotoCb.disabled, true);
+
+    // Enabling parent checkboxes enables child inputs
+    widenCb.checked = true;
+    widenCb.dispatchEvent(new w.Event('change', { bubbles: true }));
+    assert.equal(primaryWidth.disabled, false);
+
+    forceLeftCb.checked = true;
+    forceLeftCb.dispatchEvent(new w.Event('change', { bubbles: true }));
+    assert.equal(forceLeftWidth.disabled, false);
+
+    tgCb.checked = true;
+    tgCb.dispatchEvent(new w.Event('change', { bubbles: true }));
+    assert.equal(tgPhotoCb.disabled, false);
+
+    // Switching background from none to x-gradient enables footer and hides helper note
+    const gradRadio = bgRadios.find((r) => r.value === 'x-gradient');
+    gradRadio.checked = true;
+    gradRadio.dispatchEvent(new w.Event('change', { bubbles: true }));
+    assert.equal(footerCb.disabled, false);
+    assert.equal(footerNote.hidden, true);
+
+    // Switching format from png to jpeg enables quality slider
+    formatSelect.value = 'jpeg';
+    formatSelect.dispatchEvent(new w.Event('change', { bubbles: true }));
+    assert.equal(qualityRange.disabled, false);
+
+    // Disabling screenshotButton disables all screenshot child controls
+    shotCb.checked = false;
+    shotCb.dispatchEvent(new w.Event('change', { bubbles: true }));
+    assert.equal(bgRadios.every((r) => r.disabled), true);
+    assert.equal(footerCb.disabled, true);
+    assert.equal(footerNote.hidden, true);
+    assert.equal(scaleSelect.disabled, true);
+    assert.equal(formatSelect.disabled, true);
+    assert.equal(qualityRange.disabled, true);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('X Enhancement Suite settings modal validates width units inline and blocks invalid save', () => {
+  const { dom, w, store, menus } = bootSuite('<main></main>', {
+    widenTimeline: true,
+    primaryColumnMaxWidth: '760px',
+    forceLeft: false,
+    forceLeftWidth: 'invalid-while-disabled',
+  });
+  try {
+    menus.get('⚙️ X 综合增强套件设置')();
+    const dialog = w.document.getElementById('x-suite-settings-dialog');
+    const primaryWidth = dialog.querySelector('[data-key="primaryColumnMaxWidth"]');
+    const primaryErr = dialog.querySelector('[data-error-for="primaryColumnMaxWidth"]');
+    const saveBtn = dialog.querySelector('button[data-action="save"]');
+
+    assert.match(primaryWidth.getAttribute('placeholder') || '', /px/);
+
+    // Invalid bare number blocks save
+    primaryWidth.value = '800';
+    primaryWidth.dispatchEvent(new w.Event('input', { bubbles: true }));
+    assert.equal(primaryWidth.getAttribute('aria-invalid'), 'true');
+    assert.equal(primaryErr.hidden, false);
+    assert.match(primaryErr.textContent, /px/);
+    assert.match(primaryErr.textContent, /vw/);
+
+    saveBtn.click();
+    assert.ok(w.document.getElementById('x-suite-settings-dialog'), 'Dialog should stay open on validation error');
+    assert.equal(store.get('x_suite_config_v1').primaryColumnMaxWidth, '760px');
+
+    // Fixing value clears error and allows save (inactive forceLeftWidth does not block)
+    primaryWidth.value = '800px';
+    primaryWidth.dispatchEvent(new w.Event('input', { bubbles: true }));
+    assert.equal(primaryWidth.getAttribute('aria-invalid'), null);
+    assert.equal(primaryErr.hidden, true);
+
+    saveBtn.click();
+    assert.equal(w.document.getElementById('x-suite-settings-dialog'), null);
+    assert.equal(store.get('x_suite_config_v1').primaryColumnMaxWidth, '800px');
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('X Enhancement Suite settings modal uses range slider for screenshotQuality with live value label', () => {
+  const { dom, w, store, menus } = bootSuite('<main></main>', {
+    screenshotFormat: 'jpeg',
+    screenshotQuality: 85,
+  });
+  try {
+    menus.get('⚙️ X 综合增强套件设置')();
+    const dialog = w.document.getElementById('x-suite-settings-dialog');
+    const range = dialog.querySelector('[data-key="screenshotQuality"]');
+    const valueLabel = dialog.querySelector('[data-quality-value]');
+
+    assert.equal(range.type, 'range');
+    assert.equal(range.min, '50');
+    assert.equal(range.max, '100');
+    assert.equal(range.value, '85');
+    assert.equal(valueLabel.textContent, '85');
+
+    range.value = '95';
+    range.dispatchEvent(new w.Event('input', { bubbles: true }));
+    assert.equal(valueLabel.textContent, '95');
+
+    dialog.querySelector('button[data-action="save"]').click();
+    assert.equal(store.get('x_suite_config_v1').screenshotQuality, 95);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('X Enhancement Suite settings modal requires two-step inline confirmation before resetting', () => {
+  const { dom, w, store, menus } = bootSuite('<main></main>', {
+    primaryColumnMaxWidth: '880px',
+    hideSidebar: true,
+  });
+  try {
+    menus.get('⚙️ X 综合增强套件设置')();
+    const dialog = w.document.getElementById('x-suite-settings-dialog');
+    const resetBtn = dialog.querySelector('button[data-action="reset"]');
+    const confirmBar = dialog.querySelector('[data-reset-confirm]');
+    const confirmBtn = dialog.querySelector('button[data-action="reset-confirm"]');
+    const cancelBtn = dialog.querySelector('button[data-action="reset-cancel"]');
+
+    assert.equal(confirmBar.hidden, true);
+
+    // First click reveals inline confirmation without overwriting config
+    resetBtn.click();
+    assert.equal(confirmBar.hidden, false);
+    assert.equal(store.get('x_suite_config_v1').primaryColumnMaxWidth, '880px');
+    assert.equal(store.get('x_suite_config_v1').hideSidebar, true);
+
+    // Cancel hides confirmation without resetting
+    cancelBtn.click();
+    assert.equal(confirmBar.hidden, true);
+    assert.equal(store.get('x_suite_config_v1').primaryColumnMaxWidth, '880px');
+
+    // Confirm resets config to defaults and closes dialog
+    resetBtn.click();
+    confirmBtn.click();
+    assert.equal(w.document.getElementById('x-suite-settings-dialog'), null);
+    assert.equal(store.get('x_suite_config_v1').primaryColumnMaxWidth, '760px');
+    assert.equal(store.get('x_suite_config_v1').hideSidebar, false);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('X Enhancement Suite settings modal provides ARIA dialog semantics, focus trap, Escape close, and focus restoration', () => {
+  const { dom, w, menus } = bootSuite('<main><button id="trigger-btn">Open</button></main>');
+  try {
+    const trigger = w.document.getElementById('trigger-btn');
+    trigger.focus();
+    assert.equal(w.document.activeElement, trigger);
+
+    menus.get('⚙️ X 综合增强套件设置')();
+    const dialog = w.document.getElementById('x-suite-settings-dialog');
+    assert.equal(dialog.getAttribute('role'), 'dialog');
+    assert.equal(dialog.getAttribute('aria-modal'), 'true');
+    const titleId = dialog.getAttribute('aria-labelledby');
+    assert.ok(titleId);
+    assert.match(w.document.getElementById(titleId).textContent, /X Enhancement Suite 设置/);
+    assert.equal(dialog.contains(w.document.activeElement), true);
+
+    // Shift+Tab from first focusable wraps to last focusable
+    const focusables = Array.from(
+      dialog.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled)'),
+    ).filter((el) => !el.hidden && !el.closest('[hidden]') && !el.closest('fieldset:disabled'));
+    assert.ok(focusables.length >= 2);
+    focusables[0].focus();
+    w.document.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }));
+    assert.equal(w.document.activeElement, focusables[focusables.length - 1]);
+
+    // Tab from last focusable wraps to first focusable
+    w.document.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+    assert.equal(w.document.activeElement, focusables[0]);
+
+    // Escape closes modal and restores focus to trigger
+    w.document.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    assert.equal(w.document.getElementById('x-suite-settings-dialog'), null);
+    assert.equal(w.document.activeElement, trigger);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('X Enhancement Suite settings modal adapts theme to light and dark page backgrounds', () => {
+  const lightBoot = bootSuite('<main></main>');
+  try {
+    lightBoot.w.document.body.style.backgroundColor = 'rgb(255, 255, 255)';
+    lightBoot.menus.get('⚙️ X 综合增强套件设置')();
+    const lightDialog = lightBoot.w.document.getElementById('x-suite-settings-dialog');
+    assert.equal(lightDialog.dataset.theme, 'light');
+    const css = lightBoot.w.document.getElementById('x-suite-style').textContent;
+    assert.match(css, /#x-suite-settings-dialog\[data-theme="light"\][\s\S]*--xs-bg:\s*#ffffff/);
+    assert.match(css, /#x-suite-settings-dialog\[data-theme="light"\][\s\S]*--xs-text:\s*#0f1419/);
+  } finally {
+    lightBoot.dom.window.close();
+  }
+
+  const darkBoot = bootSuite('<main></main>');
+  try {
+    darkBoot.w.document.body.style.backgroundColor = 'rgb(21, 32, 43)';
+    darkBoot.menus.get('⚙️ X 综合增强套件设置')();
+    const darkDialog = darkBoot.w.document.getElementById('x-suite-settings-dialog');
+    assert.equal(darkDialog.dataset.theme, 'dark');
+  } finally {
+    darkBoot.dom.window.close();
+  }
+});

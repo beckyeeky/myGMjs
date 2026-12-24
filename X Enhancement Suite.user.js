@@ -2,7 +2,7 @@
 // @name         X Enhancement Suite
 // @name:zh-CN   X (Twitter) 综合增强套件
 // @namespace    https://github.com/beckyeeky/myGMjs
-// @version      1.2.5
+// @version      1.2.6
 // @description  Unified, conflict-free X/Twitter enhancements: layout controls, media filter patch, right-side hover preview, tweet screenshot button, and Jingyu Telegram Bot button (individually toggleable).
 // @author       beckyeeky (incorporating X Preview by @pueka_3 and Telegram Bot button by jingyu)
 // @license      MIT
@@ -88,9 +88,15 @@
     gmSet(CONFIG_KEY, config);
   }
 
+  const CSS_LENGTH_RE = /^\d+(?:\.\d+)?(?:px|vw|rem|em|%)$/;
+
+  function isValidCssLength(value) {
+    return CSS_LENGTH_RE.test(String(value || '').trim());
+  }
+
   function sanitizeCssLength(value, fallback) {
     const trimmed = String(value || '').trim();
-    return /^\d+(?:\.\d+)?(?:px|vw|rem|em|%)$/.test(trimmed) ? trimmed : fallback;
+    return CSS_LENGTH_RE.test(trimmed) ? trimmed : fallback;
   }
 
   // ───────────────────────────────────────── Single CSS Manager
@@ -370,43 +376,123 @@
         position: fixed;
         inset: 0;
         z-index: 2147483640;
-        background: rgba(0, 0, 0, 0.55);
+        background: rgba(15, 20, 25, 0.48);
         display: flex;
         align-items: center;
         justify-content: center;
+        padding: 16px;
+        box-sizing: border-box;
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       }
       #x-suite-settings-dialog {
-        width: 480px;
+        --xs-bg: #15202b;
+        --xs-text: #f7f9f9;
+        --xs-text-muted: #8b98a5;
+        --xs-border: #38444d;
+        --xs-divider: #2f3336;
+        --xs-surface: #1e2732;
+        --xs-surface-hover: #273340;
+        --xs-input-bg: #0f1419;
+        --xs-input-disabled-bg: #192430;
+        --xs-input-border: #38444d;
+        --xs-swatch-bg: #0f1419;
+        --xs-swatch-border: #2f3b45;
+        --xs-swatch-hover-border: #6b7b8a;
+        --xs-accent: #1d9bf0;
+        --xs-accent-hover: #1a8cd8;
+        --xs-accent-soft: rgba(29, 155, 240, 0.14);
+        --xs-focus-ring: #38bdf8;
+        --xs-error: #f87171;
+        --xs-error-bg: rgba(248, 113, 113, 0.12);
+        --xs-danger: #e71327;
+        --xs-danger-hover: #c50f20;
+        --xs-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
+        width: 520px;
         max-width: calc(100vw - 32px);
-        max-height: 85vh;
+        max-height: 88vh;
         overflow-y: auto;
-        background: #15202b;
-        color: #f7f9f9;
-        border: 1px solid #38444d;
+        background: var(--xs-bg);
+        color: var(--xs-text);
+        border: 1px solid var(--xs-border);
         border-radius: 16px;
         padding: 20px 22px;
-        box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
+        box-sizing: border-box;
+        box-shadow: var(--xs-shadow);
+      }
+      #x-suite-settings-dialog[data-theme="light"] {
+        --xs-bg: #ffffff;
+        --xs-text: #0f1419;
+        --xs-text-muted: #536471;
+        --xs-border: #cfd9de;
+        --xs-divider: #eff3f4;
+        --xs-surface: #f7f9f9;
+        --xs-surface-hover: #eff3f4;
+        --xs-input-bg: #ffffff;
+        --xs-input-disabled-bg: #f0f4f8;
+        --xs-input-border: #cfd9de;
+        --xs-swatch-bg: #ffffff;
+        --xs-swatch-border: #dee3ea;
+        --xs-swatch-hover-border: #8b98a5;
+        --xs-accent: #1d9bf0;
+        --xs-accent-hover: #1a8cd8;
+        --xs-accent-soft: rgba(29, 155, 240, 0.1);
+        --xs-focus-ring: #00629d;
+        --xs-error: #ba1a1a;
+        --xs-error-bg: #fff5f5;
+        --xs-danger: #e71327;
+        --xs-danger-hover: #bb001a;
+        --xs-shadow: 0 0 24px rgba(15, 20, 25, 0.22), 0 4px 12px rgba(15, 20, 25, 0.12);
+      }
+      #x-suite-settings-dialog:focus {
+        outline: none;
+      }
+      #x-suite-settings-dialog .x-suite-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 4px;
       }
       #x-suite-settings-dialog h2 {
-        margin: 0 0 4px;
+        margin: 0;
         font-size: 18px;
+        line-height: 1.3;
+        color: var(--xs-text);
+      }
+      #x-suite-settings-dialog .x-suite-close-btn {
+        width: 32px;
+        height: 32px;
+        padding: 0;
+        border-radius: 9999px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--xs-text-muted);
+        font-size: 20px;
+        line-height: 1;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+      #x-suite-settings-dialog .x-suite-close-btn:hover {
+        background: var(--xs-surface-hover);
+        color: var(--xs-text);
       }
       #x-suite-settings-dialog .x-suite-sub {
         font-size: 12px;
-        color: #8b98a5;
-        margin-bottom: 14px;
+        color: var(--xs-text-muted);
+        margin-bottom: 10px;
       }
       #x-suite-settings-dialog .x-suite-group {
-        border-top: 1px solid #2f3336;
-        padding-top: 10px;
-        margin-top: 10px;
+        border-top: 1px solid var(--xs-divider);
+        padding-top: 12px;
+        margin-top: 12px;
       }
       #x-suite-settings-dialog .x-suite-group-title {
-        font-size: 13px;
+        font-size: 14px;
         font-weight: 700;
-        color: #1d9bf0;
-        margin-bottom: 6px;
+        color: var(--xs-accent);
+        margin-bottom: 8px;
       }
       #x-suite-settings-dialog fieldset.x-suite-layout {
         border: 0;
@@ -415,7 +501,7 @@
         min-width: 0;
       }
       #x-suite-settings-dialog fieldset.x-suite-layout:disabled {
-        opacity: 0.65;
+        opacity: 0.6;
       }
       #x-suite-settings-dialog label.x-suite-row {
         display: flex;
@@ -424,12 +510,43 @@
         gap: 10px;
         padding: 6px 0;
         font-size: 14px;
+        color: var(--xs-text);
         cursor: pointer;
+      }
+      #x-suite-settings-dialog .x-suite-child-block {
+        margin: 2px 0 6px;
+        padding-left: 14px;
+        border-left: 2px solid var(--xs-divider);
+      }
+      #x-suite-settings-dialog .x-suite-child-block label.x-suite-row {
+        font-size: 13px;
+        color: var(--xs-text-muted);
+      }
+      #x-suite-settings-dialog .x-suite-disabled {
+        opacity: 0.5;
+      }
+      #x-suite-settings-dialog label.x-suite-row.x-suite-disabled,
+      #x-suite-settings-dialog .x-suite-disabled label.x-suite-row,
+      #x-suite-settings-dialog .x-suite-disabled .x-suite-swatch {
+        cursor: not-allowed;
+      }
+      #x-suite-settings-dialog .x-suite-field-error {
+        margin: 2px 0 4px;
+        font-size: 12px;
+        line-height: 1.35;
+        color: var(--xs-error);
+        text-align: right;
+      }
+      #x-suite-settings-dialog .x-suite-helper-note {
+        margin: -2px 0 6px;
+        font-size: 12px;
+        line-height: 1.35;
+        color: var(--xs-text-muted);
       }
       #x-suite-settings-dialog .x-suite-field-label {
         font-size: 13px;
-        color: #e7e9ea;
-        margin: 6px 0 4px;
+        color: var(--xs-text-muted);
+        margin: 8px 0 4px;
       }
       #x-suite-settings-dialog .x-suite-swatch-grid {
         display: grid;
@@ -454,21 +571,25 @@
         flex-direction: column;
         padding: 4px;
         border-radius: 10px;
-        border: 1.5px solid #2f3b45;
-        background: #0f1419;
+        border: 1.5px solid var(--xs-swatch-border);
+        background: var(--xs-swatch-bg);
         transition: border-color 160ms cubic-bezier(0.22, 1, 0.36, 1), transform 160ms cubic-bezier(0.22, 1, 0.36, 1), background-color 160ms ease;
       }
       #x-suite-settings-dialog .x-suite-swatch:hover .x-suite-swatch-box {
-        border-color: #6b7b8a;
+        border-color: var(--xs-swatch-hover-border);
         transform: translateY(-1px);
       }
+      #x-suite-settings-dialog .x-suite-swatch-grid.x-suite-disabled .x-suite-swatch:hover .x-suite-swatch-box {
+        border-color: var(--xs-swatch-border);
+        transform: none;
+      }
       #x-suite-settings-dialog .x-suite-swatch input[type="radio"]:checked + .x-suite-swatch-box {
-        border-color: #1d9bf0;
-        background: rgba(29, 155, 240, 0.12);
-        box-shadow: 0 0 0 1px #1d9bf0;
+        border-color: var(--xs-accent);
+        background: var(--xs-accent-soft);
+        box-shadow: 0 0 0 1px var(--xs-accent);
       }
       #x-suite-settings-dialog .x-suite-swatch input[type="radio"]:focus-visible + .x-suite-swatch-box {
-        outline: 2px solid #38bdf8;
+        outline: 2px solid var(--xs-focus-ring);
         outline-offset: 2px;
       }
       #x-suite-settings-dialog .x-suite-swatch-preview {
@@ -531,8 +652,8 @@
         background: linear-gradient(135deg, #12151b, #1d232c);
       }
       #x-suite-settings-dialog .x-suite-swatch-preview[data-theme="none"] {
-        background: #0b0f14;
-        border: 1px dashed #38444d;
+        background: var(--xs-surface);
+        border: 1px dashed var(--xs-border);
       }
       #x-suite-settings-dialog .x-suite-swatch-preview[data-theme="none"] .x-suite-swatch-card {
         border-radius: 0;
@@ -542,42 +663,134 @@
       #x-suite-settings-dialog .x-suite-swatch-label {
         font-size: 12px;
         font-weight: 500;
-        color: #e7e9ea;
+        color: var(--xs-text);
         text-align: center;
         margin-top: 5px;
         line-height: 1.25;
       }
       #x-suite-settings-dialog input[type="text"],
       #x-suite-settings-dialog select {
-        width: 120px;
-        padding: 4px 8px;
-        border-radius: 6px;
-        border: 1px solid #38444d;
-        background: #0f1419;
-        color: #f7f9f9;
+        width: 156px;
+        padding: 5px 10px;
+        border-radius: 8px;
+        border: 1px solid var(--xs-input-border);
+        background: var(--xs-input-bg);
+        color: var(--xs-text);
         font-size: 13px;
+        box-sizing: border-box;
+      }
+      #x-suite-settings-dialog input[type="text"]:disabled,
+      #x-suite-settings-dialog select:disabled {
+        background: var(--xs-input-disabled-bg);
+        color: var(--xs-text-muted);
+        cursor: not-allowed;
+      }
+      #x-suite-settings-dialog input[type="text"][aria-invalid="true"] {
+        border-color: var(--xs-error);
+        box-shadow: 0 0 0 1px var(--xs-error);
+        background: var(--xs-error-bg);
+      }
+      #x-suite-settings-dialog input[type="checkbox"],
+      #x-suite-settings-dialog input[type="range"] {
+        accent-color: var(--xs-accent);
+      }
+      #x-suite-settings-dialog .x-suite-range-wrap {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        width: 156px;
+      }
+      #x-suite-settings-dialog .x-suite-range-wrap input[type="range"] {
+        flex: 1;
+        min-width: 0;
+        margin: 0;
+      }
+      #x-suite-settings-dialog .x-suite-range-val {
+        min-width: 28px;
+        text-align: right;
+        font-size: 13px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        color: var(--xs-text-muted);
       }
       #x-suite-settings-dialog .x-suite-actions {
         display: flex;
         gap: 8px;
-        margin-top: 16px;
+        margin-top: 14px;
         flex-wrap: wrap;
+        align-items: center;
+      }
+      #x-suite-settings-dialog .x-suite-footer {
+        border-top: 1px solid var(--xs-divider);
+        margin-top: 14px;
+        padding-top: 12px;
+      }
+      #x-suite-settings-dialog .x-suite-footer .x-suite-actions {
+        margin-top: 0;
+      }
+      #x-suite-settings-dialog .x-suite-reset-confirm {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin-top: 10px;
+        padding: 8px 12px;
+        border-radius: 10px;
+        background: var(--xs-surface);
+        border: 1px solid var(--xs-border);
+        font-size: 13px;
+        color: var(--xs-text-muted);
+      }
+      #x-suite-settings-dialog .x-suite-reset-confirm[hidden] {
+        display: none;
+      }
+      #x-suite-settings-dialog .x-suite-reset-confirm-actions {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        flex-shrink: 0;
       }
       #x-suite-settings-dialog button {
-        padding: 8px 14px;
+        padding: 7px 14px;
         border-radius: 9999px;
-        border: 1px solid #38444d;
-        background: transparent;
-        color: #f7f9f9;
+        border: 1px solid var(--xs-border);
+        background: var(--xs-bg);
+        color: var(--xs-text);
         cursor: pointer;
         font-size: 13px;
         font-weight: 600;
         transition: background-color 160ms ease, border-color 160ms ease;
       }
+      #x-suite-settings-dialog button:hover:not(:disabled) {
+        background: var(--xs-surface-hover);
+      }
+      #x-suite-settings-dialog button:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+      #x-suite-settings-dialog button:focus-visible,
+      #x-suite-settings-dialog input:focus-visible,
+      #x-suite-settings-dialog select:focus-visible {
+        outline: 2px solid var(--xs-focus-ring);
+        outline-offset: 2px;
+      }
       #x-suite-settings-dialog button.primary {
-        background: #1d9bf0;
-        border-color: #1d9bf0;
+        background: var(--xs-accent);
+        border-color: var(--xs-accent);
         color: #fff;
+      }
+      #x-suite-settings-dialog button.primary:hover:not(:disabled) {
+        background: var(--xs-accent-hover);
+        border-color: var(--xs-accent-hover);
+      }
+      #x-suite-settings-dialog button.danger {
+        background: var(--xs-danger);
+        border-color: var(--xs-danger);
+        color: #fff;
+      }
+      #x-suite-settings-dialog button.danger:hover:not(:disabled) {
+        background: var(--xs-danger-hover);
+        border-color: var(--xs-danger-hover);
       }
       @media (prefers-reduced-motion: reduce) {
         #x-suite-settings-dialog .x-suite-swatch-box,
@@ -3024,9 +3237,30 @@
   }
 
   // ───────────────────────────────────────── Settings Modal
+  function detectPageDarkTheme() {
+    for (const el of [document.body, document.documentElement]) {
+      if (!el) continue;
+      const bg = getComputedStyle(el).backgroundColor;
+      const parsed = parseCssColor(bg);
+      if (parsed && parsed.a >= 0.1) {
+        return isDarkColor(bg);
+      }
+    }
+    if (typeof window.matchMedia === 'function') {
+      return window.matchMedia('(prefers-color-scheme: dark)').matches;
+    }
+    return true;
+  }
+
   function openSettingsModal() {
     if (!document.body) return;
-    document.getElementById('x-suite-settings-overlay')?.remove();
+    const existing = document.getElementById('x-suite-settings-overlay');
+    if (existing) {
+      if (typeof existing._xSuiteCleanup === 'function') existing._xSuiteCleanup();
+      existing.remove();
+    }
+
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
     const overlay = document.createElement('div');
     overlay.id = 'x-suite-settings-overlay';
@@ -3034,9 +3268,17 @@
 
     const dialog = document.createElement('div');
     dialog.id = 'x-suite-settings-dialog';
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-modal', 'true');
+    dialog.setAttribute('aria-labelledby', 'x-suite-settings-title');
+    dialog.tabIndex = -1;
+    dialog.dataset.theme = detectPageDarkTheme() ? 'dark' : 'light';
 
     dialog.innerHTML = `
-      <h2>X Enhancement Suite 设置</h2>
+      <div class="x-suite-header">
+        <h2 id="x-suite-settings-title">X Enhancement Suite 设置</h2>
+        <button type="button" class="x-suite-close-btn" data-action="close" aria-label="关闭设置">×</button>
+      </div>
 
       <div class="x-suite-group">
         <div class="x-suite-group-title">版面与样式</div>
@@ -3046,42 +3288,48 @@
           <button type="button" data-action="minimal-tune">🎛️ 极简阅读设置</button>
         </div>
         <fieldset class="x-suite-layout" aria-label="套件版面设置">
-        <label class="x-suite-row">
-          <span>加宽时间线主列 (primaryColumn)</span>
-          <input type="checkbox" data-key="widenTimeline">
-        </label>
-        <label class="x-suite-row">
-          <span>主列最大宽度</span>
-          <input type="text" data-key="primaryColumnMaxWidth">
-        </label>
-        <label class="x-suite-row">
-          <span>页面强制靠左 (Force Left)</span>
-          <input type="checkbox" data-key="forceLeft">
-        </label>
-        <label class="x-suite-row">
-          <span>靠左内容总宽度</span>
-          <input type="text" data-key="forceLeftWidth">
-        </label>
-        <label class="x-suite-row">
-          <span>隐藏右侧栏 (sidebarColumn)</span>
-          <input type="checkbox" data-key="hideSidebar">
-        </label>
-        <label class="x-suite-row">
-          <span>隐藏左侧导航栏 (banner)</span>
-          <input type="checkbox" data-key="hideBanner">
-        </label>
-        <label class="x-suite-row">
-          <span>隐藏推文正文 (tweetText)</span>
-          <input type="checkbox" data-key="hideTweetText">
-        </label>
-        <label class="x-suite-row">
-          <span>隐藏右下角浮窗按钮 (Grok / 聊天)</span>
-          <input type="checkbox" data-key="hideFloatingDrawers">
-        </label>
-        <label class="x-suite-row">
-          <span>美化第三方媒体过滤按钮</span>
-          <input type="checkbox" data-key="mediaFilterButtonStyle">
-        </label>
+          <label class="x-suite-row">
+            <span>加宽时间线主列</span>
+            <input type="checkbox" data-key="widenTimeline">
+          </label>
+          <div class="x-suite-child-block" data-dependent-row="primaryColumnMaxWidth">
+            <label class="x-suite-row">
+              <span>主列最大宽度</span>
+              <input type="text" data-key="primaryColumnMaxWidth" placeholder="例如 760px 或 60vw">
+            </label>
+            <div class="x-suite-field-error" id="x-suite-err-primaryColumnMaxWidth" data-error-for="primaryColumnMaxWidth" role="alert" hidden></div>
+          </div>
+          <label class="x-suite-row">
+            <span>时间线页面靠左显示</span>
+            <input type="checkbox" data-key="forceLeft">
+          </label>
+          <div class="x-suite-child-block" data-dependent-row="forceLeftWidth">
+            <label class="x-suite-row">
+              <span>靠左内容总宽度</span>
+              <input type="text" data-key="forceLeftWidth" placeholder="例如 950px 或 80vw">
+            </label>
+            <div class="x-suite-field-error" id="x-suite-err-forceLeftWidth" data-error-for="forceLeftWidth" role="alert" hidden></div>
+          </div>
+          <label class="x-suite-row">
+            <span>隐藏右侧栏</span>
+            <input type="checkbox" data-key="hideSidebar">
+          </label>
+          <label class="x-suite-row">
+            <span>隐藏左侧导航栏</span>
+            <input type="checkbox" data-key="hideBanner">
+          </label>
+          <label class="x-suite-row">
+            <span>隐藏推文正文</span>
+            <input type="checkbox" data-key="hideTweetText">
+          </label>
+          <label class="x-suite-row">
+            <span>隐藏右下角浮窗按钮（Grok / 聊天）</span>
+            <input type="checkbox" data-key="hideFloatingDrawers">
+          </label>
+          <label class="x-suite-row">
+            <span>美化第三方媒体过滤按钮</span>
+            <input type="checkbox" data-key="mediaFilterButtonStyle">
+          </label>
         </fieldset>
       </div>
 
@@ -3095,8 +3343,8 @@
           <span>推文截图按钮</span>
           <input type="checkbox" data-key="screenshotButton">
         </label>
-        <div class="x-suite-field-label">截图背景风格</div>
-        <div class="x-suite-swatch-grid" role="radiogroup" aria-label="截图背景风格">
+        <div class="x-suite-field-label" data-dependent-row="screenshotBackgroundLabel">截图背景风格</div>
+        <div class="x-suite-swatch-grid" role="radiogroup" aria-label="截图背景风格" data-dependent-row="screenshotBackground">
           <label class="x-suite-swatch">
             <input type="radio" name="x-suite-screenshot-bg" data-key="screenshotBackground" value="x-gradient">
             <span class="x-suite-swatch-box">
@@ -3154,44 +3402,58 @@
             </span>
           </label>
         </div>
-        <label class="x-suite-row">
+        <label class="x-suite-row" data-dependent-row="screenshotFooter">
           <span>截图底部角标（@作者与日期）</span>
           <input type="checkbox" data-key="screenshotFooter">
         </label>
-        <label class="x-suite-row">
+        <div class="x-suite-helper-note" data-helper-for="screenshotFooter" hidden>无衬底模式不显示底部角标</div>
+        <label class="x-suite-row" data-dependent-row="screenshotScale">
           <span>截图清晰度倍率</span>
           <select data-key="screenshotScale">
             <option value="2">2× 高清（推荐）</option>
             <option value="3">3× 超清</option>
           </select>
         </label>
-        <label class="x-suite-row">
+        <label class="x-suite-row" data-dependent-row="screenshotFormat">
           <span>截图格式</span>
           <select data-key="screenshotFormat">
             <option value="jpeg">JPG（推荐）</option>
             <option value="png">PNG（无损）</option>
           </select>
         </label>
-        <label class="x-suite-row">
+        <label class="x-suite-row" data-dependent-row="screenshotQuality">
           <span>JPG 质量 (50-100)</span>
-          <input type="text" data-key="screenshotQuality">
+          <span class="x-suite-range-wrap">
+            <input type="range" min="50" max="100" step="1" data-key="screenshotQuality">
+            <span class="x-suite-range-val" data-quality-value></span>
+          </span>
         </label>
         <label class="x-suite-row">
           <span>镜屿 Telegram Bot 一键发送按钮</span>
           <input type="checkbox" data-key="telegramBotButton">
         </label>
-        <label class="x-suite-row">
-          <span>仅在含图片的推文显示 TG 按钮</span>
-          <input type="checkbox" data-key="telegramOnlyWithPhoto">
-        </label>
+        <div class="x-suite-child-block" data-dependent-row="telegramOnlyWithPhoto">
+          <label class="x-suite-row">
+            <span>仅在含图片的推文显示 TG 按钮</span>
+            <input type="checkbox" data-key="telegramOnlyWithPhoto">
+          </label>
+        </div>
       </div>
 
-      <div class="x-suite-actions">
-        <button type="button" class="primary" data-action="save">保存并应用</button>
-        <button type="button" data-action="tg-cred">配置 TG Bot 凭据</button>
-        <button type="button" data-action="grok">Grok 翻译设置</button>
-        <button type="button" data-action="reset">恢复默认</button>
-        <button type="button" data-action="close">关闭</button>
+      <div class="x-suite-footer">
+        <div class="x-suite-actions">
+          <button type="button" class="primary" data-action="save">保存并应用</button>
+          <button type="button" data-action="tg-cred">配置 TG Bot 凭据</button>
+          <button type="button" data-action="grok">Grok 翻译设置</button>
+          <button type="button" data-action="reset">恢复默认</button>
+        </div>
+        <div class="x-suite-reset-confirm" data-reset-confirm hidden>
+          <span>确认恢复默认设置？</span>
+          <span class="x-suite-reset-confirm-actions">
+            <button type="button" class="danger" data-action="reset-confirm">确认恢复默认</button>
+            <button type="button" data-action="reset-cancel">取消</button>
+          </span>
+        </div>
       </div>
     `;
 
@@ -3199,15 +3461,197 @@
       const key = input.dataset.key;
       if (input.type === 'checkbox') input.checked = Boolean(config[key]);
       else if (input.type === 'radio') input.checked = input.value === String(config[key] ?? '');
-      else input.value = String(config[key] ?? '');
+      else if (key === 'screenshotQuality') {
+        const parsed = Number.parseInt(String(config[key] ?? 90), 10);
+        input.value = String(Math.min(100, Math.max(50, Number.isFinite(parsed) ? parsed : 90)));
+      } else input.value = String(config[key] ?? '');
     }
+
+    const layoutFieldset = dialog.querySelector('fieldset.x-suite-layout');
+    const widenInput = dialog.querySelector('[data-key="widenTimeline"]');
+    const primaryWidthInput = dialog.querySelector('[data-key="primaryColumnMaxWidth"]');
+    const forceLeftInput = dialog.querySelector('[data-key="forceLeft"]');
+    const forceLeftWidthInput = dialog.querySelector('[data-key="forceLeftWidth"]');
+    const screenshotBtnInput = dialog.querySelector('[data-key="screenshotButton"]');
+    const screenshotBgRadios = Array.from(dialog.querySelectorAll('input[type="radio"][data-key="screenshotBackground"]'));
+    const screenshotFooterInput = dialog.querySelector('[data-key="screenshotFooter"]');
+    const screenshotScaleSelect = dialog.querySelector('[data-key="screenshotScale"]');
+    const screenshotFormatSelect = dialog.querySelector('[data-key="screenshotFormat"]');
+    const screenshotQualityInput = dialog.querySelector('[data-key="screenshotQuality"]');
+    const qualityValueEl = dialog.querySelector('[data-quality-value]');
+    const tgBtnInput = dialog.querySelector('[data-key="telegramBotButton"]');
+    const tgOnlyPhotoInput = dialog.querySelector('[data-key="telegramOnlyWithPhoto"]');
+    const footerHelperNote = dialog.querySelector('[data-helper-for="screenshotFooter"]');
+    const resetConfirmBar = dialog.querySelector('[data-reset-confirm]');
+
+    const WIDTH_ERROR_MSG = '请输入有效单位（px / vw / rem / em / %），例如 760px 或 60vw';
+
+    function setRowDisabled(key, disabled) {
+      const row = dialog.querySelector(`[data-dependent-row="${key}"]`);
+      if (row) row.classList.toggle('x-suite-disabled', disabled);
+    }
+
+    function updateQualityLabel() {
+      if (qualityValueEl && screenshotQualityInput) {
+        qualityValueEl.textContent = screenshotQualityInput.value;
+      }
+    }
+
+    function clearWidthError(input) {
+      if (!input) return;
+      input.removeAttribute('aria-invalid');
+      input.removeAttribute('aria-describedby');
+      const errEl = dialog.querySelector(`[data-error-for="${input.dataset.key}"]`);
+      if (errEl) {
+        errEl.textContent = '';
+        errEl.hidden = true;
+      }
+    }
+
+    function validateWidthField(input) {
+      if (!input) return true;
+      if (input.disabled || (layoutFieldset && layoutFieldset.disabled)) {
+        clearWidthError(input);
+        return true;
+      }
+      if (isValidCssLength(input.value)) {
+        clearWidthError(input);
+        return true;
+      }
+      const errEl = dialog.querySelector(`[data-error-for="${input.dataset.key}"]`);
+      input.setAttribute('aria-invalid', 'true');
+      if (errEl) {
+        input.setAttribute('aria-describedby', errEl.id);
+        errEl.textContent = WIDTH_ERROR_MSG;
+        errEl.hidden = false;
+      }
+      return false;
+    }
+
+    function validateAllWidthFields() {
+      const primaryOk = validateWidthField(primaryWidthInput);
+      const leftOk = validateWidthField(forceLeftWidthInput);
+      if (!primaryOk) {
+        primaryWidthInput.focus();
+        return false;
+      }
+      if (!leftOk) {
+        forceLeftWidthInput.focus();
+        return false;
+      }
+      return true;
+    }
+
+    function syncDependentControls() {
+      const primaryDisabled = !widenInput.checked;
+      primaryWidthInput.disabled = primaryDisabled;
+      setRowDisabled('primaryColumnMaxWidth', primaryDisabled);
+      if (primaryDisabled) clearWidthError(primaryWidthInput);
+
+      const leftDisabled = !forceLeftInput.checked;
+      forceLeftWidthInput.disabled = leftDisabled;
+      setRowDisabled('forceLeftWidth', leftDisabled);
+      if (leftDisabled) clearWidthError(forceLeftWidthInput);
+
+      const shotDisabled = !screenshotBtnInput.checked;
+      for (const radio of screenshotBgRadios) radio.disabled = shotDisabled;
+      setRowDisabled('screenshotBackgroundLabel', shotDisabled);
+      setRowDisabled('screenshotBackground', shotDisabled);
+
+      const selectedBg = screenshotBgRadios.find((r) => r.checked)?.value || '';
+      const isNoneBg = selectedBg === 'none';
+      const footerDisabled = shotDisabled || isNoneBg;
+      screenshotFooterInput.disabled = footerDisabled;
+      setRowDisabled('screenshotFooter', footerDisabled);
+      if (footerHelperNote) footerHelperNote.hidden = !(!shotDisabled && isNoneBg);
+
+      screenshotScaleSelect.disabled = shotDisabled;
+      setRowDisabled('screenshotScale', shotDisabled);
+
+      screenshotFormatSelect.disabled = shotDisabled;
+      setRowDisabled('screenshotFormat', shotDisabled);
+
+      const qualityDisabled = shotDisabled || screenshotFormatSelect.value === 'png';
+      screenshotQualityInput.disabled = qualityDisabled;
+      setRowDisabled('screenshotQuality', qualityDisabled);
+
+      const tgPhotoDisabled = !tgBtnInput.checked;
+      tgOnlyPhotoInput.disabled = tgPhotoDisabled;
+      setRowDisabled('telegramOnlyWithPhoto', tgPhotoDisabled);
+
+      updateQualityLabel();
+    }
+
+    function getFocusableElements() {
+      const selector =
+        'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+      return Array.from(dialog.querySelectorAll(selector)).filter(
+        (el) => !el.hidden && !el.closest('[hidden]') && !el.closest('fieldset:disabled'),
+      );
+    }
+
+    function onKeyDown(e) {
+      if (!overlay.isConnected) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeModal();
+        return;
+      }
+      if (e.key === 'Tab') {
+        const focusables = getFocusableElements();
+        if (focusables.length === 0) {
+          e.preventDefault();
+          dialog.focus();
+          return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement;
+        if (e.shiftKey) {
+          if (active === first || !dialog.contains(active)) {
+            e.preventDefault();
+            last.focus();
+          }
+        } else if (active === last || !dialog.contains(active)) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    }
+
+    function closeModal(restoreFocus = true) {
+      document.removeEventListener('keydown', onKeyDown, true);
+      overlay.remove();
+      if (restoreFocus && previousFocus && previousFocus.isConnected && typeof previousFocus.focus === 'function') {
+        previousFocus.focus();
+      }
+    }
+
+    overlay._xSuiteCleanup = () => {
+      document.removeEventListener('keydown', onKeyDown, true);
+    };
+
+    dialog.addEventListener('change', (e) => {
+      syncDependentControls();
+      if (e.target === primaryWidthInput || e.target === forceLeftWidthInput) {
+        validateWidthField(e.target);
+      }
+    });
+
+    dialog.addEventListener('input', (e) => {
+      if (e.target === screenshotQualityInput) {
+        updateQualityLabel();
+      } else if (e.target === primaryWidthInput || e.target === forceLeftWidthInput) {
+        validateWidthField(e.target);
+      }
+    });
 
     dialog.addEventListener('click', (e) => {
       const btn = e.target instanceof Element ? e.target.closest('button[data-action]') : null;
       if (!btn) return;
       const action = btn.dataset.action;
       if (action === 'close') {
-        overlay.remove();
+        closeModal();
         return;
       }
       if (action === 'tg-cred') {
@@ -3215,7 +3659,7 @@
         return;
       }
       if (action === 'grok') {
-        overlay.remove();
+        closeModal(false);
         openGrokTranslatorSettings();
         return;
       }
@@ -3224,18 +3668,34 @@
         return;
       }
       if (action === 'minimal-tune') {
-        overlay.remove();
+        closeModal(false);
         openMinimalReadingSettings();
         return;
       }
       if (action === 'reset') {
+        if (resetConfirmBar) {
+          resetConfirmBar.hidden = false;
+          const confirmBtn = resetConfirmBar.querySelector('[data-action="reset-confirm"]');
+          if (confirmBtn) confirmBtn.focus();
+        }
+        return;
+      }
+      if (action === 'reset-cancel') {
+        if (resetConfirmBar) resetConfirmBar.hidden = true;
+        const resetBtn = dialog.querySelector('[data-action="reset"]');
+        if (resetBtn) resetBtn.focus();
+        return;
+      }
+      if (action === 'reset-confirm') {
         saveConfig(DEFAULT_CONFIG);
         applyAllModules();
-        overlay.remove();
+        closeModal();
         showToast('已恢复默认设置');
         return;
       }
       if (action === 'save') {
+        syncDependentControls();
+        if (!validateAllWidthFields()) return;
         const next = { ...config };
         for (const input of dialog.querySelectorAll('[data-key]')) {
           const key = input.dataset.key;
@@ -3254,18 +3714,24 @@
         }
         saveConfig(next);
         applyAllModules();
-        overlay.remove();
+        closeModal();
         showToast('设置已保存并立即生效');
       }
     });
 
     overlay.addEventListener('click', (e) => {
-      if (e.target === overlay) overlay.remove();
+      if (e.target === overlay) closeModal();
     });
 
     overlay.appendChild(dialog);
     document.body.appendChild(overlay);
     syncMinimalSettings();
+    syncDependentControls();
+    document.addEventListener('keydown', onKeyDown, true);
+
+    const initialFocusables = getFocusableElements();
+    if (initialFocusables.length > 0) initialFocusables[0].focus();
+    else dialog.focus();
   }
 
   function openGrokTranslatorSettings() {
