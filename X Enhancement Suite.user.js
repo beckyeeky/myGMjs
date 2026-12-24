@@ -2,7 +2,7 @@
 // @name         X Enhancement Suite
 // @name:zh-CN   X (Twitter) 综合增强套件
 // @namespace    https://github.com/beckyeeky/myGMjs
-// @version      1.2.4
+// @version      1.2.5
 // @description  Unified, conflict-free X/Twitter enhancements: layout controls, media filter patch, right-side hover preview, tweet screenshot button, and Jingyu Telegram Bot button (individually toggleable).
 // @author       beckyeeky (incorporating X Preview by @pueka_3 and Telegram Bot button by jingyu)
 // @license      MIT
@@ -2559,6 +2559,16 @@
   });
 
   // ───────────────────────────────────────── Shared Tweet Action-Bar Injector
+  const TWEET_PHOTO_PRIMARY_SELECTOR = '[data-testid="tweetPhoto"]';
+  const TWEET_PHOTO_FALLBACK_SELECTOR =
+    '[data-engagement-action="media"][href*="/photo/"], a[href*="/status/"][href*="/photo/"] img, img[src*="pbs.twimg.com/media/"]';
+  const TWEET_PHOTO_SELECTOR = `${TWEET_PHOTO_PRIMARY_SELECTOR}, ${TWEET_PHOTO_FALLBACK_SELECTOR}`;
+
+  let enhancedArticles = new WeakSet();
+  let articlesPendingPhoto = new WeakSet();
+  const pendingArticles = new Set();
+  let flushScheduled = false;
+
   function findPrimaryActionGroup(article) {
     const groups = article.querySelectorAll('[role="group"]');
     for (const group of groups) {
@@ -2569,17 +2579,53 @@
 
   function hasTweetPhoto(article) {
     if (!article || typeof article.querySelector !== 'function') return false;
-    if (article.querySelector('[data-testid="tweetPhoto"]')) return true;
-    // X new x-web frontend omits data-testid="tweetPhoto"
-    return Boolean(
-      article.querySelector(
-        '[data-engagement-action="media"][href*="/photo/"], a[href*="/status/"][href*="/photo/"] img, img[src*="pbs.twimg.com/media/"]',
-      ),
+    return Boolean(article.querySelector(TWEET_PHOTO_SELECTOR));
+  }
+
+  function nodeMatchesTweetPhotoSelf(node) {
+    if (node.getAttribute('data-testid') === 'tweetPhoto') return true;
+    if (node.tagName === 'IMG') {
+      const src = node.getAttribute('src') || '';
+      if (src.includes('pbs.twimg.com/media/')) return true;
+      return typeof node.matches === 'function' && node.matches('a[href*="/status/"][href*="/photo/"] img');
+    }
+    if (node.getAttribute('data-engagement-action') === 'media') {
+      const href = node.getAttribute('href') || '';
+      return href.includes('/photo/');
+    }
+    return false;
+  }
+
+  function nodeHasTweetPhoto(node) {
+    if (!node || node.nodeType !== 1) return false;
+    if (nodeMatchesTweetPhotoSelf(node)) return true;
+    return node.childElementCount > 0 && Boolean(node.querySelector(TWEET_PHOTO_SELECTOR));
+  }
+
+  function isIgnoredMutationNode(node) {
+    return (
+      node.getAttribute('data-x-custom-ui') === '1' ||
+      node.getAttribute('data-screenshot-ignore') === '1' ||
+      Boolean(node.classList && node.classList.contains('tm-screenshot-capture'))
     );
+  }
+
+  function findMutationContext(target) {
+    let article = null;
+    for (let el = target; el && el.nodeType === 1; el = el.parentElement) {
+      if (isIgnoredMutationNode(el)) {
+        return { ignored: true, article: null };
+      }
+      if (!article && el.tagName === 'ARTICLE') {
+        article = el;
+      }
+    }
+    return { ignored: false, article };
   }
 
   function enhanceArticle(article) {
     if (!(article instanceof HTMLElement)) return;
+    if (enhancedArticles.has(article)) return;
     if (article.closest('.tm-screenshot-capture, [data-screenshot-ignore="1"]')) return;
     const actionGroup = findPrimaryActionGroup(article);
     if (!actionGroup) return;
@@ -2588,13 +2634,97 @@
       actionGroup.appendChild(createScreenshotButton(actionGroup));
     }
 
-    if (
-      config.telegramBotButton &&
-      !actionGroup.querySelector(`.${TG_BTN_CLASS}`) &&
-      (!config.telegramOnlyWithPhoto || hasTweetPhoto(article))
-    ) {
-      actionGroup.appendChild(createTelegramButton(article, actionGroup));
+    let awaitingPhotoForTg = false;
+    if (config.telegramBotButton && !actionGroup.querySelector(`.${TG_BTN_CLASS}`)) {
+      if (!config.telegramOnlyWithPhoto || hasTweetPhoto(article)) {
+        actionGroup.appendChild(createTelegramButton(article, actionGroup));
+      } else {
+        awaitingPhotoForTg = true;
+      }
     }
+
+    if (awaitingPhotoForTg) {
+      articlesPendingPhoto.add(article);
+    } else {
+      articlesPendingPhoto.delete(article);
+    }
+    enhancedArticles.add(article);
+  }
+
+  function flushPendingArticles() {
+    flushScheduled = false;
+    if (pendingArticles.size === 0) return;
+    const articles = Array.from(pendingArticles);
+    pendingArticles.clear();
+    if (!config.screenshotButton && !config.telegramBotButton) return;
+    for (const article of articles) {
+      if (article.isConnected) enhanceArticle(article);
+    }
+  }
+
+  function scheduleArticleFlush() {
+    if (flushScheduled || pendingArticles.size === 0) return;
+    flushScheduled = true;
+    if (document.visibilityState === 'visible' && typeof window.requestAnimationFrame === 'function') {
+      window.requestAnimationFrame(flushPendingArticles);
+    } else if (typeof queueMicrotask === 'function') {
+      queueMicrotask(flushPendingArticles);
+    } else {
+      Promise.resolve().then(flushPendingArticles);
+    }
+  }
+
+  function enqueueDescendantArticles(node) {
+    if (!node || node.childElementCount === 0 || typeof node.querySelectorAll !== 'function') return;
+    const articles = node.querySelectorAll('article');
+    for (const article of articles) {
+      if (!enhancedArticles.has(article)) pendingArticles.add(article);
+    }
+  }
+
+  function collectPendingArticlesFromMutations(mutations) {
+    if (!config.screenshotButton && !config.telegramBotButton) return;
+
+    for (const mutation of mutations) {
+      let targetChecked = false;
+      let targetIgnored = false;
+      let targetArticle = null;
+
+      for (const node of mutation.addedNodes) {
+        if (node.nodeType !== 1) continue;
+        if (isIgnoredMutationNode(node)) continue;
+
+        if (!targetChecked) {
+          targetChecked = true;
+          const ctx = findMutationContext(mutation.target);
+          targetIgnored = ctx.ignored;
+          targetArticle = ctx.article;
+        }
+        if (targetIgnored) break;
+
+        if (node.tagName === 'ARTICLE') {
+          if (!enhancedArticles.has(node)) pendingArticles.add(node);
+          enqueueDescendantArticles(node);
+        } else {
+          if (targetArticle) {
+            if (!enhancedArticles.has(targetArticle)) {
+              pendingArticles.add(targetArticle);
+            } else if (
+              config.telegramBotButton &&
+              config.telegramOnlyWithPhoto &&
+              articlesPendingPhoto.has(targetArticle) &&
+              nodeHasTweetPhoto(node)
+            ) {
+              enhancedArticles.delete(targetArticle);
+              pendingArticles.add(targetArticle);
+            }
+          }
+          enqueueDescendantArticles(node);
+        }
+      }
+    }
+
+    if (pendingArticles.size > 0) scheduleArticleFlush();
   }
 
   function scanActionBars(root = document) {
@@ -2608,6 +2738,9 @@
 
   function syncActionBarsWithConfig() {
     if (!document.body) return;
+    pendingArticles.clear();
+    enhancedArticles = new WeakSet();
+    articlesPendingPhoto = new WeakSet();
     if (!config.screenshotButton) {
       document.querySelectorAll(`.${SCREENSHOT_WRAP_CLASS}`).forEach((el) => el.remove());
     }
@@ -3191,14 +3324,7 @@
       attributeFilter: ['data-rx', 'data-rx-userscript', 'data-x-minimal-active', 'data-x-minimal-ready'],
     });
 
-    const observer = new MutationObserver((mutations) => {
-      if (!config.screenshotButton && !config.telegramBotButton) return;
-      for (const mutation of mutations) {
-        for (const node of mutation.addedNodes) {
-          if (node.nodeType === 1) scanActionBars(node);
-        }
-      }
-    });
+    const observer = new MutationObserver(collectPendingArticlesFromMutations);
 
     observer.observe(document.body, { childList: true, subtree: true });
   }

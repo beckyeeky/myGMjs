@@ -1021,3 +1021,207 @@ test('X Enhancement Suite injects TG button on x-web photo tweets when telegramO
     dom.window.close();
   }
 });
+
+test('X Enhancement Suite skips custom-UI wrappers in MutationObserver without self-triggered rescans', async () => {
+  const { dom, w } = bootSuite('<main id="feed"></main>', {
+    screenshotButton: true,
+    telegramBotButton: true,
+    telegramOnlyWithPhoto: false,
+  });
+  try {
+    let customUiRescans = 0;
+    const origClosest = w.Element.prototype.closest;
+    const origQSA = w.Element.prototype.querySelectorAll;
+    w.Element.prototype.closest = function (selector) {
+      if (this.getAttribute('data-x-custom-ui') === '1') customUiRescans += 1;
+      return origClosest.call(this, selector);
+    };
+    w.Element.prototype.querySelectorAll = function (selector) {
+      if (this.getAttribute('data-x-custom-ui') === '1') customUiRescans += 1;
+      return origQSA.call(this, selector);
+    };
+
+    const article = w.document.createElement('article');
+    article.innerHTML = '<div role="group"></div>';
+    w.document.getElementById('feed').appendChild(article);
+    await tick();
+
+    assert.equal(article.querySelectorAll('.tm-screenshot-btn').length, 1);
+    assert.equal(article.querySelectorAll('.jy-tg-btn').length, 1);
+    assert.equal(customUiRescans, 0);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('X Enhancement Suite skips photo and action-group queries on repeated child text updates inside enhanced tweets', async () => {
+  const { dom, w } = bootSuite(
+    '<article id="text-tweet"><div class="counters"></div><div role="group"></div></article>',
+    {
+      screenshotButton: true,
+      telegramBotButton: true,
+      telegramOnlyWithPhoto: true,
+    },
+  );
+  try {
+    const article = w.document.getElementById('text-tweet');
+    const counters = article.querySelector('.counters');
+    assert.equal(article.querySelectorAll('.tm-screenshot-btn').length, 1);
+    assert.equal(article.querySelectorAll('.jy-tg-btn').length, 0);
+
+    let photoQueries = 0;
+    let actionGroupQueries = 0;
+    const origQS = w.Element.prototype.querySelector;
+    const origQSA = w.Element.prototype.querySelectorAll;
+    w.Element.prototype.querySelector = function (selector) {
+      if (selector.includes('tweetPhoto') || selector.includes('pbs.twimg.com')) photoQueries += 1;
+      return origQS.call(this, selector);
+    };
+    w.Element.prototype.querySelectorAll = function (selector) {
+      if (selector === '[role="group"]') actionGroupQueries += 1;
+      return origQSA.call(this, selector);
+    };
+
+    for (let i = 0; i < 10; i++) {
+      const span = w.document.createElement('span');
+      span.textContent = `likes: ${i + 1}`;
+      counters.appendChild(span);
+    }
+    await tick();
+
+    assert.equal(photoQueries, 0);
+    assert.equal(actionGroupQueries, 0);
+    assert.equal(article.querySelectorAll('.jy-tg-btn').length, 0);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('X Enhancement Suite injects TG button when a photo lazily hydrates into an already-enhanced text-only tweet', async () => {
+  const { dom, w } = bootSuite(
+    `
+      <article id="classic-tweet"><div class="media-slot"></div><div role="group"></div></article>
+      <article id="xweb-tweet"><div class="media-slot"></div><div role="group"></div></article>
+    `,
+    {
+      screenshotButton: true,
+      telegramBotButton: true,
+      telegramOnlyWithPhoto: true,
+    },
+  );
+  try {
+    const classicTweet = w.document.getElementById('classic-tweet');
+    const xwebTweet = w.document.getElementById('xweb-tweet');
+    assert.equal(classicTweet.querySelectorAll('.jy-tg-btn').length, 0);
+    assert.equal(xwebTweet.querySelectorAll('.jy-tg-btn').length, 0);
+
+    const classicPhoto = w.document.createElement('div');
+    classicPhoto.setAttribute('data-testid', 'tweetPhoto');
+    classicPhoto.innerHTML = '<img src="https://pbs.twimg.com/media/LAZY1?format=jpg" />';
+    classicTweet.querySelector('.media-slot').appendChild(classicPhoto);
+
+    const xwebWrapper = w.document.createElement('div');
+    xwebWrapper.innerHTML =
+      '<a data-engagement-action="media" href="/alice/status/42/photo/1"><img src="https://pbs.twimg.com/media/LAZY2?format=jpg" /></a>';
+    xwebTweet.querySelector('.media-slot').appendChild(xwebWrapper);
+
+    await tick();
+
+    assert.equal(classicTweet.querySelectorAll('.jy-tg-btn').length, 1);
+    assert.equal(xwebTweet.querySelectorAll('.jy-tg-btn').length, 1);
+    assert.equal(classicTweet.querySelectorAll('.tm-screenshot-btn').length, 1);
+    assert.equal(xwebTweet.querySelectorAll('.tm-screenshot-btn').length, 1);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('X Enhancement Suite invalidates WeakSet cache when toggling telegramOnlyWithPhoto via settings', () => {
+  const { dom, w, menus } = bootSuite(
+    `
+      <article id="text-tweet"><span>text only</span><div role="group"></div></article>
+      <article id="photo-tweet"><div data-testid="tweetPhoto"><img src="https://pbs.twimg.com/media/P1.jpg" /></div><div role="group"></div></article>
+    `,
+    {
+      screenshotButton: true,
+      telegramBotButton: true,
+      telegramOnlyWithPhoto: true,
+    },
+  );
+  try {
+    const textTweet = w.document.getElementById('text-tweet');
+    const photoTweet = w.document.getElementById('photo-tweet');
+    assert.equal(textTweet.querySelectorAll('.jy-tg-btn').length, 0);
+    assert.equal(photoTweet.querySelectorAll('.jy-tg-btn').length, 1);
+
+    // Disable telegramOnlyWithPhoto via settings modal -> syncActionBarsWithConfig resets WeakSet
+    menus.get('⚙️ X 综合增强套件设置')();
+    const checkbox = w.document.querySelector('#x-suite-settings-dialog input[data-key="telegramOnlyWithPhoto"]');
+    assert.equal(checkbox.checked, true);
+    checkbox.checked = false;
+    w.document.querySelector('#x-suite-settings-dialog button[data-action="save"]').click();
+
+    assert.equal(textTweet.querySelectorAll('.jy-tg-btn').length, 1);
+    assert.equal(photoTweet.querySelectorAll('.jy-tg-btn').length, 1);
+
+    // Re-enable telegramOnlyWithPhoto -> removes TG button from text-only tweet
+    menus.get('⚙️ X 综合增强套件设置')();
+    const checkboxAgain = w.document.querySelector('#x-suite-settings-dialog input[data-key="telegramOnlyWithPhoto"]');
+    checkboxAgain.checked = true;
+    w.document.querySelector('#x-suite-settings-dialog button[data-action="save"]').click();
+
+    assert.equal(textTweet.querySelectorAll('.jy-tg-btn').length, 0);
+    assert.equal(photoTweet.querySelectorAll('.jy-tg-btn').length, 1);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('X Enhancement Suite enhances articles whose action bar mounts late and coalesces flushes via rAF when visible', async () => {
+  const { dom, w } = bootSuite('<main id="feed"></main>', {
+    screenshotButton: true,
+    telegramBotButton: true,
+    telegramOnlyWithPhoto: false,
+  });
+  try {
+    Object.defineProperty(w.document, 'visibilityState', {
+      configurable: true,
+      get: () => 'visible',
+    });
+    const rafCallbacks = [];
+    w.requestAnimationFrame = (cb) => {
+      rafCallbacks.push(cb);
+      return rafCallbacks.length;
+    };
+
+    const feed = w.document.getElementById('feed');
+    const article = w.document.createElement('article');
+    article.innerHTML = '<span>shell without action bar</span>';
+    feed.appendChild(article);
+
+    // Allow MutationObserver microtask to enqueue the article and schedule a single rAF
+    await Promise.resolve();
+    assert.equal(rafCallbacks.length, 1);
+    assert.equal(article.querySelectorAll('.tm-screenshot-btn').length, 0);
+
+    // Flush rAF: findPrimaryActionGroup returns null, so article must NOT be marked complete
+    rafCallbacks.shift()();
+    assert.equal(article.querySelectorAll('.tm-screenshot-btn').length, 0);
+
+    // Late-mount the action bar plus an extra sibling in the same turn -> single coalesced rAF
+    const group = w.document.createElement('div');
+    group.setAttribute('role', 'group');
+    const extra = w.document.createElement('span');
+    article.appendChild(group);
+    article.appendChild(extra);
+
+    await Promise.resolve();
+    assert.equal(rafCallbacks.length, 1);
+
+    rafCallbacks.shift()();
+    assert.equal(article.querySelectorAll('.tm-screenshot-btn').length, 1);
+    assert.equal(article.querySelectorAll('.jy-tg-btn').length, 1);
+  } finally {
+    dom.window.close();
+  }
+});
