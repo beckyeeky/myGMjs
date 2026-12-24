@@ -3,13 +3,14 @@
 // @namespace    https://github.com/beckyeeky/myGMjs
 // @author       beckyeeky
 // @license      MIT
-// @version      0.12.0
+// @version      0.12.1
 // @description  面向 Tampermonkey 的 X 图片瀑布流；同推文多图同行仿原生拼接，内置原图灯箱、原图下载、快捷键，恢复按需 GraphQL Like，支持一键推送至 Telegram Bot，不拦截 X 启动请求。
 // @homepageURL  https://github.com/beckyeeky/myGMjs
 // @supportURL   https://github.com/beckyeeky/myGMjs/issues
 // @downloadURL  https://raw.githubusercontent.com/beckyeeky/myGMjs/main/X%20Image%20Waterfall.user.js
 // @updateURL    https://raw.githubusercontent.com/beckyeeky/myGMjs/main/X%20Image%20Waterfall.user.js
 // @require      https://raw.githubusercontent.com/beckyeeky/myGMjs/main/dist/x-like-adapter.js
+// @require      https://raw.githubusercontent.com/beckyeeky/myGMjs/main/dist/jingyu-bot-client.js
 // @match        https://x.com/*
 // @match        https://twitter.com/*
 // @match        https://pro.x.com/*
@@ -29,8 +30,13 @@
     document.addEventListener('DOMContentLoaded', init, {once: true});
   } else init();
   function init() {
+  const botClient = globalThis.__JINGYU_BOT_CLIENT__;
+  if (!botClient) {
+    throw new Error('[X Image Waterfall] Missing required helper: dist/jingyu-bot-client.js');
+  }
+  const { gmGet, gmSet, gmMenu } = botClient;
   const ID = 'minis-x-waterfall';
-  let maxItems = Math.max(50, Math.min(1000, Number(GM_getValue('maxItems', 500)) || 500));
+  let maxItems = Math.max(50, Math.min(1000, Number(gmGet('maxItems', 500)) || 500));
   const pageWindow = typeof unsafeWindow === 'object' && unsafeWindow ? unsafeWindow : window;
   const items = new Map();
   const groups = new Map();
@@ -632,56 +638,6 @@
       return match ? `https://x.com/${match[1]}/status/${match[2]}` : null;
     } catch (_) { return null; }
   }
-  function getBotConfig() {
-    return {
-      botBaseUrl: String(GM_getValue('botBaseUrl', '') || '').trim().replace(/\/+$/, ''),
-      botToken: String(GM_getValue('botToken', '') || '').trim(),
-    };
-  }
-  function promptBotConfig() {
-    const current = getBotConfig();
-    const botBaseUrl = prompt('1/2 请输入 Bot Worker 地址（例如 https://jingyu-telegram-bot.xxx.workers.dev）：', current.botBaseUrl);
-    if (botBaseUrl === null) return false;
-    const botToken = prompt('2/2 请输入在 TG 私聊 Bot 发送 /tagrule token 获取的凭据（mi_tag_...）：', current.botToken);
-    if (botToken === null) return false;
-    GM_setValue('botBaseUrl', botBaseUrl.trim().replace(/\/+$/, ''));
-    GM_setValue('botToken', botToken.trim());
-    return true;
-  }
-  function sendToBotStandalone(tweetUrl) {
-    return new Promise((resolve, reject) => {
-      let botCfg = getBotConfig();
-      if (!botCfg.botBaseUrl || !botCfg.botToken) {
-        if (!promptBotConfig()) { reject(new Error('已取消配置')); return; }
-        botCfg = getBotConfig();
-      }
-      if (!botCfg.botBaseUrl || !botCfg.botToken) {
-        reject(new Error('Bot 配置不完整，请在油猴菜单中重新设置'));
-        return;
-      }
-      if (typeof GM_xmlhttpRequest !== 'function') {
-        reject(new Error('GM_xmlhttpRequest 不可用'));
-        return;
-      }
-      GM_xmlhttpRequest({
-        method: 'POST',
-        url: `${botCfg.botBaseUrl}/v1/x-push`,
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${botCfg.botToken}`,
-        },
-        data: JSON.stringify({url: tweetUrl}),
-        timeout: 25000,
-        onload(res) {
-          if (res.status >= 200 && res.status < 300) resolve();
-          else if (res.status === 401) reject(new Error('凭据无效或已过期/撤销 (401)，请在 TG 私聊发送 /tagrule token 获取新凭据并在油猴菜单更新'));
-          else reject(new Error(`HTTP ${res.status}: ${res.responseText || res.statusText}`));
-        },
-        onerror() { reject(new Error('网络请求失败，请检查 Worker 地址是否正确')); },
-        ontimeout() { reject(new Error('请求超时（25s）')); },
-      });
-    });
-  }
   function trySuiteTelegramBridge(tweetUrl) {
     const requestId = `wf-tg-${Date.now()}-${++tgReqSeq}`;
     let acked = false;
@@ -764,7 +720,7 @@
     tgButton.title = `正在推送 ${tweetUrl} 到 Telegram Bot...`;
     try {
       const bridged = trySuiteTelegramBridge(tweetUrl);
-      await (bridged || sendToBotStandalone(tweetUrl));
+      await (bridged || botClient.sendXPush(tweetUrl));
       if (info) {
         sentTweetIds.add(info.id);
         syncTgState(info.id, tweetUrl);
@@ -1657,16 +1613,16 @@
   }
   // The full-screen panel itself is the interaction barrier. Do not capture-stop events:
   // that would also stop Like/link handlers and X's own programmatic timeline refresh.
-  GM_registerMenuCommand('打开 / 关闭图片瀑布流', () => openGallery());
-  GM_registerMenuCommand('启动 / 停止自动加载', () => { if (!opened) openGallery(true); toggleAuto(); });
-  GM_registerMenuCommand('✈️ 配置 Telegram Bot 参数', promptBotConfig);
-  GM_registerMenuCommand(`设置图片上限（当前 ${maxItems}）`, () => {
+  gmMenu('打开 / 关闭图片瀑布流', () => openGallery());
+  gmMenu('启动 / 停止自动加载', () => { if (!opened) openGallery(true); toggleAuto(); });
+  gmMenu('✈️ 配置 Telegram Bot 参数', () => botClient.promptBotConfig());
+  gmMenu(`设置图片上限（当前 ${maxItems}）`, () => {
     const input = prompt('图片收集上限（50–1000，刷新页面后完全生效）', String(maxItems));
     if (input === null || input.trim() === '') return;
     const value = Number(input);
     if (!Number.isFinite(value)) return;
     maxItems = Math.max(50, Math.min(1000, Math.round(value)));
-    GM_setValue('maxItems', maxItems); setCount();
+    gmSet('maxItems', maxItems); setCount();
     if (opened) scan();
   });
   launch.onclick = () => openGallery();

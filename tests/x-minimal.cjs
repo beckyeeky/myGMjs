@@ -7,6 +7,7 @@ const path = require('node:path');
 const { JSDOM, VirtualConsole } = require('jsdom');
 
 const root = path.resolve(__dirname, '..');
+const botClientSource = fs.readFileSync(path.join(root, 'dist', 'jingyu-bot-client.js'), 'utf8');
 const minimalSource = fs.readFileSync(path.join(root, 'X Minimal Reading Mode.user.js'), 'utf8');
 const grokTranslatorSource = fs.readFileSync(path.join(root, 'X Grok Visible Translator Patch.user.js'), 'utf8');
 const suiteSource = fs.readFileSync(path.join(root, 'X Enhancement Suite.user.js'), 'utf8');
@@ -104,6 +105,7 @@ function bootMinimal(html = '<main><div data-testid="primaryColumn"></div></main
     w.GM_openInTab = () => {};
     w.GM_xmlhttpRequest = () => {};
     w.eval(minimalSource);
+    w.eval(botClientSource);
     w.eval(suiteSource);
     w.eval(waterfallSource);
     return { dom, w, shadowRoots, menus, store, close };

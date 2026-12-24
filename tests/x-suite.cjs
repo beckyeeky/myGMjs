@@ -6,6 +6,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { JSDOM } = require('jsdom');
 
+const botClientSource = fs.readFileSync(
+  path.join(__dirname, '..', 'dist', 'jingyu-bot-client.js'),
+  'utf8',
+);
 const suiteSource = fs.readFileSync(
   path.join(__dirname, '..', 'X Enhancement Suite.user.js'),
   'utf8',
@@ -37,6 +41,7 @@ function bootSuite(html, configOverride = null) {
     }
   };
 
+  w.eval(botClientSource);
   w.eval(suiteSource);
   return { dom, w, store, menus };
 }
@@ -275,6 +280,7 @@ test('X Enhancement Suite falls back to iframe-free SVG foreignObject when html2
   };
 
   try {
+    w.eval(botClientSource);
     w.eval(suiteSource);
     w.document.querySelector('.tm-screenshot-btn').click();
     await new Promise((resolve) => setTimeout(resolve, 40));
@@ -363,6 +369,7 @@ async function runHoverTintScreenshotCase(bodyBg, articleHoverBg, expectedCardBg
   };
 
   try {
+    w.eval(botClientSource);
     w.eval(suiteSource);
     w.document.querySelector('.tm-screenshot-btn').click();
     await new Promise((resolve) => setTimeout(resolve, 40));
@@ -446,6 +453,7 @@ async function runPresetRenderCase(configOverride, getImageDataOverride = null) 
   };
 
   try {
+    w.eval(botClientSource);
     w.eval(suiteSource);
     w.document.querySelector('.tm-screenshot-btn').click();
     await new Promise((resolve) => setTimeout(resolve, 40));
@@ -572,6 +580,7 @@ test('X Enhancement Suite upgrades screenshot media/avatar URLs with 404 fallbac
   };
 
   try {
+    w.eval(botClientSource);
     w.eval(suiteSource);
     w.document.querySelector('.tm-screenshot-btn').click();
     await new Promise((resolve) => setTimeout(resolve, 40));
@@ -720,6 +729,7 @@ async function runBalancedLayoutCase({
   }
 
   try {
+    w.eval(botClientSource);
     w.eval(suiteSource);
     w.document.querySelector('.tm-screenshot-btn').click();
     await new Promise((resolve) => setTimeout(resolve, 40));
@@ -1233,6 +1243,7 @@ function bootScreenshotPreviewHarness({
       });
   }
 
+  w.eval(botClientSource);
   w.eval(suiteSource);
   return { dom, w, alerts, downloads, toBlobCalls, createdUrls, revokedUrls, clipboardItems };
 }
@@ -2218,6 +2229,7 @@ test('X Enhancement Suite transitions screenshot button through loading/done/err
   };
 
   try {
+    w.eval(botClientSource);
     w.eval(suiteSource);
     const shotBtn = w.document.querySelector('.tm-screenshot-btn');
     assert.ok(shotBtn);

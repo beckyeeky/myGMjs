@@ -2,7 +2,7 @@
   "name": "mygmjs-regression-tests",
   "private": true,
   "scripts": {
-    "test": "node metadata-lint.cjs && node ff14-grok.cjs && node waterfall.cjs && node screenshot.cjs && node x-suite.cjs && node x-orig-images.cjs && node x-minimal.cjs && node ai-chat-export.cjs && node dev-server.cjs && node bilibili-comment-export.cjs && node threads-tg-bot.cjs && node google-sheets-htmlview.cjs && node open-in-live-container.cjs"
+    "test": "node metadata-lint.cjs && node jingyu-bot-client.cjs && node ff14-grok.cjs && node waterfall.cjs && node screenshot.cjs && node x-suite.cjs && node x-orig-images.cjs && node x-minimal.cjs && node ai-chat-export.cjs && node dev-server.cjs && node bilibili-comment-export.cjs && node threads-tg-bot.cjs && node google-sheets-htmlview.cjs && node open-in-live-container.cjs"
   },
   "devDependencies": {
     "jsdom": "26.1.0"

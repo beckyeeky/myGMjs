@@ -8,6 +8,7 @@ const path = require('node:path');
 const {execFileSync} = require('node:child_process');
 const {JSDOM} = require('jsdom');
 const root = path.resolve(__dirname, '..');
+const botClientSource = fs.readFileSync(path.join(root, 'dist', 'jingyu-bot-client.js'), 'utf8');
 const baseline = process.argv.find(arg => arg.startsWith('--baseline='))?.split('=')[1];
 const files = ['X Image Waterfall.user.js'];
 const tick = () => new Promise(resolve => setTimeout(resolve, 10));
@@ -30,6 +31,7 @@ async function setup(file, html, adapter) {
     button.onclick = () => clicks.push(button.closest('article').id);
   }
   const source = baseline ? execFileSync('git', ['show', `${baseline}:${file}`], {cwd: root, encoding: 'utf8'}) : fs.readFileSync(path.join(root, file), 'utf8');
+  w.eval(botClientSource);
   w.eval(source);
   await tick();
   w.document.querySelector('#minis-x-waterfall-host').shadowRoot.querySelector('#minis-x-waterfall-button').click();
@@ -227,6 +229,7 @@ async function setupWaterfallTg(html, {gmStore = {}, xhrHandler = null, innerWid
   if (adapter) w.__X_IMAGE_WATERFALL_ACTION__ = {like: async id => { calls.push(id); return adapter(id); }};
   if (beforeEval) beforeEval(w);
   const source = fs.readFileSync(path.join(root, 'X Image Waterfall.user.js'), 'utf8');
+  w.eval(botClientSource);
   w.eval(source);
   await tick();
   if (open) {

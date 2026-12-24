@@ -2,7 +2,7 @@
 // @name         X Enhancement Suite
 // @name:zh-CN   X (Twitter) 综合增强套件
 // @namespace    https://github.com/beckyeeky/myGMjs
-// @version      1.3.0
+// @version      1.3.1
 // @description  Unified, conflict-free X/Twitter enhancements: layout controls, media filter patch, right-side hover preview, tweet screenshot button, and Jingyu Telegram Bot button (individually toggleable).
 // @author       beckyeeky (incorporating X Preview by @pueka_3 and Telegram Bot button by jingyu)
 // @license      MIT
@@ -20,6 +20,7 @@
 // @grant        GM_xmlhttpRequest
 // @connect      *
 // @require      https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js
+// @require      https://raw.githubusercontent.com/beckyeeky/myGMjs/main/dist/jingyu-bot-client.js
 // @run-at       document-start
 // ==/UserScript==
 
@@ -56,24 +57,11 @@
     telegramOnlyWithPhoto: false,
   };
 
-  function gmGet(key, fallback) {
-    try {
-      if (typeof GM_getValue === 'function') return GM_getValue(key, fallback);
-    } catch (_) {}
-    return fallback;
+  const botClient = globalThis.__JINGYU_BOT_CLIENT__;
+  if (!botClient) {
+    throw new Error('[X Enhancement Suite] Missing required helper: dist/jingyu-bot-client.js');
   }
-
-  function gmSet(key, value) {
-    try {
-      if (typeof GM_setValue === 'function') GM_setValue(key, value);
-    } catch (_) {}
-  }
-
-  function gmMenu(title, fn) {
-    try {
-      if (typeof GM_registerMenuCommand === 'function') GM_registerMenuCommand(title, fn);
-    } catch (_) {}
-  }
+  const { gmGet, gmSet, gmMenu } = botClient;
 
   function loadConfig() {
     const raw = gmGet(CONFIG_KEY, null);
@@ -3545,12 +3533,7 @@
     return { valid: true, botBaseUrl, botToken };
   }
 
-  function getBotConfig() {
-    return {
-      botBaseUrl: String(gmGet('botBaseUrl', '') || '').trim().replace(/\/+$/, ''),
-      botToken: String(gmGet('botToken', '') || '').trim(),
-    };
-  }
+  const getBotConfig = () => botClient.getBotConfig();
 
   function createBotConfigCancelledError() {
     const err = new Error('已取消配置');
@@ -3640,39 +3623,13 @@
       err.code = 'BOT_CONFIG_INVALID';
       throw err;
     }
-    if (typeof GM_xmlhttpRequest !== 'function') {
-      throw new Error('GM_xmlhttpRequest 不可用');
-    }
 
-    return new Promise((resolve, reject) => {
-      GM_xmlhttpRequest({
-        method: 'POST',
-        url: `${botCfg.botBaseUrl}/v1/x-push`,
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${botCfg.botToken}`,
-        },
-        data: JSON.stringify({ url: tweetUrl }),
-        timeout: 25000,
-        onload(res) {
-          if (res.status >= 200 && res.status < 300) {
-            resolve();
-          } else if (res.status === 401) {
-            const authErr = new Error('凭据无效或已过期 (401)');
-            authErr.status = 401;
-            authErr.code = 'BOT_AUTH_401';
-            reject(authErr);
-          } else {
-            reject(new Error(`HTTP ${res.status}: ${res.responseText || res.statusText}`));
-          }
-        },
-        onerror() {
-          reject(new Error('网络请求失败，请检查 Worker 地址是否正确'));
-        },
-        ontimeout() {
-          reject(new Error('请求超时（25s）'));
-        },
-      });
+    return botClient.postWorkerJson({
+      baseUrl: botCfg.botBaseUrl,
+      endpoint: '/v1/x-push',
+      token: botCfg.botToken,
+      payload: { url: tweetUrl },
+      unauthorizedMessage: '凭据无效或已过期 (401)',
     });
   }
 
