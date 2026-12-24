@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Open in Spotify Live Container (Improved)
-// @version      1.1.1
+// @version      1.2.0
 // @author       aazz18 + nathandaven (improved by beckyeeky)
 // @match        *://*.spotify.com/*
 // @run-at       document-start
@@ -18,9 +18,10 @@
  * 4. 优化路径构建
  */
 
-// 编码字符串为 base64 (修复: 使用标准 API)
+// 编码字符串为 base64 (标准 UTF-8 转二进制字符串，兼容非 ASCII 字符)
 function utf8_to_b64(str) {
   try {
+    if (!str) return null;
     const bytes = new TextEncoder().encode(str);
     let binary = '';
     for (let i = 0; i < bytes.length; i++) {
@@ -37,12 +38,18 @@ function openInSpotify() {
   try {
     // 排除 iframe
     if (window.self !== window.top) return;
-    
+
+    // 仅处理播放/内容子域，排除 accounts/support/artists 等页面
+    const host = window.location.hostname.toLowerCase();
+    if (host !== "open.spotify.com" && host !== "play.spotify.com") return;
+
     // 排除重定向页面
     if (window.location.pathname === "/redirect") return;
 
-    // 构建 spotify URI
-    const path = window.location.pathname.slice(1);
+    // 构建 spotify URI (去除 /intl-xx/ 语言前缀)
+    const path = window.location.pathname
+      .replace(/^\/intl-[a-z0-9-]+(?=\/|$)/i, "")
+      .replace(/^\//, "");
     const search = window.location.search;
     const hash = window.location.hash;
     

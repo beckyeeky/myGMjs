@@ -1,9 +1,10 @@
 // ==UserScript==
 // @name         Open in PixEz
 // @description  在 Safari 浏览 Pixiv 时自动跳转到 PixEz App
-// @version      1.0.3
+// @version      1.0.4
 // @author       Beck
 // @match        https://www.pixiv.net/*
+// @match        https://pixiv.net/*
 // @run-at       document-start
 // @downloadURL  https://raw.githubusercontent.com/beckyeeky/myGMjs/main/Open-In-Live-Container/open-in-pixez.user.js
 // @updateURL    https://raw.githubusercontent.com/beckyeeky/myGMjs/main/Open-In-Live-Container/open-in-pixez.user.js
@@ -35,30 +36,29 @@
   // ===== URL 解析规则 =====
   const URL_PATTERNS = [
     {
-      // 作品页: /artworks/{id} 或 /i/{id}
+      // 作品页: /artworks/{id}, /en/artworks/{id} 或 /i/{id}
       name: "illust",
       patterns: [
-        /^\/artworks\/(\d+)$/,
-        /^\/i\/(\d+)$/
+        /^(?:\/en)?\/artworks\/(\d+)\/?$/,
+        /^\/i\/(\d+)\/?$/
       ],
       buildScheme: (id) => `${CONFIG.APP_SCHEME}://illusts/${id}`,
     },
     {
-      // 画师页: /users/{id} 或 /u/{id}
+      // 画师页: /users/{id}, /en/users/{id} (含作品列表子路径) 或 /u/{id}
       name: "user",
       patterns: [
-        /^\/users\/(\d+)$/,
-        /^\/u\/(\d+)$/
+        /^(?:\/en)?\/users\/(\d+)(?:\/(?:artworks|illustrations|manga))?\/?$/,
+        /^\/u\/(\d+)\/?$/
       ],
       buildScheme: (id) => `${CONFIG.APP_SCHEME}://user/${id}`,
     },
     {
-      // 标签搜索页: /tags/{tag} 或 /tags/{tag}/artworks
+      // 标签搜索页: /tags/{tag}, /en/tags/{tag} 及 /artworks|/illustrations|/manga|/top 子路径
       // 注意: PixEz 不支持 pixez://tags/{tag}，需要用 pixez://pixiv.net/tags/{tag}
       name: "tag",
       patterns: [
-        // 匹配 /tags/xxx 或 /tags/xxx/artworks，只捕获 tag 部分
-        /^\/tags\/([^/]+)(?:\/artworks)?$/
+        /^(?:\/en)?\/tags\/([^/]+)(?:\/(?:artworks|illustrations|manga|top))?\/?$/
       ],
       buildScheme: (tag) => {
         const decodedTag = decodeURIComponent(tag);

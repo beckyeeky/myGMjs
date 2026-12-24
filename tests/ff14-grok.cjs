@@ -126,6 +126,16 @@ test('FF14 default outputs are not retranslated on later mutations', async () =>
     } finally { f.dom.window.close(); }
 });
 
+test('FF14 translates Dawntrail/7.x terms and preserves longest-match precedence for Eureka', async () => {
+    const f = await fixture(modal('AF6 クレセントアイル コスモエクスプローラー エウレカウェポン エウレカ ボズヤ ニット帽 ヴァイパー ピクトマンサー'), false);
+    try {
+        assert.equal(
+            f.w.document.querySelector('label').textContent,
+            'AF6 新月岛 宇宙探索 Eureka 武器 优雷卡 博兹雅 针织帽 蝰蛇剑士 绘灵法师'
+        );
+    } finally { f.dom.window.close(); }
+});
+
 const url = 'https://x.com/i/api/2/grok/translation.json';
 const SETTINGS_KEY = 'x-grok-visible-translate-settings-v1';
 function harness(fetchImpl, lang = 'ja', storage) {

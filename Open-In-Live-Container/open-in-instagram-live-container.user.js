@@ -18,7 +18,7 @@
  * 4. 添加 SPA 路由监听
  */
 
-// 编码字符串为 base64 (修复: 使用标准 API)
+// 编码字符串为 base64 (标准 UTF-8 转二进制字符串，兼容非 ASCII 字符)
 function utf8_to_b64(str) {
   try {
     if (!str) return null;
@@ -36,6 +36,12 @@ function utf8_to_b64(str) {
 
 function openInInstagram() {
   try {
+    const pathname = window.location.pathname;
+    // 排除登录与验证页，避免循环跳转
+    if (pathname.startsWith("/accounts/") || pathname.startsWith("/challenge/")) {
+      return;
+    }
+
     // 获取 meta 标签中的 iOS URL
     const metaTag = document.querySelector('[property="al:ios:url"]');
     let iosUrl = metaTag?.getAttribute("content");

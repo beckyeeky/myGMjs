@@ -7,7 +7,7 @@
 // @supportURL   https://github.com/beckyeeky/myGMjs/issues
 // @updateURL    https://raw.githubusercontent.com/beckyeeky/myGMjs/main/FF14%20Equipment%20Term%20Translator.user.js
 // @downloadURL  https://raw.githubusercontent.com/beckyeeky/myGMjs/main/FF14%20Equipment%20Term%20Translator.user.js
-// @version      1.4
+// @version      1.5
 // @description  Translate FF14 equipment terms from Japanese to Chinese using localStorage and MutationObserver
 // @match        https://ff14-fc.com/*
 // @grant        none
@@ -67,6 +67,8 @@
         'オールインワン': '连体衣',
         '兜': '头盔',
         'ヘッドギア・フェイスガード': '头饰・面罩',
+        'ヘッドセット': '耳机',
+        'パワードスーツ': '动力装甲',
         'マスク': '面具',
         'ヴェール': '面纱',
         'バンダナ・ヘッドバンド': '头巾・头带',
@@ -79,6 +81,7 @@
         'カウボーイハット': '牛仔帽',
         '魔女帽子': '巫师帽',
         'キャップ': '棒球帽',
+        'ニット帽': '针织帽',
         'ベレー': '贝雷帽',
         'ロシア帽': '俄式帽',
         '三角帽': '三角帽',
@@ -115,12 +118,19 @@
         'AF3': 'AF3',
         'AF4': 'AF4',
         'AF5': 'AF5',
+        'AF6': 'AF6',
+        'ヴァイパー': '蝰蛇剑士',
+        'ピクトマンサー': '绘灵法师',
         'クエスト': '任务',
         'メインクエスト': '主线任务',
         'サブクエスト': '支线任务',
         'イベントクエスト': '活动任务',
         'ジョブクエスト': '职业任务',
         '大規模クエスト': '大型任务',
+        'クレセントアイル': '新月岛',
+        'エウレカ': '优雷卡',
+        'ボズヤ': '博兹雅',
+        'コスモエクスプローラー': '宇宙探索',
         'マンダヴィルウェポン': 'Manderville 武器',
         'レジスタンスウェポン': '抵抗军武器',
         'エウレカウェポン': 'Eureka 武器',
