@@ -2,7 +2,7 @@
 // @name         X Enhancement Suite
 // @name:zh-CN   X (Twitter) 综合增强套件
 // @namespace    https://github.com/beckyeeky/myGMjs
-// @version      1.2.4
+// @version      1.2.5
 // @description  Unified, conflict-free X/Twitter enhancements: layout controls, media filter patch, right-side hover preview, tweet screenshot button, and Jingyu Telegram Bot button (individually toggleable).
 // @author       beckyeeky (incorporating X Preview by @pueka_3 and Telegram Bot button by jingyu)
 // @license      MIT
@@ -88,6 +88,144 @@
   function sanitizeCssLength(value, fallback) {
     const trimmed = String(value || '').trim();
     return /^\d+(?:\.\d+)?(?:px|vw|rem|em|%)$/.test(trimmed) ? trimmed : fallback;
+  }
+
+  const VALID_SCREENSHOT_BACKGROUNDS = new Set([
+    'x-gradient',
+    'adaptive',
+    'sunset',
+    'emerald',
+    'obsidian',
+    'editorial',
+    'minimal',
+    'none',
+  ]);
+  const VALID_SCREENSHOT_FORMATS = new Set(['jpeg', 'png']);
+  const CONFIG_EXPORT_FILENAME = 'x-suite-settings.json';
+
+  function buildExportConfig(source = config) {
+    const exported = {};
+    for (const key of Object.keys(DEFAULT_CONFIG)) {
+      exported[key] =
+        source && Object.prototype.hasOwnProperty.call(source, key) && source[key] !== undefined
+          ? source[key]
+          : DEFAULT_CONFIG[key];
+    }
+    return exported;
+  }
+
+  function exportConfigToJsonFile(source = config) {
+    const payload = buildExportConfig(source);
+    const json = `${JSON.stringify(payload, null, 2)}\n`;
+    const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = CONFIG_EXPORT_FILENAME;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast(`已导出设置到 ${CONFIG_EXPORT_FILENAME}`);
+  }
+
+  function parseAndValidateImportedConfig(rawText) {
+    let parsed;
+    try {
+      parsed = JSON.parse(String(rawText || ''));
+    } catch (_) {
+      return { ok: false, error: '导入失败：文件不是有效的 JSON 格式' };
+    }
+
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { ok: false, error: '导入失败：JSON 顶层必须是配置对象' };
+    }
+
+    const validPatch = {};
+    let importedCount = 0;
+    let skippedCount = 0;
+
+    for (const [key, value] of Object.entries(parsed)) {
+      if (!Object.prototype.hasOwnProperty.call(DEFAULT_CONFIG, key)) {
+        skippedCount += 1;
+        continue;
+      }
+
+      const defaultVal = DEFAULT_CONFIG[key];
+      if (typeof defaultVal === 'boolean') {
+        if (typeof value === 'boolean') {
+          validPatch[key] = value;
+          importedCount += 1;
+        } else {
+          skippedCount += 1;
+        }
+      } else if (key === 'primaryColumnMaxWidth' || key === 'forceLeftWidth') {
+        const sanitized = typeof value === 'string' ? sanitizeCssLength(value, null) : null;
+        if (sanitized !== null) {
+          validPatch[key] = sanitized;
+          importedCount += 1;
+        } else {
+          skippedCount += 1;
+        }
+      } else if (key === 'screenshotBackground') {
+        const normalized = typeof value === 'string' ? value.trim() : '';
+        if (VALID_SCREENSHOT_BACKGROUNDS.has(normalized)) {
+          validPatch[key] = normalized;
+          importedCount += 1;
+        } else {
+          skippedCount += 1;
+        }
+      } else if (key === 'screenshotScale') {
+        const isNumericInput =
+          typeof value === 'number' || (typeof value === 'string' && value.trim() !== '');
+        const num = isNumericInput ? Number(value) : NaN;
+        if (num === 2 || num === 3) {
+          validPatch[key] = num;
+          importedCount += 1;
+        } else {
+          skippedCount += 1;
+        }
+      } else if (key === 'screenshotFormat') {
+        const normalized = typeof value === 'string' ? value.trim().toLowerCase() : '';
+        const mapped = normalized === 'jpg' ? 'jpeg' : normalized;
+        if (VALID_SCREENSHOT_FORMATS.has(mapped)) {
+          validPatch[key] = mapped;
+          importedCount += 1;
+        } else {
+          skippedCount += 1;
+        }
+      } else if (key === 'screenshotQuality') {
+        const isNumericInput =
+          typeof value === 'number' || (typeof value === 'string' && value.trim() !== '');
+        const num = isNumericInput ? Number(value) : NaN;
+        if (Number.isFinite(num)) {
+          validPatch[key] = Math.min(100, Math.max(50, Math.round(num)));
+          importedCount += 1;
+        } else {
+          skippedCount += 1;
+        }
+      } else {
+        skippedCount += 1;
+      }
+    }
+
+    if (importedCount === 0) {
+      return { ok: false, error: '导入失败：未找到任何可识别的有效设置项' };
+    }
+
+    return { ok: true, values: validPatch, importedCount, skippedCount };
+  }
+
+  function readTextFile(file) {
+    if (file && typeof file.text === 'function') {
+      return file.text();
+    }
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+      reader.onerror = () => reject(reader.error || new Error('File read failed'));
+      reader.readAsText(file);
+    });
   }
 
   // ───────────────────────────────────────── Single CSS Manager
@@ -385,14 +523,26 @@
         padding: 20px 22px;
         box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
       }
+      #x-suite-settings-dialog .x-suite-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 4px;
+      }
       #x-suite-settings-dialog h2 {
-        margin: 0 0 4px;
+        margin: 0;
         font-size: 18px;
+      }
+      #x-suite-settings-dialog .x-suite-esc-hint {
+        font-size: 12px;
+        color: #8b98a5;
+        flex-shrink: 0;
       }
       #x-suite-settings-dialog .x-suite-sub {
         font-size: 12px;
         color: #8b98a5;
-        margin-bottom: 14px;
+        margin-bottom: 10px;
       }
       #x-suite-settings-dialog .x-suite-group {
         border-top: 1px solid #2f3336;
@@ -560,6 +710,38 @@
         margin-top: 16px;
         flex-wrap: wrap;
       }
+      #x-suite-settings-dialog .x-suite-backup-actions {
+        display: flex;
+        gap: 8px;
+        margin-top: 8px;
+        flex-wrap: wrap;
+      }
+      #x-suite-settings-dialog .x-suite-reset-confirm {
+        margin-top: 14px;
+        padding: 12px 14px;
+        border-radius: 10px;
+        background: rgba(147, 0, 10, 0.28);
+        border: 1px solid rgba(255, 180, 171, 0.55);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      #x-suite-settings-dialog .x-suite-reset-confirm[hidden] {
+        display: none;
+      }
+      #x-suite-settings-dialog .x-suite-reset-confirm-text {
+        font-size: 13px;
+        color: #ffdad6;
+        line-height: 1.4;
+      }
+      #x-suite-settings-dialog .x-suite-reset-confirm-actions {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-shrink: 0;
+      }
       #x-suite-settings-dialog button {
         padding: 8px 14px;
         border-radius: 9999px;
@@ -571,10 +753,30 @@
         font-weight: 600;
         transition: background-color 160ms ease, border-color 160ms ease;
       }
+      #x-suite-settings-dialog button:hover {
+        background: rgba(255, 255, 255, 0.08);
+      }
       #x-suite-settings-dialog button.primary {
         background: #1d9bf0;
         border-color: #1d9bf0;
         color: #fff;
+      }
+      #x-suite-settings-dialog button.primary:hover {
+        background: #1a8cd8;
+        border-color: #1a8cd8;
+      }
+      #x-suite-settings-dialog button.danger {
+        background: #bb0112;
+        border-color: #bb0112;
+        color: #fff;
+        padding: 6px 12px;
+      }
+      #x-suite-settings-dialog button.danger:hover {
+        background: #d91b2c;
+        border-color: #d91b2c;
+      }
+      #x-suite-settings-dialog .x-suite-reset-confirm button:not(.danger) {
+        padding: 6px 12px;
       }
       @media (prefers-reduced-motion: reduce) {
         #x-suite-settings-dialog .x-suite-swatch-box,
@@ -599,6 +801,10 @@
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
         box-shadow: 0 4px 16px rgba(29, 155, 240, 0.4);
       }
+      #x-suite-toast.x-suite-toast-error {
+        background: #bb0112;
+        box-shadow: 0 4px 16px rgba(187, 1, 18, 0.45);
+      }
     `);
 
     return rules.join('\n');
@@ -617,12 +823,14 @@
     style.textContent = buildStylesheet(config);
   }
 
-  function showToast(message) {
+  function showToast(message, type = 'info') {
     if (!document.body) return;
     document.getElementById('x-suite-toast')?.remove();
     const toast = document.createElement('div');
     toast.id = 'x-suite-toast';
+    if (type === 'error') toast.className = 'x-suite-toast-error';
     toast.setAttribute('data-rx-ignore', '1');
+    toast.setAttribute('role', 'status');
     toast.textContent = message;
     document.body.appendChild(toast);
     setTimeout(() => toast.remove(), 2500);
@@ -2865,9 +3073,24 @@
   }
 
   // ───────────────────────────────────────── Settings Modal
+  let activeModalClose = null;
+
+  function syncDialogInputs(dialog, cfg) {
+    for (const input of dialog.querySelectorAll('[data-key]')) {
+      const key = input.dataset.key;
+      if (input.type === 'checkbox') input.checked = Boolean(cfg[key]);
+      else if (input.type === 'radio') input.checked = input.value === String(cfg[key] ?? '');
+      else input.value = String(cfg[key] ?? '');
+    }
+  }
+
   function openSettingsModal() {
     if (!document.body) return;
-    document.getElementById('x-suite-settings-overlay')?.remove();
+    if (typeof activeModalClose === 'function') {
+      activeModalClose();
+    } else {
+      document.getElementById('x-suite-settings-overlay')?.remove();
+    }
 
     const overlay = document.createElement('div');
     overlay.id = 'x-suite-settings-overlay';
@@ -2875,9 +3098,15 @@
 
     const dialog = document.createElement('div');
     dialog.id = 'x-suite-settings-dialog';
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-modal', 'true');
+    dialog.setAttribute('aria-labelledby', 'x-suite-settings-title');
 
     dialog.innerHTML = `
-      <h2>X Enhancement Suite 设置</h2>
+      <div class="x-suite-header">
+        <h2 id="x-suite-settings-title">X Enhancement Suite 设置</h2>
+        <span class="x-suite-esc-hint">Esc 关闭</span>
+      </div>
 
       <div class="x-suite-group">
         <div class="x-suite-group-title">版面与样式</div>
@@ -3027,6 +3256,24 @@
         </label>
       </div>
 
+      <div class="x-suite-group">
+        <div class="x-suite-group-title">备份与重置</div>
+        <div class="x-suite-sub">导出或导入 18 项偏好设置（不含 TG 凭据）</div>
+        <div class="x-suite-backup-actions">
+          <button type="button" data-action="export-json">导出 JSON</button>
+          <button type="button" data-action="import-json">导入 JSON</button>
+          <input type="file" accept=".json,application/json" hidden data-role="import-file">
+        </div>
+      </div>
+
+      <div class="x-suite-reset-confirm" data-role="reset-confirm" role="alert" hidden>
+        <span class="x-suite-reset-confirm-text">确认恢复默认设置？将重置全部 18 项偏好</span>
+        <div class="x-suite-reset-confirm-actions">
+          <button type="button" class="danger" data-action="reset-confirm">确认重置</button>
+          <button type="button" data-action="reset-cancel">取消</button>
+        </div>
+      </div>
+
       <div class="x-suite-actions">
         <button type="button" class="primary" data-action="save">保存并应用</button>
         <button type="button" data-action="tg-cred">配置 TG Bot 凭据</button>
@@ -3036,19 +3283,64 @@
       </div>
     `;
 
-    for (const input of dialog.querySelectorAll('[data-key]')) {
-      const key = input.dataset.key;
-      if (input.type === 'checkbox') input.checked = Boolean(config[key]);
-      else if (input.type === 'radio') input.checked = input.value === String(config[key] ?? '');
-      else input.value = String(config[key] ?? '');
-    }
+    syncDialogInputs(dialog, config);
+
+    const resetBanner = dialog.querySelector('[data-role="reset-confirm"]');
+    const importFileInput = dialog.querySelector('[data-role="import-file"]');
+
+    let closed = false;
+    const onKeyDown = (e) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (resetBanner && !resetBanner.hidden) {
+        resetBanner.hidden = true;
+        return;
+      }
+      closeModal();
+    };
+
+    const closeModal = () => {
+      if (closed) return;
+      closed = true;
+      document.removeEventListener('keydown', onKeyDown, true);
+      if (activeModalClose === closeModal) activeModalClose = null;
+      overlay.remove();
+    };
+    activeModalClose = closeModal;
+
+    importFileInput.addEventListener('change', async () => {
+      const file = importFileInput.files && importFileInput.files[0];
+      if (!file) return;
+      try {
+        const rawText = await readTextFile(file);
+        const result = parseAndValidateImportedConfig(rawText);
+        if (!result.ok) {
+          showToast(result.error, 'error');
+          return;
+        }
+        saveConfig({ ...config, ...result.values });
+        applyAllModules();
+        syncDialogInputs(dialog, config);
+        if (resetBanner) resetBanner.hidden = true;
+        const msg =
+          result.skippedCount > 0
+            ? `已导入 ${result.importedCount} 项设置，已忽略 ${result.skippedCount} 项未知或无效键`
+            : `已导入 ${result.importedCount} 项设置并立即生效`;
+        showToast(msg);
+      } catch (_) {
+        showToast('导入失败：无法读取所选文件', 'error');
+      } finally {
+        importFileInput.value = '';
+      }
+    });
 
     dialog.addEventListener('click', (e) => {
       const btn = e.target instanceof Element ? e.target.closest('button[data-action]') : null;
       if (!btn) return;
       const action = btn.dataset.action;
       if (action === 'close') {
-        overlay.remove();
+        closeModal();
         return;
       }
       if (action === 'tg-cred') {
@@ -3056,7 +3348,7 @@
         return;
       }
       if (action === 'grok') {
-        overlay.remove();
+        closeModal();
         openGrokTranslatorSettings();
         return;
       }
@@ -3065,14 +3357,36 @@
         return;
       }
       if (action === 'minimal-tune') {
-        overlay.remove();
+        closeModal();
         openMinimalReadingSettings();
         return;
       }
+      if (action === 'export-json') {
+        exportConfigToJsonFile(config);
+        return;
+      }
+      if (action === 'import-json') {
+        importFileInput.value = '';
+        importFileInput.click();
+        return;
+      }
       if (action === 'reset') {
+        if (resetBanner) {
+          resetBanner.hidden = false;
+          if (typeof resetBanner.scrollIntoView === 'function') {
+            resetBanner.scrollIntoView({ block: 'nearest' });
+          }
+        }
+        return;
+      }
+      if (action === 'reset-cancel') {
+        if (resetBanner) resetBanner.hidden = true;
+        return;
+      }
+      if (action === 'reset-confirm') {
         saveConfig(DEFAULT_CONFIG);
         applyAllModules();
-        overlay.remove();
+        closeModal();
         showToast('已恢复默认设置');
         return;
       }
@@ -3095,15 +3409,16 @@
         }
         saveConfig(next);
         applyAllModules();
-        overlay.remove();
+        closeModal();
         showToast('设置已保存并立即生效');
       }
     });
 
     overlay.addEventListener('click', (e) => {
-      if (e.target === overlay) overlay.remove();
+      if (e.target === overlay) closeModal();
     });
 
+    document.addEventListener('keydown', onKeyDown, true);
     overlay.appendChild(dialog);
     document.body.appendChild(overlay);
     syncMinimalSettings();

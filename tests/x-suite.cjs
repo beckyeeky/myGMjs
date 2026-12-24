@@ -1021,3 +1021,247 @@ test('X Enhancement Suite injects TG button on x-web photo tweets when telegramO
     dom.window.close();
   }
 });
+
+test('X Enhancement Suite exports strictly 18 DEFAULT_CONFIG keys as x-suite-settings.json and excludes TG credentials', async () => {
+  const { dom, w, store, menus } = bootSuite('<main></main>', {
+    widenTimeline: false,
+    primaryColumnMaxWidth: '840px',
+    screenshotBackground: 'sunset',
+    screenshotQuality: 85,
+    obsoleteLegacyFlag: true,
+  });
+  store.set('botBaseUrl', 'https://secret-bot.example.workers.dev');
+  store.set('botToken', 'mi_tag_super_secret_token');
+
+  let capturedBlob = null;
+  let downloadedName = null;
+  w.URL.createObjectURL = (blob) => {
+    capturedBlob = blob;
+    return 'blob:mock-export';
+  };
+  w.URL.revokeObjectURL = () => {};
+  w.HTMLAnchorElement.prototype.click = function () {
+    downloadedName = this.download;
+  };
+
+  try {
+    menus.get('⚙️ X 综合增强套件设置')();
+    const exportBtn = w.document.querySelector('#x-suite-settings-dialog button[data-action="export-json"]');
+    assert.ok(exportBtn);
+    exportBtn.click();
+
+    assert.equal(downloadedName, 'x-suite-settings.json');
+    assert.ok(capturedBlob);
+    const exportedText = await new Promise((resolve, reject) => {
+      const reader = new w.FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsText(capturedBlob);
+    });
+    const exported = JSON.parse(exportedText);
+    const keys = Object.keys(exported).sort();
+    assert.equal(keys.length, 18);
+    assert.equal(exported.widenTimeline, false);
+    assert.equal(exported.primaryColumnMaxWidth, '840px');
+    assert.equal(exported.screenshotBackground, 'sunset');
+    assert.equal(exported.screenshotQuality, 85);
+    assert.equal('obsoleteLegacyFlag' in exported, false);
+    assert.equal('botBaseUrl' in exported, false);
+    assert.equal('botToken' in exported, false);
+    assert.doesNotMatch(exportedText, /mi_tag_super_secret_token|secret-bot\.example/);
+    assert.match(w.document.querySelector('#x-suite-toast')?.textContent || '', /x-suite-settings\.json/);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('X Enhancement Suite imports JSON with obsolete keys, clamps quality, validates CSS lengths, and syncs modal inputs', async () => {
+  const { dom, w, store, menus } = bootSuite('<main></main>');
+  try {
+    menus.get('⚙️ X 综合增强套件设置')();
+    const dialog = w.document.getElementById('x-suite-settings-dialog');
+    const fileInput = dialog.querySelector('input[data-role="import-file"]');
+    assert.ok(fileInput);
+
+    const payload = {
+      widenTimeline: true,
+      primaryColumnMaxWidth: '880px',
+      forceLeft: true,
+      forceLeftWidth: 'not-a-css-length',
+      hideSidebar: true,
+      screenshotBackground: 'editorial',
+      screenshotScale: 3,
+      screenshotFormat: 'png',
+      screenshotQuality: 140,
+      telegramOnlyWithPhoto: true,
+      legacyRemovedOption: 'ignore-me',
+      anotherObsoleteKey: 123,
+    };
+    const mockFile = { text: async () => JSON.stringify(payload) };
+    Object.defineProperty(fileInput, 'files', { value: [mockFile], configurable: true });
+    fileInput.dispatchEvent(new w.Event('change', { bubbles: true }));
+    await tick();
+
+    const saved = store.get('x_suite_config_v1');
+    assert.equal(saved.primaryColumnMaxWidth, '880px');
+    assert.equal(saved.forceLeft, true);
+    assert.equal(saved.forceLeftWidth, '950px'); // invalid CSS length skipped
+    assert.equal(saved.hideSidebar, true);
+    assert.equal(saved.screenshotBackground, 'editorial');
+    assert.equal(saved.screenshotScale, 3);
+    assert.equal(saved.screenshotFormat, 'png');
+    assert.equal(saved.screenshotQuality, 100); // clamped from 140
+    assert.equal(saved.telegramOnlyWithPhoto, true);
+    assert.equal('legacyRemovedOption' in saved, false);
+    assert.equal('anotherObsoleteKey' in saved, false);
+
+    // Open modal inputs synced immediately
+    assert.equal(dialog.querySelector('[data-key="primaryColumnMaxWidth"]').value, '880px');
+    assert.equal(dialog.querySelector('[data-key="forceLeft"]').checked, true);
+    assert.equal(dialog.querySelector('[data-key="screenshotQuality"]').value, '100');
+    assert.equal(dialog.querySelector('[data-key="screenshotScale"]').value, '3');
+    assert.equal(dialog.querySelector('[data-key="screenshotFormat"]').value, 'png');
+    assert.equal(
+      dialog.querySelector('input[type="radio"][data-key="screenshotBackground"][value="editorial"]').checked,
+      true,
+    );
+
+    // Styles applied immediately
+    const css = w.document.querySelector('#x-suite-style').textContent;
+    assert.match(css, /max-width:\s*880px !important;/);
+
+    // Toast reports imported (9) and skipped (3: 2 unknown + 1 invalid CSS length)
+    const toast = w.document.querySelector('#x-suite-toast');
+    assert.ok(toast);
+    assert.match(toast.textContent, /已导入 9 项/);
+    assert.match(toast.textContent, /已忽略 3 项/);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('X Enhancement Suite rejects malformed JSON and files with no recognized keys without modifying saved settings', async () => {
+  const initialConfig = { primaryColumnMaxWidth: '810px', screenshotQuality: 77 };
+  const { dom, w, store, menus } = bootSuite('<main></main>', initialConfig);
+  try {
+    menus.get('⚙️ X 综合增强套件设置')();
+    const dialog = w.document.getElementById('x-suite-settings-dialog');
+    const fileInput = dialog.querySelector('input[data-role="import-file"]');
+
+    // Malformed JSON
+    Object.defineProperty(fileInput, 'files', {
+      value: [{ text: async () => '{ bad json' }],
+      configurable: true,
+    });
+    fileInput.dispatchEvent(new w.Event('change', { bubbles: true }));
+    await tick();
+
+    let toast = w.document.querySelector('#x-suite-toast');
+    assert.ok(toast);
+    assert.equal(toast.className, 'x-suite-toast-error');
+    assert.match(toast.textContent, /JSON/);
+    assert.deepEqual(store.get('x_suite_config_v1'), initialConfig);
+
+    // Valid JSON but zero recognized keys
+    Object.defineProperty(fileInput, 'files', {
+      value: [{ text: async () => JSON.stringify({ unknownA: 1, unknownB: true }) }],
+      configurable: true,
+    });
+    fileInput.dispatchEvent(new w.Event('change', { bubbles: true }));
+    await tick();
+
+    toast = w.document.querySelector('#x-suite-toast');
+    assert.ok(toast);
+    assert.equal(toast.className, 'x-suite-toast-error');
+    assert.match(toast.textContent, /未找到/);
+    assert.deepEqual(store.get('x_suite_config_v1'), initialConfig);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('X Enhancement Suite guards reset behind inline confirmation without window.confirm and handles Escape key cleanly', () => {
+  const initialConfig = { primaryColumnMaxWidth: '900px', hideSidebar: true, screenshotQuality: 65 };
+  const { dom, w, store, menus } = bootSuite('<main></main>', initialConfig);
+
+  let nativeDialogCalled = false;
+  w.confirm = () => {
+    nativeDialogCalled = true;
+    return true;
+  };
+  w.alert = () => {
+    nativeDialogCalled = true;
+  };
+
+  let setCount = 0;
+  const origSet = w.GM_setValue;
+  w.GM_setValue = (k, v) => {
+    setCount += 1;
+    origSet(k, v);
+  };
+
+  const addedKeydownListeners = [];
+  const removedKeydownListeners = [];
+  const origAdd = w.document.addEventListener.bind(w.document);
+  const origRemove = w.document.removeEventListener.bind(w.document);
+  w.document.addEventListener = (type, fn, opts) => {
+    if (type === 'keydown') addedKeydownListeners.push(fn);
+    return origAdd(type, fn, opts);
+  };
+  w.document.removeEventListener = (type, fn, opts) => {
+    if (type === 'keydown') removedKeydownListeners.push(fn);
+    return origRemove(type, fn, opts);
+  };
+
+  try {
+    menus.get('⚙️ X 综合增强套件设置')();
+    const dialog = w.document.getElementById('x-suite-settings-dialog');
+    const resetBanner = dialog.querySelector('[data-role="reset-confirm"]');
+    assert.ok(resetBanner);
+    assert.equal(resetBanner.hidden, true);
+    assert.equal(addedKeydownListeners.length, 1);
+
+    // 1. Clicking Reset Defaults shows inline banner without writing GM_setValue
+    dialog.querySelector('button[data-action="reset"]').click();
+    assert.equal(resetBanner.hidden, false);
+    assert.equal(setCount, 0);
+    assert.equal(nativeDialogCalled, false);
+    assert.equal(store.get('x_suite_config_v1').primaryColumnMaxWidth, '900px');
+
+    // 2. Pressing Escape cancels inline confirmation first and keeps modal open
+    w.document.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    assert.equal(resetBanner.hidden, true);
+    assert.ok(w.document.getElementById('x-suite-settings-overlay'));
+    assert.equal(setCount, 0);
+
+    // 3. Re-open confirmation and click Cancel
+    dialog.querySelector('button[data-action="reset"]').click();
+    assert.equal(resetBanner.hidden, false);
+    dialog.querySelector('button[data-action="reset-cancel"]').click();
+    assert.equal(resetBanner.hidden, true);
+    assert.equal(setCount, 0);
+
+    // 4. Pressing Escape when confirmation is hidden closes modal and removes keydown listener
+    w.document.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    assert.equal(w.document.getElementById('x-suite-settings-overlay'), null);
+    assert.equal(removedKeydownListeners.length, 1);
+    assert.equal(removedKeydownListeners[0], addedKeydownListeners[0]);
+
+    // 5. Re-open modal, confirm reset via Confirm Reset button
+    menus.get('⚙️ X 综合增强套件设置')();
+    const dialog2 = w.document.getElementById('x-suite-settings-dialog');
+    dialog2.querySelector('button[data-action="reset"]').click();
+    dialog2.querySelector('button[data-action="reset-confirm"]').click();
+
+    assert.equal(setCount, 1);
+    assert.equal(store.get('x_suite_config_v1').primaryColumnMaxWidth, '760px');
+    assert.equal(store.get('x_suite_config_v1').hideSidebar, false);
+    assert.equal(store.get('x_suite_config_v1').screenshotQuality, 90);
+    assert.equal(w.document.getElementById('x-suite-settings-overlay'), null);
+    assert.equal(removedKeydownListeners.length, 2);
+    assert.equal(nativeDialogCalled, false);
+    assert.match(w.document.querySelector('#x-suite-toast')?.textContent || '', /已恢复默认设置/);
+  } finally {
+    dom.window.close();
+  }
+});
