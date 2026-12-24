@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Twitter/X - Clickable Original Images
 // @namespace    https://github.com/beckyeeky/myGMjs
-// @version      5.0.2
+// @version      5.0.3
 // @license      AGPL-3.0-or-later
 // @description  Middle-click post images to open the original file and show uncropped thumbnails, including the new ScrollSnap carousel layout.
 // @author       marp; beckyeeky compatibility update
@@ -38,8 +38,62 @@
   const NATIVE_FORMATS = new Set(["jpg", "jpeg", "png"]);
   const PROBE_ORDER = ["jpg", "png"];
 
-  // id -> resolved format, so a media id is probed at most once per page.
-  const resolved = new Map();
+  const MAX_CACHE_ENTRIES = 500;
+  const MAX_CONCURRENT_PROBES = 4;
+
+  // Bounded LRU cache: media id -> resolved format ("jpg" | "png").
+  const formatCache = new Map();
+  // Deduplicates concurrent probes for the same media id while in flight.
+  const inFlightProbes = new Map();
+  // Tracks unresolved media link targets so recycled DOM nodes never apply stale results.
+  const pendingLinks = new WeakMap();
+
+  let activeProbes = 0;
+  const probeQueue = [];
+
+  function getCachedFormat(id) {
+    if (!formatCache.has(id)) return null;
+    const format = formatCache.get(id);
+    formatCache.delete(id);
+    formatCache.set(id, format);
+    return format;
+  }
+
+  function setCachedFormat(id, format) {
+    if (formatCache.has(id)) {
+      formatCache.delete(id);
+    } else if (formatCache.size >= MAX_CACHE_ENTRIES) {
+      const oldestKey = formatCache.keys().next().value;
+      if (oldestKey !== undefined) formatCache.delete(oldestKey);
+    }
+    formatCache.set(id, format);
+  }
+
+  function drainProbeQueue() {
+    while (activeProbes < MAX_CONCURRENT_PROBES && probeQueue.length > 0) {
+      const task = probeQueue.shift();
+      activeProbes += 1;
+      let runPromise;
+      try {
+        runPromise = Promise.resolve(task.run());
+      } catch (error) {
+        runPromise = Promise.reject(error);
+      }
+      runPromise
+        .then(task.resolve, task.reject)
+        .finally(() => {
+          activeProbes -= 1;
+          drainProbeQueue();
+        });
+    }
+  }
+
+  function enqueueProbe(run) {
+    return new Promise((resolve, reject) => {
+      probeQueue.push({ run, resolve, reject });
+      drainProbeQueue();
+    });
+  }
 
   function mediaId(url) {
     const id = url.pathname.slice(MEDIA_PATH.length).split(".")[0];
@@ -64,22 +118,48 @@
     return url;
   }
 
-  function probeFormat(id) {
-    if (!resolved.has(id)) {
-      const attempts = PROBE_ORDER.map((format) => {
-        const probe = new URL(`https://${MEDIA_HOST}${MEDIA_PATH}${id}`);
-        probe.searchParams.set("format", format);
-        probe.searchParams.set("name", ORIGINAL_NAME);
-        return fetch(probe.href, { method: "HEAD", mode: "cors", credentials: "omit" })
-          .then((response) => (response.ok ? format : null))
-          .catch(() => null);
+  async function headFormat(id, format) {
+    const probe = new URL(`https://${MEDIA_HOST}${MEDIA_PATH}${id}`);
+    probe.searchParams.set("format", format);
+    probe.searchParams.set("name", ORIGINAL_NAME);
+    try {
+      const response = await fetch(probe.href, {
+        method: "HEAD",
+        mode: "cors",
+        credentials: "omit",
       });
-      resolved.set(
-        id,
-        Promise.all(attempts).then((results) => results.find(Boolean) || null),
-      );
+      return response.ok ? format : null;
+    } catch (_error) {
+      return null;
     }
-    return resolved.get(id);
+  }
+
+  async function runSequentialProbe(id) {
+    for (const format of PROBE_ORDER) {
+      const matched = await headFormat(id, format);
+      if (matched) return matched;
+    }
+    return null;
+  }
+
+  function probeFormat(id) {
+    const cached = getCachedFormat(id);
+    if (cached) return Promise.resolve(cached);
+
+    const inFlight = inFlightProbes.get(id);
+    if (inFlight) return inFlight;
+
+    const promise = enqueueProbe(() => runSequentialProbe(id))
+      .then((format) => {
+        if (format) setCachedFormat(id, format);
+        return format;
+      })
+      .finally(() => {
+        inFlightProbes.delete(id);
+      });
+
+    inFlightProbes.set(id, promise);
+    return promise;
   }
 
   function originalImageUrl(value) {
@@ -93,18 +173,23 @@
       return buildUrl(url, declared === "jpeg" ? "jpg" : declared);
     }
     // webp (or no format): the element's type is a transcode, not the source.
-    const known = resolved.get(id);
-    if (typeof known === "string") return buildUrl(url, known);
+    const known = getCachedFormat(id);
+    if (known) return buildUrl(url, known);
     return buildUrl(url, "jpg");
   }
 
   // Upgrade a link to the exact file once the real container type is known.
   function resolveAsync(link, url, id) {
-    probeFormat(id).then((format) => {
+    return probeFormat(id).then((format) => {
       if (!format) return;
+      const pending = pendingLinks.get(link);
+      if (pending && pending.id !== id) return;
       const target = buildUrl(url, format);
       if (link.getAttribute(TARGET_ATTRIBUTE) !== target) {
         link.setAttribute(TARGET_ATTRIBUTE, target);
+      }
+      if (pending && pending.id === id) {
+        pendingLinks.delete(link);
       }
     });
   }
@@ -151,14 +236,22 @@
 
     const id = mediaId(url);
     const declared = (url.searchParams.get("format") || "").toLowerCase();
-    if (id && !NATIVE_FORMATS.has(declared)) {
-      resolveAsync(link, url, id);
-      // Warm the probe as soon as the pointer touches the media, so a middle
-      // click normally opens the exact file without waiting.
+    if (id && !NATIVE_FORMATS.has(declared) && !formatCache.has(id)) {
+      pendingLinks.set(link, { url, id });
+      // Defer format probing until pointer hover or keyboard focus so passive
+      // timeline scrolling emits zero unsolicited HEAD requests.
       if (!link.dataset.xOrigWarm) {
         link.dataset.xOrigWarm = "1";
-        link.addEventListener("pointerenter", () => probeFormat(id), { once: true });
+        const warmOnInteraction = () => {
+          const pending = pendingLinks.get(link);
+          if (!pending) return;
+          resolveAsync(link, pending.url, pending.id);
+        };
+        link.addEventListener("pointerenter", warmOnInteraction);
+        link.addEventListener("focusin", warmOnInteraction);
       }
+    } else {
+      pendingLinks.delete(link);
     }
   }
 
