@@ -102,13 +102,24 @@ index 515dadb..ac1dc52 100644
 +        sessionStorage.removeItem('rx:ground');
 +      } catch {}
 +    }
++    let pendingToast: [string, { label: string; run: () => void } | undefined] | null = null;
++    function showToast(msg: string, action?: { label: string; run: () => void }) {
++      if (!ui && document.body) startUi();
++      if (ui) ui.toast(msg, action);
++      else pendingToast = [msg, action];
++    }
++    function promptReload(msg: string) {
++      showToast(msg, { label: '立即刷新', run: () => location.reload() });
++    }
 +    function restoreNativeGround() {
 +      try {
 +        const saved = readClassicGround();
 +        clearClassicGround();
 +        if (!saved || saved.applied !== nativeGround()) return;
 +        writeNativeGround(saved.original);
-+        if (nativeGround() === saved.original) location.reload();
++        if (nativeGround() === saved.original) {
++          promptReload('已恢复 X 原生主题设置，刷新页面生效');
++        }
 +      } catch {}
 +    }
      function applyGround() {
@@ -116,26 +127,37 @@ index 515dadb..ac1dc52 100644
 +        if (!s.enabled) restoreNativeGround();
          themeDirty = true; // the setting may have changed: look again
          return classicTheme();
-@@ -337,3 +376,3 @@ export default defineContentScript({
+@@ -337,3 +385,3 @@ export default defineContentScript({
 -      if (s.enabled && bg && bg !== 'rgba(0, 0, 0, 0)') {
 +      if (s.enabled && !bare && bg && bg !== 'rgba(0, 0, 0, 0)') {
          const [r0 = 0, g0 = 0, b0 = 0] = bg.match(/\d+/g)?.map(Number) ?? [];
          const isDark = 0.2126 * r0 + 0.7152 * g0 + 0.0722 * b0 < 128;
-@@ -351,5 +390,13 @@ export default defineContentScript({
+@@ -351,5 +399,22 @@ export default defineContentScript({
            try {
 +            const current = nativeGround();
 +            const saved = readClassicGround();
 +            const applied = wantDark ? '2' : '0';
-+            if (current === applied) return;
-+            writeClassicGround({
-+              original: saved && saved.applied === current ? saved.original : current,
-+              applied,
-+            });
-             sessionStorage.setItem('rx:ground', want);
++            if (isDark !== wantDark) {
++              if (current !== applied) {
++                writeClassicGround({
++                  original: saved && saved.applied === current ? saved.original : current,
++                  applied,
++                });
++                sessionStorage.setItem('rx:ground', want);
++                writeNativeGround(applied);
++                promptReload('已更新主题设置，刷新页面以应用 X 原生主题');
++              }
++            } else if (saved && saved.applied === current) {
++              writeNativeGround(saved.original);
++              clearClassicGround();
++            }
+-            sessionStorage.setItem('rx:ground', want);
 -            document.cookie = `night_mode=${wantDark ? 2 : 0}; domain=.${location.hostname.replace(/^(www|pro)\./, '')}; path=/; max-age=31536000; secure; samesite=lax`;
-+            writeNativeGround(applied);
-             location.reload();
-             return;
+-            location.reload();
+-            return;
+           } catch {}
++        // Apply live preview data-theme immediately without reloading classic X.
++        html.setAttribute('data-theme', wantDark ? 'dark' : 'light');
 @@ -392,6 +439,12 @@ export default defineContentScript({
        if (on) html.setAttribute(name, '');
        else html.removeAttribute(name);
@@ -152,6 +174,11 @@ index 515dadb..ac1dc52 100644
 @@ -480,6 +533,10 @@ export default defineContentScript({
        ui.update(s);
        ui.route(location.pathname, route);
++      if (pendingToast) {
++        const [msg, action] = pendingToast;
++        pendingToast = null;
++        ui.toast(msg, action);
++      }
      };
 +    window.addEventListener('x-minimal:open-settings', () => {
 +      startUi();
@@ -299,27 +326,62 @@ index 9cbac45..9595ba0 100644
 +++ b/entrypoints/x.content/ui.ts
 @@ -39,6 +39,8 @@ export type Ui = {
    railRight: () => number;
-   toast: (msg: string, action?: { label: string; run: () => void }) => void;
+-  toast: (msg: string, action?: { label: string; run: () => void }) => void;
++  toast: (msg: string, action?: { label: string; run: () => void; duration?: number }) => void;
    scrolling: (on: boolean) => void;
 +  openTune: () => void;
 +  // PR #5 account mode is mounted in the page world and labelled in zh-CN.
  };
  
  type Cmd = {
-@@ -506,6 +508,13 @@ export function mountUi(d: Deps): Ui {
+@@ -164,12 +166,24 @@ export function mountUi(d: Deps): Ui {
+   function toast(msg: string, action?: { label: string; run: () => void; duration?: number }) {
+     toastEl.textContent = msg;
+     if (action) {
+       const b = document.createElement('button');
+       b.type = 'button';
++      b.dataset.toastAction = '1';
+       b.textContent = action.label;
+       b.onclick = () => {
++        clearTimeout(toastTimer);
+         toastEl.hidden = true;
+         action.run();
+       };
+-      toastEl.append(' · ', b);
++      const dismiss = document.createElement('button');
++      dismiss.type = 'button';
++      dismiss.dataset.toastDismiss = '1';
++      dismiss.setAttribute('aria-label', '关闭提示');
++      dismiss.textContent = '关闭';
++      dismiss.onclick = () => {
++        clearTimeout(toastTimer);
++        toastEl.hidden = true;
++      };
++      toastEl.append(' · ', b, ' · ', dismiss);
+     }
+     toastEl.hidden = false;
+     clearTimeout(toastTimer);
+-    toastTimer = window.setTimeout(() => (toastEl.hidden = true), action ? 3200 : 4200);
++    toastTimer = window.setTimeout(() => (toastEl.hidden = true), action ? (action.duration ?? 10000) : 4200);
+   }
+@@ -312,6 +326,33 @@ export function mountUi(d: Deps): Ui {
++  // loadAccounts(force = false) bypasses the 30s cache when retrying.
++  // accountCommands() renders an interactive keepOpen retry row on error instead of still: true.
++  // useAccount() shows a retryable toast with a '重试' action button on switchAccount() failure.
+@@ -506,12 +547,15 @@ export function mountUi(d: Deps): Ui {
    addEventListener(
      'keydown',
      (e) => {
-+      if (
-+        document.documentElement.dataset.xWaterfallOpen === '1' ||
-+        document.getElementById('x-suite-settings-overlay') ||
-+        document.getElementById('grok-tl-picker-overlay')
-+      ) {
++      if (hasCompanionOverlayOpen()) {
 +        return;
 +      }
        const k = e.key.toLowerCase();
        if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && k === 'k') {
          e.preventDefault();
+         e.stopImmediatePropagation();
+         scrim.hidden ? open('') : close();
+-      } else if (k === '/' && !e.metaKey && !e.ctrlKey && !e.altKey && !editing(e) && d.settings().enabled) {
++      } else if (k === '/' && !e.metaKey && !e.ctrlKey && !e.altKey && !isEditableTarget(e) && d.settings().enabled) {
 @@ -551,6 +560,9 @@ export function mountUi(d: Deps): Ui {
        asideEl.hidden = !parts.length;
        asideEl.innerHTML = `<span>set aside</span><span>${parts.join(' · ')}</span><button type="button">${isShown ? 'hide' : 'show'}</button>`;
@@ -467,7 +529,7 @@ index 0000000..56144bc
 +  '// @name         X Minimal Reading Mode (x–minimal)',
 +  '// @name:zh-CN   X 极简阅读模式 (x–minimal)',
 +  '// @namespace    https://github.com/beckyeeky/myGMjs',
-+  `// @version      ${pkg.version}-mygmjs.5`,
++  `// @version      ${pkg.version}-mygmjs.7`,
 +  '// @description  Restyles X (Twitter) as one quiet column in dark or light with words in place of icons; conflict-safe Firefox/Tampermonkey fork of os6/x-minimal.',
 +  '// @description:zh-CN 将 X (Twitter) 重排为安静的单栏极简阅读视图（文字替代图标）；面向 Firefox + Tampermonkey 的 os6/x-minimal 防冲突适配版。',
 +  '// @author       Cody Collier (original); beckyeeky (userscript fork)',
@@ -513,10 +575,31 @@ index 0000000..mygmjs3
 +  };
 +}
 +
++function accountStatusMessage(status: number): string {
++  if (status === 401 || status === 403) return '登录状态已失效，请刷新页面或重新登录后重试';
++  if (status === 429) return '请求过于频繁，请稍后再试';
++  if (status >= 500) return 'X 服务暂时不可用，请稍后重试';
++  return 'X 账号请求失败，请稍后重试';
++}
++
++function accountNetworkMessage(): string {
++  return '网络连接失败或 X 暂时无响应，请检查网络后重试';
++}
++
 +export async function listAccounts(me: string) {
-+  const r = await fetch(`${accountApi()}/1.1/account/multi/list.json`, { credentials: 'include', headers: accountHeaders() });
-+  if (!r.ok) throw new Error(`X 返回状态 ${r.status}`);
-+  const j = await r.json() as { users?: Array<Record<string, unknown>> };
++  let r: Response;
++  try {
++    r = await fetch(`${accountApi()}/1.1/account/multi/list.json`, { credentials: 'include', headers: accountHeaders() });
++  } catch {
++    throw new Error(accountNetworkMessage());
++  }
++  if (!r.ok) throw new Error(accountStatusMessage(r.status));
++  let j: { users?: Array<Record<string, unknown>> };
++  try {
++    j = await r.json() as { users?: Array<Record<string, unknown>> };
++  } catch {
++    throw new Error(accountStatusMessage(502));
++  }
 +  const who = me.toLowerCase();
 +  return (Array.isArray(j.users) ? j.users : []).flatMap((u) => {
 +    const id = typeof u.user_id === 'string' ? u.user_id : '';
@@ -528,13 +611,18 @@ index 0000000..mygmjs3
 +}
 +
 +export async function switchAccount(id: string): Promise<void> {
-+  const r = await fetch(`${accountApi()}/1.1/account/multi/switch.json`, {
-+    method: 'POST',
-+    credentials: 'include',
-+    headers: { ...accountHeaders(), 'content-type': 'application/x-www-form-urlencoded' },
-+    body: new URLSearchParams({ user_id: id }).toString(),
-+  });
-+  if (!r.ok) throw new Error(`X 返回状态 ${r.status}`);
++  let r: Response;
++  try {
++    r = await fetch(`${accountApi()}/1.1/account/multi/switch.json`, {
++      method: 'POST',
++      credentials: 'include',
++      headers: { ...accountHeaders(), 'content-type': 'application/x-www-form-urlencoded' },
++      body: new URLSearchParams({ user_id: id }).toString(),
++    });
++  } catch {
++    throw new Error(accountNetworkMessage());
++  }
++  if (!r.ok) throw new Error(accountStatusMessage(r.status));
 +}
 diff --git a/userscript/entry.ts b/userscript/entry.ts
 new file mode 100644
@@ -710,6 +798,27 @@ index 0000000..71abff3
 +  };
 +}
 +
++export function isEditableTarget(e: Event): boolean {
++  const path = typeof e?.composedPath === 'function' ? e.composedPath() : [];
++  const t = (path[0] ?? e?.target) as HTMLElement | null;
++  if (!t) return false;
++  if (t.isContentEditable) return true;
++  if (/^(input|textarea|select)$/i.test(t.tagName ?? '')) return true;
++  if (typeof t.closest === 'function') {
++    const ce = t.closest('[contenteditable]');
++    if (ce && ce.getAttribute('contenteditable')?.toLowerCase() !== 'false') return true;
++  }
++  return false;
++}
++
++export function hasCompanionOverlayOpen(): boolean {
++  return (
++    document.documentElement?.dataset.xWaterfallOpen === '1' ||
++    !!document.getElementById('x-suite-settings-overlay') ||
++    !!document.getElementById('grok-tl-picker-overlay')
++  );
++}
++
 +/** Replaces the extension's background command (Alt+Shift+R / ⌥⇧R) to toggle x–minimal across tabs. */
 +export function installToggleShortcut(shim: BrowserShim): void {
 +  if (document.documentElement) {
@@ -733,6 +842,7 @@ index 0000000..71abff3
 +    'keydown',
 +    (e) => {
 +      if (!e.altKey || !e.shiftKey || e.ctrlKey || e.metaKey || e.code !== 'KeyR') return;
++      if (hasCompanionOverlayOpen() || isEditableTarget(e)) return;
 +      e.preventDefault();
 +      e.stopImmediatePropagation();
 +      setEnabled();

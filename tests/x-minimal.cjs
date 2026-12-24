@@ -194,11 +194,11 @@ test('X Minimal Reading Mode clears page styling and keeps the palette usable af
   }
 });
 
-test('X Minimal Reading Mode restores a classic display saved before the tab was restarted', async () => {
+test('X Minimal Reading Mode restores a classic display saved before the tab was restarted without auto-reloading', async () => {
   const navigation = [];
   const virtualConsole = new VirtualConsole();
   virtualConsole.on('jsdomError', (error) => navigation.push(error.message));
-  const { w, close } = bootMinimal(undefined, {
+  const { w, shadowRoots, close } = bootMinimal(undefined, {
     virtualConsole,
     prepare(win) {
       win.document.body.style.backgroundColor = 'rgb(255, 255, 255)';
@@ -207,12 +207,23 @@ test('X Minimal Reading Mode restores a classic display saved before the tab was
   });
   try {
     await tick();
+    assert.equal(navigation.length, 0);
     w.dispatchEvent(new w.CustomEvent('x-minimal:toggle'));
     await tick();
     assert.equal(w.document.cookie.match(/night_mode=([^;]*)/)?.[1] ?? null, null);
     assert.equal(w.localStorage.getItem('rx:classic-ground'), null);
     assert.equal(w.sessionStorage.getItem('rx:classic-ground'), null);
-    assert.equal(navigation.length, 2);
+    assert.equal(navigation.length, 0);
+
+    const uiHost = await waitFor(() => w.document.querySelector('x-minimal-ui'));
+    const uiRoot = shadowRoots.get(uiHost);
+    const toast = uiRoot.querySelector('.toast');
+    assert.equal(toast.hidden, false);
+    const reloadBtn = toast.querySelector('[data-toast-action]');
+    assert.equal(reloadBtn?.textContent, '立即刷新');
+    reloadBtn.click();
+    await tick();
+    assert.equal(navigation.length, 1);
   } finally {
     close();
   }
@@ -276,12 +287,12 @@ test('X Minimal Reading Mode lists signed-in accounts and switches with X’s ow
   }
 });
 
-test('X Minimal Reading Mode restores the classic display cookie when it is disabled', async () => {
+test('X Minimal Reading Mode restores the classic display cookie when disabled and prompts reload explicitly', async () => {
   for (const original of [null, '0']) {
     const navigation = [];
     const virtualConsole = new VirtualConsole();
     virtualConsole.on('jsdomError', (error) => navigation.push(error.message));
-    const { w, close } = bootMinimal(undefined, {
+    const { w, shadowRoots, close } = bootMinimal(undefined, {
       virtualConsole,
       prepare(win) {
         win.document.body.style.backgroundColor = 'rgb(255, 255, 255)';
@@ -293,14 +304,26 @@ test('X Minimal Reading Mode restores the classic display cookie when it is disa
     try {
       await tick();
       assert.match(w.document.cookie, /night_mode=2/);
-      assert.equal(navigation.length, 1);
+      assert.equal(w.document.documentElement.getAttribute('data-theme'), 'dark');
+      assert.equal(navigation.length, 0);
       w.document.body.style.backgroundColor = 'rgb(0, 0, 0)';
       w.dispatchEvent(new w.CustomEvent('x-minimal:toggle'));
       await tick();
       assert.equal(w.document.cookie.match(/night_mode=([^;]*)/)?.[1] ?? null, original);
+      assert.equal(w.localStorage.getItem('rx:classic-ground'), null);
       assert.equal(w.sessionStorage.getItem('rx:classic-ground'), null);
       assert.equal(w.document.documentElement.hasAttribute('data-rx'), false);
-      assert.equal(navigation.length, 2);
+      assert.equal(navigation.length, 0);
+
+      const uiHost = await waitFor(() => w.document.querySelector('x-minimal-ui'));
+      const uiRoot = shadowRoots.get(uiHost);
+      const toast = uiRoot.querySelector('.toast');
+      assert.equal(toast.hidden, false);
+      const reloadBtn = toast.querySelector('[data-toast-action]');
+      assert.equal(reloadBtn?.textContent, '立即刷新');
+      reloadBtn.click();
+      await tick();
+      assert.equal(navigation.length, 1);
     } finally {
       close();
     }
@@ -674,4 +697,284 @@ test('X Minimal Reading Mode uses --rx-column-width across classic, next, wide r
   assert.match(minimalSource, /margin-left:\s*max\(0px,\s*calc\(var\(--rx-an-w\)\s*-\s*var\(--rx-column-width,\s*640px\)\)\)\s*!important;/);
   assert.match(minimalSource, /html\[data-rx-compose\]:not\(#rx\) #layers \[aria-modal='true'\]\[role='dialog'\]\s*\{\s*width:\s*min\(var\(--rx-column-width,\s*640px\),\s*100vw - 32px\)\s*!important;\s*min-width:\s*0\s*!important;\s*max-width:\s*min\(var\(--rx-column-width,\s*640px\),\s*100vw - 32px\)\s*!important;/);
   assert.match(minimalSource, /html\[data-rx-app='next'\]:not\(\[data-rx-route='chat'\]\) main \{\\nmax-width: min\(var\(--rx-column-width, 640px\), 100%\) !important;/);
+});
+
+test('Changing ground on classic X keeps palette in peek mode, previews theme, and prompts reload without auto-reloading', async () => {
+  const navigation = [];
+  const virtualConsole = new VirtualConsole();
+  virtualConsole.on('jsdomError', (error) => navigation.push(error.message));
+  const { w, shadowRoots, close } = bootMinimal(undefined, {
+    virtualConsole,
+    prepare(win) {
+      win.document.body.style.backgroundColor = 'rgb(0, 0, 0)';
+      win.document.cookie = 'night_mode=2; domain=.x.com; path=/; secure';
+    },
+  });
+  try {
+    w.document.body.appendChild(w.document.createElement('article'));
+    const uiHost = await waitFor(() => w.document.querySelector('x-minimal-ui'));
+    const uiRoot = shadowRoots.get(uiHost);
+    const html = w.document.documentElement;
+    assert.equal(html.getAttribute('data-theme'), 'dark');
+
+    uiRoot.querySelector('a[data-act="tune"]').click();
+    await tick();
+    const scrim = uiRoot.querySelector('.scrim');
+    assert.equal(scrim.hidden, false);
+
+    const groundRow = () => [...uiRoot.querySelectorAll('.it')].find((el) => el.textContent.includes('主题'));
+    assert.ok(groundRow(), 'expected 主题 control in palette');
+
+    // Switch ink -> paper: stays in peek mode, updates cookie & preview data-theme, shows 立即刷新 toast, zero auto reloads
+    groundRow().querySelector('[data-opt="paper"]').click();
+    await tick();
+    assert.equal(scrim.hidden, false);
+    assert.equal(scrim.classList.contains('peek'), true);
+    assert.equal(html.getAttribute('data-theme'), 'light');
+    assert.match(w.document.cookie, /night_mode=0/);
+    assert.equal(navigation.length, 0);
+
+    const toast = uiRoot.querySelector('.toast');
+    assert.equal(toast.hidden, false);
+    assert.equal(toast.querySelector('[data-toast-action]')?.textContent, '立即刷新');
+    assert.equal(toast.querySelector('[data-toast-dismiss]')?.textContent, '关闭');
+
+    // Dismiss button hides toast without reloading
+    toast.querySelector('[data-toast-dismiss]').click();
+    assert.equal(toast.hidden, true);
+    assert.equal(navigation.length, 0);
+
+    // Switch back to ink -> restores cookie and dark preview without reloading
+    groundRow().querySelector('[data-opt="ink"]').click();
+    await tick();
+    assert.equal(html.getAttribute('data-theme'), 'dark');
+    assert.match(w.document.cookie, /night_mode=2/);
+    assert.equal(navigation.length, 0);
+
+    // Switch to auto (matchMedia mock returns prefers-color-scheme: dark -> dark preview, no reload)
+    groundRow().querySelector('[data-opt="auto"]').click();
+    await tick();
+    assert.equal(scrim.hidden, false);
+    assert.equal(scrim.classList.contains('peek'), true);
+    assert.equal(html.getAttribute('data-theme'), 'dark');
+    assert.equal(navigation.length, 0);
+
+    // Switch to paper again and click 立即刷新 -> triggers location.reload()
+    groundRow().querySelector('[data-opt="paper"]').click();
+    await tick();
+    assert.equal(toast.hidden, false);
+    toast.querySelector('[data-toast-action]').click();
+    await tick();
+    assert.equal(navigation.length, 1);
+  } finally {
+    close();
+  }
+});
+
+test('Alt+Shift+R is ignored inside editable targets and while companion overlays are open', async () => {
+  const { w, close } = bootMinimal(
+    `
+      <main>
+        <div data-testid="primaryColumn">
+          <input id="inp" type="text" />
+          <textarea id="ta"></textarea>
+          <select id="sel"><option>a</option></select>
+          <div id="ce" contenteditable="true"><span id="ce-child">draft</span></div>
+        </div>
+      </main>
+    `,
+  );
+  try {
+    await tick();
+    const html = w.document.documentElement;
+    assert.equal(html.dataset.xMinimalActive, '1');
+
+    const fireAltShiftR = (target) => {
+      target.dispatchEvent(
+        new w.KeyboardEvent('keydown', { altKey: true, shiftKey: true, code: 'KeyR', bubbles: true, cancelable: true }),
+      );
+    };
+
+    // Editable elements must not toggle minimal mode
+    for (const id of ['inp', 'ta', 'sel', 'ce', 'ce-child']) {
+      fireAltShiftR(w.document.getElementById(id));
+      await tick();
+      assert.equal(html.dataset.xMinimalActive, '1', `Alt+Shift+R should be ignored on #${id}`);
+    }
+
+    // Companion overlays must not toggle minimal mode
+    html.dataset.xWaterfallOpen = '1';
+    fireAltShiftR(w.document.body);
+    await tick();
+    assert.equal(html.dataset.xMinimalActive, '1', 'Alt+Shift+R should be ignored while waterfall is open');
+    delete html.dataset.xWaterfallOpen;
+
+    for (const overlayId of ['x-suite-settings-overlay', 'grok-tl-picker-overlay']) {
+      const overlay = w.document.createElement('div');
+      overlay.id = overlayId;
+      w.document.body.appendChild(overlay);
+      fireAltShiftR(w.document.body);
+      await tick();
+      assert.equal(html.dataset.xMinimalActive, '1', `Alt+Shift+R should be ignored while #${overlayId} is open`);
+      overlay.remove();
+    }
+
+    // Outside editable elements and overlays, Alt+Shift+R still toggles normally
+    fireAltShiftR(w.document.body);
+    await tick();
+    assert.equal(html.dataset.xMinimalActive, undefined);
+  } finally {
+    close();
+  }
+});
+
+test('Account list failures show plain-language retryable row in place without closing palette', async () => {
+  let attempt = 0;
+  const responses = [
+    async () => ({ ok: false, status: 401 }),
+    async () => ({ ok: false, status: 429 }),
+    async () => {
+      throw new Error('Failed to fetch');
+    },
+    async () => ({
+      ok: true,
+      status: 200,
+      async json() {
+        return {
+          users: [
+            { user_id: '111', screen_name: 'alice', name: 'Alice', avatar_image_url: 'https://pbs.twimg.com/alice.jpg', is_verified: true },
+            { user_id: '222', screen_name: 'bob', name: 'Bob', avatar_image_url: 'https://pbs.twimg.com/bob.jpg', is_verified: false },
+          ],
+        };
+      },
+    }),
+  ];
+  const { w, shadowRoots, close } = bootMinimal(
+    '<header role="banner"><a data-testid="AppTabBar_Profile_Link" href="/alice">个人资料</a></header><main><div data-testid="primaryColumn"></div></main>',
+    {
+      prepare(win) {
+        win.document.cookie = 'ct0=csrf-token; domain=.x.com; path=/; secure';
+        win.fetch = async (url) => {
+          if (String(url).endsWith('/1.1/account/multi/list.json')) {
+            const fn = responses[Math.min(attempt, responses.length - 1)];
+            attempt += 1;
+            return fn();
+          }
+          return { ok: true, status: 200, async json() { return {}; } };
+        };
+      },
+    },
+  );
+  try {
+    w.document.body.appendChild(w.document.createElement('article'));
+    const uiHost = await waitFor(() => w.document.querySelector('x-minimal-ui'));
+    const uiRoot = shadowRoots.get(uiHost);
+    const scrim = uiRoot.querySelector('.scrim');
+
+    w.dispatchEvent(new w.KeyboardEvent('keydown', { ctrlKey: true, key: 'k', bubbles: true, cancelable: true }));
+    await tick();
+    const switchItem = [...uiRoot.querySelectorAll('.it')].find((el) => el.textContent.includes('切换账号'));
+    switchItem.click();
+    await tick();
+
+    // 1. 401 -> plain-language session expired message, interactive retry row (not .still)
+    let retryRow = [...uiRoot.querySelectorAll('.it')].find((el) => el.textContent.includes('无法获取账号列表'));
+    assert.ok(retryRow);
+    assert.equal(retryRow.classList.contains('still'), false);
+    assert.match(retryRow.textContent, /登录状态已失效/);
+    assert.doesNotMatch(retryRow.textContent, /X 返回状态/);
+    assert.equal(scrim.hidden, false);
+
+    // Click retries in place without closing palette -> 429 rate-limit message
+    retryRow.click();
+    await tick();
+    assert.equal(scrim.hidden, false);
+    retryRow = [...uiRoot.querySelectorAll('.it')].find((el) => el.textContent.includes('无法获取账号列表'));
+    assert.match(retryRow.textContent, /请求过于频繁/);
+
+    // Enter key also retries in place without closing palette -> network error message
+    const input = uiRoot.querySelector('input');
+    input.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await tick();
+    assert.equal(scrim.hidden, false);
+    retryRow = [...uiRoot.querySelectorAll('.it')].find((el) => el.textContent.includes('无法获取账号列表'));
+    assert.match(retryRow.textContent, /网络连接失败/);
+
+    // Next retry succeeds and populates accounts while keeping palette open
+    retryRow.click();
+    await tick();
+    assert.equal(scrim.hidden, false);
+    assert.equal(attempt, 4);
+    assert.match(uiRoot.textContent, /Alice/);
+    assert.match(uiRoot.textContent, /Bob/);
+  } finally {
+    close();
+  }
+});
+
+test('Account switch failure shows plain-language toast with working retry button', async () => {
+  let switchCalls = 0;
+  const navigation = [];
+  const virtualConsole = new VirtualConsole();
+  virtualConsole.on('jsdomError', (error) => navigation.push(error.message));
+  const { w, shadowRoots, close } = bootMinimal(
+    '<header role="banner"><a data-testid="AppTabBar_Profile_Link" href="/alice">个人资料</a></header><main><div data-testid="primaryColumn"></div></main>',
+    {
+      virtualConsole,
+      prepare(win) {
+        win.document.cookie = 'ct0=csrf-token; domain=.x.com; path=/; secure';
+        win.fetch = async (url) => {
+          if (String(url).endsWith('/1.1/account/multi/list.json')) {
+            return {
+              ok: true,
+              status: 200,
+              async json() {
+                return {
+                  users: [
+                    { user_id: '111', screen_name: 'alice', name: 'Alice', avatar_image_url: 'https://pbs.twimg.com/alice.jpg', is_verified: true },
+                    { user_id: '222', screen_name: 'bob', name: 'Bob', avatar_image_url: 'https://pbs.twimg.com/bob.jpg', is_verified: false },
+                  ],
+                };
+              },
+            };
+          }
+          switchCalls += 1;
+          if (switchCalls === 1) return { ok: false, status: 503 };
+          return { ok: true, status: 200, async json() { return {}; } };
+        };
+      },
+    },
+  );
+  try {
+    w.document.body.appendChild(w.document.createElement('article'));
+    const uiHost = await waitFor(() => w.document.querySelector('x-minimal-ui'));
+    const uiRoot = shadowRoots.get(uiHost);
+
+    w.dispatchEvent(new w.KeyboardEvent('keydown', { ctrlKey: true, key: 'k', bubbles: true, cancelable: true }));
+    await tick();
+    [...uiRoot.querySelectorAll('.it')].find((el) => el.textContent.includes('切换账号')).click();
+    await tick();
+
+    // Verify native /account/switch entry remains accessible
+    assert.ok([...uiRoot.querySelectorAll('.it')].some((el) => el.textContent.includes('管理账号')));
+
+    // First switch attempt fails with 503 -> plain-language toast with 重试 button
+    [...uiRoot.querySelectorAll('.it')].find((el) => el.textContent.includes('Bob')).click();
+    await tick();
+    assert.equal(switchCalls, 1);
+
+    const toast = uiRoot.querySelector('.toast');
+    assert.equal(toast.hidden, false);
+    assert.match(toast.textContent, /X 服务暂时不可用/);
+    assert.doesNotMatch(toast.textContent, /X 返回状态/);
+    const retryBtn = toast.querySelector('[data-toast-action]');
+    assert.equal(retryBtn?.textContent, '重试');
+
+    // Click 重试 -> retries switchAccount('222') and succeeds
+    retryBtn.click();
+    await tick();
+    assert.equal(switchCalls, 2);
+  } finally {
+    close();
+  }
 });

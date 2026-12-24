@@ -2,7 +2,7 @@
 // @name         X Minimal Reading Mode (x–minimal)
 // @name:zh-CN   X 极简阅读模式 (x–minimal)
 // @namespace    https://github.com/beckyeeky/myGMjs
-// @version      1.0.4-mygmjs.6
+// @version      1.0.4-mygmjs.7
 // @description  Restyles X (Twitter) as one quiet column in dark or light with words in place of icons; conflict-safe Firefox/Tampermonkey fork of os6/x-minimal.
 // @description:zh-CN 将 X (Twitter) 重排为安静的单栏极简阅读视图（文字替代图标）；面向 Firefox + Tampermonkey 的 os6/x-minimal 防冲突适配版。
 // @author       Cody Collier (original); beckyeeky (userscript fork)
@@ -214,6 +214,25 @@ const __rxSetBrowser = (shim) => { __rxBrowser = shim; };
       }
     };
   }
+  function isEditableTarget(e) {
+    const path = typeof e?.composedPath === "function" ? e.composedPath() : [];
+    const t = path[0] ?? e?.target;
+    if (!t) return false;
+    if (t.isContentEditable) return true;
+    if (/^(input|textarea|select)$/i.test(t.tagName ?? "")) return true;
+    if (typeof t.closest === "function") {
+      const ce = t.closest("[contenteditable]");
+      if (ce && ce.getAttribute("contenteditable")?.toLowerCase() !== "false") return true;
+    }
+    return false;
+  }
+  function hasCompanionOverlayOpen() {
+    return (
+      document.documentElement?.dataset.xWaterfallOpen === "1" ||
+      !!document.getElementById("x-suite-settings-overlay") ||
+      !!document.getElementById("grok-tl-picker-overlay")
+    );
+  }
   function installToggleShortcut(shim) {
     if (document.documentElement) {
       document.documentElement.dataset.xMinimalReady = "1";
@@ -236,6 +255,7 @@ const __rxSetBrowser = (shim) => { __rxBrowser = shim; };
       "keydown",
       (e) => {
         if (!e.altKey || !e.shiftKey || e.ctrlKey || e.metaKey || e.code !== "KeyR") return;
+        if (hasCompanionOverlayOpen() || isEditableTarget(e)) return;
         e.preventDefault();
         e.stopImmediatePropagation();
         setEnabled();
@@ -5793,13 +5813,32 @@ color: var(--rx-ink-3);
       "x-twitter-auth-type": "OAuth2Session"
     };
   }
+  function accountStatusMessage(status) {
+    if (status === 401 || status === 403) return "登录状态已失效，请刷新页面或重新登录后重试";
+    if (status === 429) return "请求过于频繁，请稍后再试";
+    if (status >= 500) return "X 服务暂时不可用，请稍后重试";
+    return "X 账号请求失败，请稍后重试";
+  }
+  function accountNetworkMessage() {
+    return "网络连接失败或 X 暂时无响应，请检查网络后重试";
+  }
   async function listAccounts(me) {
-    const r = await fetch(`${accountApi()}/1.1/account/multi/list.json`, {
-      credentials: "include",
-      headers: accountHeaders()
-    });
-    if (!r.ok) throw new Error(`X 返回状态 ${r.status}`);
-    const j = await r.json();
+    let r;
+    try {
+      r = await fetch(`${accountApi()}/1.1/account/multi/list.json`, {
+        credentials: "include",
+        headers: accountHeaders()
+      });
+    } catch {
+      throw new Error(accountNetworkMessage());
+    }
+    if (!r.ok) throw new Error(accountStatusMessage(r.status));
+    let j;
+    try {
+      j = await r.json();
+    } catch {
+      throw new Error(accountStatusMessage(502));
+    }
     const users = Array.isArray(j?.users) ? j.users : [];
     const who = (me || "").toLowerCase();
     return users.flatMap((u) => {
@@ -5818,13 +5857,18 @@ color: var(--rx-ink-3);
     });
   }
   async function switchAccount(id) {
-    const r = await fetch(`${accountApi()}/1.1/account/multi/switch.json`, {
-      method: "POST",
-      credentials: "include",
-      headers: { ...accountHeaders(), "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ user_id: id }).toString()
-    });
-    if (!r.ok) throw new Error(`X 返回状态 ${r.status}`);
+    let r;
+    try {
+      r = await fetch(`${accountApi()}/1.1/account/multi/switch.json`, {
+        method: "POST",
+        credentials: "include",
+        headers: { ...accountHeaders(), "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ user_id: id }).toString()
+      });
+    } catch {
+      throw new Error(accountNetworkMessage());
+    }
+    if (!r.ok) throw new Error(accountStatusMessage(r.status));
   }
 
   // entrypoints/x.content/ui.ts
@@ -5936,16 +5980,27 @@ color: var(--rx-ink-3);
       if (action) {
         const b = document.createElement("button");
         b.type = "button";
+        b.dataset.toastAction = "1";
         b.textContent = action.label;
         b.onclick = () => {
+          clearTimeout(toastTimer);
           toastEl.hidden = true;
           action.run();
         };
-        toastEl.append(" · ", b);
+        const dismiss = document.createElement("button");
+        dismiss.type = "button";
+        dismiss.dataset.toastDismiss = "1";
+        dismiss.setAttribute("aria-label", "关闭提示");
+        dismiss.textContent = "关闭";
+        dismiss.onclick = () => {
+          clearTimeout(toastTimer);
+          toastEl.hidden = true;
+        };
+        toastEl.append(" · ", b, " · ", dismiss);
       }
       toastEl.hidden = false;
       clearTimeout(toastTimer);
-      toastTimer = window.setTimeout(() => toastEl.hidden = true, action ? 3200 : 4200);
+      toastTimer = window.setTimeout(() => toastEl.hidden = true, action ? action.duration ?? 1e4 : 4200);
     }
     for (const t of ["keydown", "keyup", "keypress"]) root.addEventListener(t, (e) => e.stopPropagation());
     let path2 = location.pathname;
@@ -6093,8 +6148,8 @@ color: var(--rx-ink-3);
       armed = false;
       drawList();
     }
-    function loadAccounts() {
-      if (accountBusy || accountList && Date.now() - accountAt < 3e4) return;
+    function loadAccounts(force = false) {
+      if (accountBusy || !force && accountList && Date.now() - accountAt < 3e4) return;
       accountBusy = true;
       accountErr = "";
       drawList();
@@ -6116,7 +6171,10 @@ color: var(--rx-ink-3);
       toast(`正在切换到 @${a.handle}…`);
       void d.switchTo(a.id).then(
         () => location.assign("/home"),
-        (e) => toast(`切换账号失败：${e instanceof Error ? e.message : String(e)}`)
+        (e) => toast(`切换 @${a.handle} 失败：${e instanceof Error ? e.message : String(e)}`, {
+          label: "重试",
+          run: () => useAccount(a)
+        })
       );
     }
     function accountCommands(q) {
@@ -6136,7 +6194,14 @@ color: var(--rx-ink-3);
       } else if (accountBusy) {
         out.push({ group: "accounts", label: "正在获取账号列表…", still: true });
       } else if (accountErr) {
-        out.push({ group: "accounts", label: "无法获取账号列表", note: accountErr, still: true });
+        out.push({
+          group: "accounts",
+          label: "无法获取账号列表 · 点击重试",
+          hint: "重试",
+          note: accountErr,
+          keepOpen: true,
+          run: () => loadAccounts(true)
+        });
       }
       const more = [
         { group: "accounts", label: "添加已有账号", note: "登录另一个账号", run: () => d.go("/i/flow/login") },
@@ -6261,7 +6326,7 @@ color: var(--rx-ink-3);
       else if (e.key === "Enter" && c) {
         if (c.options) step(c, 1);
         else if (c.run) {
-          close();
+          if (!c.keepOpen) close();
           c.run();
         }
       } else return;
@@ -6297,8 +6362,9 @@ color: var(--rx-ink-3);
       if (c.options && t.closest("[data-reset]")) set(c, defVal(c));
       else if (c.options) opt ? set(c, opt) : step(c, 1);
       else if (c.run) {
-        close();
+        if (!c.keepOpen) close();
         c.run();
+        if (c.keepOpen) input.focus();
       }
     });
     scrim.addEventListener("mousedown", (e) => {
@@ -6307,7 +6373,7 @@ color: var(--rx-ink-3);
     addEventListener(
       "keydown",
       (e) => {
-        if (document.documentElement.dataset.xWaterfallOpen === "1" || document.getElementById("x-suite-settings-overlay") || document.getElementById("grok-tl-picker-overlay")) {
+        if (hasCompanionOverlayOpen()) {
           return;
         }
         const k = e.key.toLowerCase();
@@ -6315,7 +6381,7 @@ color: var(--rx-ink-3);
           e.preventDefault();
           e.stopImmediatePropagation();
           scrim.hidden ? open("") : close();
-        } else if (k === "/" && !e.metaKey && !e.ctrlKey && !e.altKey && !editing(e) && d.settings().enabled) {
+        } else if (k === "/" && !e.metaKey && !e.ctrlKey && !e.altKey && !isEditableTarget(e) && d.settings().enabled) {
           e.preventDefault();
           e.stopImmediatePropagation();
           open("");
@@ -6359,10 +6425,6 @@ color: var(--rx-ink-3);
         open("", "tune");
       }
     };
-  }
-  function editing(e) {
-    const t = e.composedPath()[0];
-    return !!t && (t.isContentEditable || /^(input|textarea|select)$/i.test(t.tagName));
   }
   function esc(s) {
     return s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -6445,7 +6507,7 @@ kbd { font: inherit; color: var(--rx-ink-3); }
 .rail .gap { height: 20px; }
 :host([data-route='media']) .rail, :host([data-modal]) .rail { display: none; }
 .rail { transition: opacity var(--rx-slow) var(--rx-ease); }
-.toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); padding: 10px 16px; border-radius: 999px; background: var(--rx-glass, #111); backdrop-filter: var(--rx-glass-filter); -webkit-backdrop-filter: var(--rx-glass-filter); color: var(--rx-ink, #fff); border: 0; font: 400 13px/16px var(--rx-sys); box-shadow: var(--rx-shadow); animation: rise-t .22s var(--rx-ease); box-shadow: var(--rx-glass-edge), var(--rx-shadow); }
+.toast { position: fixed; left: 50%; bottom: 28px; z-index: 10; transform: translateX(-50%); padding: 10px 16px; border-radius: 999px; background: var(--rx-glass, #111); backdrop-filter: var(--rx-glass-filter); -webkit-backdrop-filter: var(--rx-glass-filter); color: var(--rx-ink, #fff); border: 0; font: 400 13px/16px var(--rx-sys); box-shadow: var(--rx-shadow); animation: rise-t .22s var(--rx-ease); box-shadow: var(--rx-glass-edge), var(--rx-shadow); white-space: nowrap; max-width: calc(100vw - 32px); overflow: hidden; text-overflow: ellipsis; }
 .toast button { all: unset; cursor: pointer; color: var(--rx-ink); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--rx-line-2); }
 @keyframes rise-t { from { opacity: 0; transform: translate(-50%, 8px); } }
 .rail .aside { margin-top: 22px; padding-top: 12px; border-top: 1px solid var(--rx-line); display: flex; flex-direction: column; line-height: 20px; color: var(--rx-ink-3); }
@@ -7238,13 +7300,27 @@ ${[...new Set(bad)].map((b) => `       ${b}`).join("\n")}` : `  ✓  ${p.name} (
         } catch {
         }
       }
+      let pendingToast = null;
+      function showToast(msg, action) {
+        if (!ui && document.body) startUi();
+        if (ui) ui.toast(msg, action);
+        else pendingToast = [msg, action];
+      }
+      function promptReload(msg) {
+        showToast(msg, {
+          label: "立即刷新",
+          run: () => location.reload()
+        });
+      }
       function restoreNativeGround() {
         try {
           const saved = readClassicGround();
           clearClassicGround();
           if (!saved || saved.applied !== nativeGround()) return;
           writeNativeGround(saved.original);
-          if (nativeGround() === saved.original) location.reload();
+          if (nativeGround() === saved.original) {
+            promptReload("已恢复 X 原生主题设置，刷新页面生效");
+          }
         } catch {
         }
       }
@@ -7294,57 +7370,57 @@ ${[...new Set(bad)].map((b) => `       ${b}`).join("\n")}` : `  ✓  ${p.name} (
         if (!themeDirty) return;
         themeDirty = false;
         const bg = document.body.style.backgroundColor || getComputedStyle(document.body).backgroundColor;
-        const lum = (c) => {
-          const [r1 = 0, g1 = 0, b1 = 0] = c.match(/\d+/g)?.map(Number) ?? [];
-          return 0.2126 * r1 + 0.7152 * g1 + 0.0722 * b1;
-        };
-        if (bg && bg !== "rgba(0, 0, 0, 0)" && lum(bg) >= 128) {
-          document.body.style.removeProperty("--rx-bg");
-          document.body.style.removeProperty("--rx-surface");
-        } else if (bg && bg !== "rgba(0, 0, 0, 0)" && document.body.style.getPropertyValue("--rx-bg") !== bg) {
-          document.body.style.setProperty("--rx-bg", bg);
-          document.body.style.setProperty("--rx-surface", bg);
-        }
-        if (s.enabled && !bare && bg && bg !== "rgba(0, 0, 0, 0)") {
-          const [r0 = 0, g0 = 0, b0 = 0] = bg.match(/\d+/g)?.map(Number) ?? [];
-          const isDark = 0.2126 * r0 + 0.7152 * g0 + 0.0722 * b0 < 128;
-          const want = ground();
-          const wantDark = want === "ink";
-          let tried = "";
-          try {
-            tried = sessionStorage.getItem("rx:ground") ?? "";
-          } catch {
-          }
-          const ae = document.activeElement;
-          const typing = !!ae && (ae.isContentEditable || /^(INPUT|TEXTAREA)$/.test(ae.tagName));
-          if (isDark !== wantDark && tried !== want && typing) themeDirty = true;
-          else if (isDark !== wantDark && tried !== want) {
+        const hasBg = !!bg && bg !== "rgba(0, 0, 0, 0)";
+        const [r0 = 0, g0 = 0, b0 = 0] = hasBg ? bg.match(/\d+/g)?.map(Number) ?? [] : [];
+        const isDark = hasBg && 0.2126 * r0 + 0.7152 * g0 + 0.0722 * b0 < 128;
+        const want = ground();
+        const wantDark = want === "ink";
+        const nextTheme = wantDark ? "dark" : "light";
+        if (hasBg) {
+          const current = nativeGround();
+          const saved = readClassicGround();
+          const applied = wantDark ? "2" : "0";
+          if (isDark !== wantDark) {
+            if (current !== applied) {
+              try {
+                writeClassicGround({
+                  original: saved && saved.applied === current ? saved.original : current,
+                  applied
+                });
+                sessionStorage.setItem("rx:ground", want);
+                writeNativeGround(applied);
+                promptReload("已更新主题设置，刷新页面以应用 X 原生主题");
+              } catch {
+              }
+            }
+          } else if (saved && saved.applied === current) {
             try {
-              const current = nativeGround();
-              const saved = readClassicGround();
-              const applied = wantDark ? "2" : "0";
-              if (current === applied) return;
-              writeClassicGround({
-                original: saved && saved.applied === current ? saved.original : current,
-                applied
-              });
-              sessionStorage.setItem("rx:ground", want);
-              writeNativeGround(applied);
-              location.reload();
-              return;
+              writeNativeGround(saved.original);
+              clearClassicGround();
             } catch {
             }
           }
         }
-        if (!bg || bg === classicBg || bg === "rgba(0, 0, 0, 0)") return;
-        classicBg = bg;
-        const [r = 0, g = 0, b = 0] = bg.match(/\d+/g)?.map(Number) ?? [];
-        const dark = 0.2126 * r + 0.7152 * g + 0.0722 * b < 128;
+        const useBodyBg = hasBg && isDark && wantDark;
+        if (useBodyBg) {
+          if (document.body.style.getPropertyValue("--rx-bg") !== bg) {
+            document.body.style.setProperty("--rx-bg", bg);
+            document.body.style.setProperty("--rx-surface", bg);
+          }
+        } else {
+          if (document.body.style.getPropertyValue("--rx-bg")) {
+            document.body.style.removeProperty("--rx-bg");
+            document.body.style.removeProperty("--rx-surface");
+          }
+        }
+        const themeKey = `${hasBg ? bg : ""}|${nextTheme}`;
+        if (themeKey === classicBg && html2.getAttribute("data-theme") === nextTheme) return;
+        classicBg = themeKey;
         forcing = true;
         if (classicThemeOrig === void 0) classicThemeOrig = html2.getAttribute("data-theme");
-        html2.setAttribute("data-theme", dark ? "dark" : "light");
+        html2.setAttribute("data-theme", nextTheme);
         forcing = false;
-        if (dark) {
+        if (useBodyBg) {
           html2.style.setProperty("--rx-bg", bg);
           html2.style.setProperty("--rx-surface", bg);
         } else {
@@ -7462,6 +7538,11 @@ ${await measure(6)}`);
         });
         ui.update(s);
         ui.route(location.pathname, route);
+        if (pendingToast) {
+          const [msg, action] = pendingToast;
+          pendingToast = null;
+          ui.toast(msg, action);
+        }
       };
       window.addEventListener("x-minimal:open-settings", () => {
         startUi();
