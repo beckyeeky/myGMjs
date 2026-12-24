@@ -543,6 +543,72 @@ test('MutationObserver injects button on dynamically appended posts without dupl
   }
 });
 
+test('unrelated DOM insertions and custom UI nodes trigger zero full-document post scans while late posts still inject', async () => {
+  const html = `
+    ${buildSampleCarouselPostHtml()}
+    <div data-pressable-container="true" id="non-post-card">
+      <div><div><span>Navigation card</span></div></div>
+    </div>
+  `;
+  const { dom, w, menus } = bootThreads(html);
+
+  try {
+    assert.equal(w.document.querySelectorAll('#sample-post .jy-threads-tg-btn').length, 1);
+
+    let docPressableScans = 0;
+    const origDocQsa = w.document.querySelectorAll.bind(w.document);
+    w.document.querySelectorAll = (selector) => {
+      if (selector === '[data-pressable-container="true"]') {
+        docPressableScans += 1;
+      }
+      return origDocQsa(selector);
+    };
+
+    // Unrelated <span> insertions should not scan document for pressable containers
+    for (let i = 0; i < 5; i += 1) {
+      const span = w.document.createElement('span');
+      span.textContent = `tick-${i}`;
+      w.document.body.appendChild(span);
+    }
+    await tick(40);
+    assert.equal(docPressableScans, 0, 'Unrelated <span> insertions must not trigger full-document scans');
+
+    // Opening settings modal and showing toast should be ignored as custom UI
+    menus.get('⚙️ 配置 Threads 镜屿 TG Bot 与 Cookie')();
+    await tick(40);
+    assert.equal(
+      w.document.getElementById('jy-threads-tg-overlay').dataset.jyThreadsCustomUi,
+      '1',
+    );
+    assert.equal(
+      w.document.getElementById('jy-threads-tg-fab').dataset.jyThreadsCustomUi,
+      '1',
+    );
+    assert.equal(docPressableScans, 0, 'Opening settings modal must not trigger full-document scans');
+    w.document.querySelector('#jy-threads-tg-dialog button[data-action="close"]').click();
+
+    // Late-appended post still gets injected without full-document scan
+    const lateWrapper = w.document.createElement('div');
+    lateWrapper.innerHTML = `
+      <div data-pressable-container="true" id="late-scoped-post">
+        <a href="/@scoped/post/Scoped1"><time>1m</time></a>
+        <div class="actions">
+          <div><div role="button"><svg viewBox="0 0 24 24" aria-label="Like"></svg></div></div>
+          <div><div role="button"><svg viewBox="0 0 24 24" aria-label="Reply"></svg></div></div>
+          <div><div role="button"><svg viewBox="0 0 24 24" aria-label="Share"></svg></div></div>
+        </div>
+      </div>
+    `;
+    w.document.body.appendChild(lateWrapper);
+    await tick(40);
+
+    assert.equal(origDocQsa('#late-scoped-post .jy-threads-tg-btn').length, 1);
+    assert.equal(docPressableScans, 0, 'Late-appended post should be scoped without full-document scan');
+  } finally {
+    dom.window.close();
+  }
+});
+
 test('progressive settings modal collapses advanced fields and removes developer jargon from visible text', () => {
   const { dom, w } = bootThreads(buildSampleCarouselPostHtml(), {
     configOverride: {
@@ -645,6 +711,7 @@ test('inline URL validation blocks invalid Bot Address and Test Connection repor
     testBtn.click();
     await tick();
     assert.equal(xhrCalls.length, 1);
+    assert.deepEqual(JSON.parse(xhrCalls[0].data), { dryRun: true });
     assert.equal(testStatus.dataset.state, 'error');
     assert.match(testStatus.textContent, /Bot Token was rejected/i);
 
@@ -657,68 +724,6 @@ test('inline URL validation blocks invalid Bot Address and Test Connection repor
     assert.equal(xhrCalls.length, 2);
     assert.equal(testStatus.dataset.state, 'ok');
     assert.match(testStatus.textContent, /Connection succeeded/i);
-  } finally {
-    dom.window.close();
-  }
-});
-
-test('unrelated DOM insertions and custom UI nodes trigger zero full-document post scans while late posts still inject', async () => {
-  const html = `
-    ${buildSampleCarouselPostHtml()}
-    <div data-pressable-container="true" id="non-post-card">
-      <div><div><span>Navigation card</span></div></div>
-    </div>
-  `;
-  const { dom, w, menus } = bootThreads(html);
-
-  try {
-    assert.equal(w.document.querySelectorAll('#sample-post .jy-threads-tg-btn').length, 1);
-
-    let docPressableScans = 0;
-    const origDocQsa = w.document.querySelectorAll.bind(w.document);
-    w.document.querySelectorAll = (selector) => {
-      if (selector === '[data-pressable-container="true"]') {
-        docPressableScans += 1;
-      }
-      return origDocQsa(selector);
-    };
-
-    // Unrelated <span> insertions should not scan document for pressable containers
-    for (let i = 0; i < 5; i += 1) {
-      const span = w.document.createElement('span');
-      span.textContent = `tick-${i}`;
-      w.document.body.appendChild(span);
-    }
-    await tick(40);
-    assert.equal(docPressableScans, 0, 'Unrelated <span> insertions must not trigger full-document scans');
-
-    // Opening settings modal and showing toast should be ignored as custom UI
-    menus.get('⚙️ 配置 Threads 镜屿 TG Bot 与 Cookie')();
-    await tick(40);
-    assert.equal(
-      w.document.getElementById('jy-threads-tg-overlay').dataset.jyThreadsCustomUi,
-      '1',
-    );
-    assert.equal(docPressableScans, 0, 'Opening settings modal must not trigger full-document scans');
-    w.document.querySelector('#jy-threads-tg-dialog button[data-action="close"]').click();
-
-    // Late-appended post still gets injected without full-document scan
-    const lateWrapper = w.document.createElement('div');
-    lateWrapper.innerHTML = `
-      <div data-pressable-container="true" id="late-scoped-post">
-        <a href="/@scoped/post/Scoped1"><time>1m</time></a>
-        <div class="actions">
-          <div><div role="button"><svg viewBox="0 0 24 24" aria-label="Like"></svg></div></div>
-          <div><div role="button"><svg viewBox="0 0 24 24" aria-label="Reply"></svg></div></div>
-          <div><div role="button"><svg viewBox="0 0 24 24" aria-label="Share"></svg></div></div>
-        </div>
-      </div>
-    `;
-    w.document.body.appendChild(lateWrapper);
-    await tick(40);
-
-    assert.equal(origDocQsa('#late-scoped-post .jy-threads-tg-btn').length, 1);
-    assert.equal(docPressableScans, 0, 'Late-appended post should be scoped without full-document scan');
   } finally {
     dom.window.close();
   }
@@ -764,6 +769,53 @@ test('blocked post send is preserved and automatically resumed after saving vali
     assert.equal(body.url, 'https://www.threads.com/@gelukkig_ly/post/DgrZbz4k62a');
     assert.equal(body.cookie, 'sessionid=auto_sess_1');
     assert.equal(postBtn.dataset.state, 'done');
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('hydrated action bars and React-replaced action bars are injected and re-injected properly', async () => {
+  const html = `
+    <div data-pressable-container="true" id="hydrating-post">
+      <a href="/@hydrate/post/Hydrate1"><time>1m</time></a>
+      <div lang="en">Hydrating post</div>
+    </div>
+    ${buildSampleCarouselPostHtml()}
+  `;
+  const { dom, w } = bootThreads(html);
+
+  try {
+    assert.equal(w.document.querySelectorAll('#hydrating-post .jy-threads-tg-btn').length, 0);
+    assert.equal(w.document.querySelectorAll('#sample-post .jy-threads-tg-btn').length, 1);
+
+    // 1. Hydrate action bar into an already-mounted uninjected post container
+    const hydratedBar = w.document.createElement('div');
+    hydratedBar.className = 'hydrated-actions';
+    hydratedBar.innerHTML = `
+      <div><div role="button"><svg viewBox="0 0 24 24" aria-label="Like"></svg></div></div>
+      <div><div role="button"><svg viewBox="0 0 24 24" aria-label="Reply"></svg></div></div>
+      <div><div role="button"><svg viewBox="0 0 24 24" aria-label="Share"></svg></div></div>
+    `;
+    w.document.getElementById('hydrating-post').appendChild(hydratedBar);
+    await tick(40);
+    assert.equal(w.document.querySelectorAll('#hydrating-post .jy-threads-tg-btn').length, 1);
+
+    // 2. Replace action bar on an already-injected post (detaching old wrapper)
+    const oldActionBar = w.document.querySelector('#sample-post .action-bar-row');
+    const newActionBar = w.document.createElement('div');
+    newActionBar.className = 'action-bar-row-replaced';
+    newActionBar.innerHTML = `
+      <div><div role="button"><svg viewBox="0 0 24 24" aria-label="Like"></svg></div></div>
+      <div><div role="button"><svg viewBox="0 0 24 24" aria-label="Reply"></svg></div></div>
+      <div><div role="button"><svg viewBox="0 0 24 24" aria-label="Repost"></svg></div></div>
+      <div><div role="button"><svg viewBox="0 0 24 24" aria-label="Share"></svg></div></div>
+    `;
+    oldActionBar.replaceWith(newActionBar);
+    await tick(40);
+    assert.equal(
+      w.document.querySelectorAll('#sample-post .action-bar-row-replaced .jy-threads-tg-btn').length,
+      1,
+    );
   } finally {
     dom.window.close();
   }
@@ -838,48 +890,105 @@ test('touch long-press opens settings modal and host theme adapts light/dark mod
   }
 });
 
-test('hydrated action bars and React-replaced action bars are injected and re-injected properly', async () => {
-  const html = `
-    <div data-pressable-container="true" id="hydrating-post">
-      <a href="/@hydrate/post/Hydrate1"><time>1m</time></a>
-      <div lang="en">Hydrating post</div>
-    </div>
-    ${buildSampleCarouselPostHtml()}
-  `;
-  const { dom, w } = bootThreads(html);
+test('failed send renders interactive persistent error toast with XSS-safe text, Retry, Open Settings, and Dismiss (fused from PR #27)', async () => {
+  const { dom, w, xhrCalls } = bootThreads(buildSampleCarouselPostHtml(), {
+    configOverride: {
+      botBaseUrl: 'https://bot.example.workers.dev',
+      botToken: 'tok_fail',
+      threadsCookie: 'sessionid=s1',
+    },
+  });
 
   try {
-    assert.equal(w.document.querySelectorAll('#hydrating-post .jy-threads-tg-btn').length, 0);
-    assert.equal(w.document.querySelectorAll('#sample-post .jy-threads-tg-btn').length, 1);
+    let attempt = 0;
+    w.GM_xmlhttpRequest = (opts) => {
+      xhrCalls.push(opts);
+      attempt += 1;
+      if (attempt === 1) {
+        opts.onload({ status: 500, responseText: '{"error":"<img src=x onerror=alert(1)>"}' });
+      } else {
+        opts.onload({ status: 200, responseText: '{"ok":true}' });
+      }
+    };
 
-    // 1. Hydrate action bar into an already-mounted uninjected post container
-    const hydratedBar = w.document.createElement('div');
-    hydratedBar.className = 'hydrated-actions';
-    hydratedBar.innerHTML = `
-      <div><div role="button"><svg viewBox="0 0 24 24" aria-label="Like"></svg></div></div>
-      <div><div role="button"><svg viewBox="0 0 24 24" aria-label="Reply"></svg></div></div>
-      <div><div role="button"><svg viewBox="0 0 24 24" aria-label="Share"></svg></div></div>
-    `;
-    w.document.getElementById('hydrating-post').appendChild(hydratedBar);
-    await tick(40);
-    assert.equal(w.document.querySelectorAll('#hydrating-post .jy-threads-tg-btn').length, 1);
+    const postBtn = w.document.querySelector('.jy-threads-tg-btn');
+    postBtn.click();
+    await tick();
 
-    // 2. Replace action bar on an already-injected post (detaching old wrapper)
-    const oldActionBar = w.document.querySelector('#sample-post .action-bar-row');
-    const newActionBar = w.document.createElement('div');
-    newActionBar.className = 'action-bar-row-replaced';
-    newActionBar.innerHTML = `
-      <div><div role="button"><svg viewBox="0 0 24 24" aria-label="Like"></svg></div></div>
-      <div><div role="button"><svg viewBox="0 0 24 24" aria-label="Reply"></svg></div></div>
-      <div><div role="button"><svg viewBox="0 0 24 24" aria-label="Repost"></svg></div></div>
-      <div><div role="button"><svg viewBox="0 0 24 24" aria-label="Share"></svg></div></div>
-    `;
-    oldActionBar.replaceWith(newActionBar);
-    await tick(40);
-    assert.equal(
-      w.document.querySelectorAll('#sample-post .action-bar-row-replaced .jy-threads-tg-btn').length,
-      1,
-    );
+    const toast = w.document.getElementById('jy-threads-tg-toast');
+    assert.ok(toast);
+    assert.equal(toast.dataset.type, 'error');
+    assert.equal(toast.dataset.interactive, '1');
+    assert.equal(toast.getAttribute('role'), 'alert');
+    assert.equal(toast.querySelector('img'), null, 'Error message must be rendered via textContent only');
+    assert.match(toast.textContent, /<img src=x onerror=alert\(1\)>/);
+
+    // Retry succeeds and clears toast
+    const retryBtn = toast.querySelector('[data-toast-action="retry"]');
+    assert.ok(retryBtn);
+    retryBtn.click();
+    await tick();
+    assert.equal(xhrCalls.length, 2);
+    assert.equal(postBtn.dataset.state, 'done');
+
+    // Trigger another error and test Open Settings + Dismiss
+    attempt = 0;
+    postBtn.click();
+    await tick();
+    const errToast = w.document.getElementById('jy-threads-tg-toast');
+    assert.ok(errToast);
+    errToast.querySelector('[data-toast-action="open-settings"]').click();
+    const dialog = w.document.getElementById('jy-threads-tg-dialog');
+    assert.ok(dialog);
+    assert.match(dialog.querySelector('[data-notice]').textContent, /Send failed/i);
+    assert.equal(w.document.getElementById('jy-threads-tg-toast'), null);
+
+    dialog.querySelector('button[data-action="close"]').click();
+    attempt = 0;
+    postBtn.click();
+    await tick();
+    w.document.querySelector('#jy-threads-tg-toast [data-toast-action="dismiss"]').click();
+    assert.equal(w.document.getElementById('jy-threads-tg-toast'), null);
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('Test Connection guards against duplicate clicks and ignores late callbacks after modal closes (fused from PR #27)', async () => {
+  const { dom, w, xhrCalls } = bootThreads(buildSampleCarouselPostHtml(), {
+    configOverride: {
+      botBaseUrl: 'https://bot.example.workers.dev',
+      botToken: 'tok_guard',
+      threadsCookie: 'sessionid=s1',
+    },
+  });
+
+  try {
+    let pendingOnload = null;
+    w.GM_xmlhttpRequest = (opts) => {
+      xhrCalls.push(opts);
+      pendingOnload = opts.onload;
+    };
+
+    w.document.getElementById('jy-threads-tg-fab').click();
+    const dialog = w.document.getElementById('jy-threads-tg-dialog');
+    const testBtn = dialog.querySelector('button[data-action="test-connection"]');
+    const statusEl = dialog.querySelector('[data-test-status]');
+
+    // Double click while in flight sends only one request
+    testBtn.click();
+    testBtn.click();
+    assert.equal(xhrCalls.length, 1);
+    assert.equal(testBtn.disabled, true);
+    assert.deepEqual(JSON.parse(xhrCalls[0].data), { dryRun: true });
+
+    // Close modal before callback fires -> late callback must be ignored cleanly
+    dialog.querySelector('button[data-action="close"]').click();
+    assert.equal(w.document.getElementById('jy-threads-tg-dialog'), null);
+    pendingOnload({ status: 200, responseText: 'ok' });
+    await tick();
+    assert.equal(statusEl.dataset.state, 'info');
+    assert.doesNotMatch(statusEl.textContent, /Connection succeeded/i);
   } finally {
     dom.window.close();
   }

@@ -74,9 +74,10 @@
 
   let toastTimer = null;
   let rescanTimer = null;
-  let pendingSend = null;
   const pendingRoots = new Set();
   const injectedWrappers = new WeakMap();
+  let pendingSend = null;
+  let activeModalCleanup = null;
 
   function gmGet(key, fallback) {
     try {
@@ -917,9 +918,48 @@
         line-height: 1.45;
         box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
         pointer-events: none;
+        box-sizing: border-box;
       }
       #${TOAST_ID}[data-type="error"] {
         background: rgba(185, 28, 28, 0.94);
+      }
+      #${TOAST_ID}[data-interactive="1"] {
+        pointer-events: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        padding: 12px 16px;
+      }
+      #${TOAST_ID} .jy-ttg-toast-msg {
+        word-break: break-word;
+      }
+      #${TOAST_ID} .jy-ttg-toast-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        justify-content: flex-end;
+      }
+      #${TOAST_ID} .jy-ttg-toast-btn {
+        border: 1px solid rgba(255, 255, 255, 0.28);
+        background: rgba(255, 255, 255, 0.14);
+        color: #fff;
+        border-radius: 7px;
+        padding: 5px 10px;
+        font-size: 12px;
+        font-weight: 600;
+        line-height: 1.3;
+        cursor: pointer;
+      }
+      #${TOAST_ID} .jy-ttg-toast-btn:hover {
+        background: rgba(255, 255, 255, 0.24);
+      }
+      #${TOAST_ID} .jy-ttg-toast-btn.primary {
+        background: #fff;
+        border-color: #fff;
+        color: #991b1b;
+      }
+      #${TOAST_ID} .jy-ttg-toast-btn.primary:hover {
+        background: #f4f4f5;
       }
 
       #${OVERLAY_ID} {
@@ -1344,21 +1384,86 @@
     (document.head || document.documentElement).appendChild(style);
   }
 
-  function showToast(message, type = 'info') {
+  function dismissToast() {
+    clearTimeout(toastTimer);
+    toastTimer = null;
+    const toast = document.getElementById(TOAST_ID);
+    if (toast) toast.remove();
+  }
+
+  function showToast(message, type = 'info', options = {}) {
     ensureStyle();
     let toast = document.getElementById(TOAST_ID);
     if (!toast) {
       toast = document.createElement('div');
       toast.id = TOAST_ID;
       toast.dataset.jyThreadsCustomUi = '1';
-      toast.setAttribute('role', 'status');
       (document.body || document.documentElement).appendChild(toast);
     }
+
+    clearTimeout(toastTimer);
+    toastTimer = null;
+
+    const actions = Array.isArray(options.actions) ? options.actions : [];
+    const isInteractive = actions.length > 0 || Boolean(options.persistent);
+
     toast.dataset.theme = detectHostTheme();
     toast.dataset.type = type;
+    toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
+    toast.textContent = '';
+
+    if (isInteractive) {
+      toast.dataset.interactive = '1';
+
+      const msgEl = document.createElement('div');
+      msgEl.className = 'jy-ttg-toast-msg';
+      msgEl.textContent = String(message || '');
+      toast.appendChild(msgEl);
+
+      const actionsEl = document.createElement('div');
+      actionsEl.className = 'jy-ttg-toast-actions';
+
+      for (const act of actions) {
+        if (!act || !act.label) continue;
+        const actionBtn = document.createElement('button');
+        actionBtn.type = 'button';
+        actionBtn.className = act.primary ? 'jy-ttg-toast-btn primary' : 'jy-ttg-toast-btn';
+        actionBtn.textContent = String(act.label);
+        if (act.action) {
+          actionBtn.dataset.toastAction = String(act.action);
+        }
+        actionBtn.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          dismissToast();
+          if (typeof act.onClick === 'function') {
+            act.onClick();
+          }
+        });
+        actionsEl.appendChild(actionBtn);
+      }
+
+      const dismissBtn = document.createElement('button');
+      dismissBtn.type = 'button';
+      dismissBtn.className = 'jy-ttg-toast-btn';
+      dismissBtn.dataset.toastAction = 'dismiss';
+      dismissBtn.setAttribute('aria-label', 'Dismiss notification');
+      dismissBtn.textContent = 'Dismiss';
+      dismissBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        dismissToast();
+      });
+      actionsEl.appendChild(dismissBtn);
+
+      toast.appendChild(actionsEl);
+      return;
+    }
+
+    delete toast.dataset.interactive;
     toast.textContent = String(message || '');
-    clearTimeout(toastTimer);
     toastTimer = setTimeout(() => {
+      toastTimer = null;
       toast.remove();
     }, 3600);
   }
@@ -1406,7 +1511,7 @@
           'Content-Type': 'application/json',
           Authorization: `Bearer ${botToken}`,
         },
-        data: JSON.stringify({ source: 'threads', url: '' }),
+        data: JSON.stringify({ dryRun: true }),
         timeout: 15000,
         onload(res) {
           if ((res.status >= 200 && res.status < 300) || res.status === 400 || res.status === 422) {
@@ -1454,6 +1559,9 @@
 
   function openSettingsModal(noticeText = '', options = {}) {
     ensureStyle();
+    if (typeof activeModalCleanup === 'function') {
+      activeModalCleanup({ keepPending: true });
+    }
     const existing = document.getElementById(OVERLAY_ID);
     if (existing) existing.remove();
 
@@ -1463,8 +1571,8 @@
 
     const overlay = document.createElement('div');
     overlay.id = OVERLAY_ID;
-    overlay.dataset.theme = theme;
     overlay.dataset.jyThreadsCustomUi = '1';
+    overlay.dataset.theme = theme;
 
     const dialog = document.createElement('div');
     dialog.id = DIALOG_ID;
@@ -1610,6 +1718,8 @@
     const advancedPanel = dialog.querySelector('[data-advanced-panel]');
 
     let resetConfirmTimer = null;
+    let isTestingConnection = false;
+    let isModalClosed = false;
 
     const disarmReset = () => {
       clearTimeout(resetConfirmTimer);
@@ -1676,13 +1786,19 @@
     cookieArea.addEventListener('input', () => updateCookieStatus());
 
     const closeModal = ({ keepPending = false } = {}) => {
+      if (isModalClosed) return;
+      isModalClosed = true;
       disarmReset();
       document.removeEventListener('keydown', onKeyDown);
+      if (activeModalCleanup === closeModal) {
+        activeModalCleanup = null;
+      }
       if (!keepPending) {
         pendingSend = null;
       }
       overlay.remove();
     };
+    activeModalCleanup = closeModal;
 
     const onKeyDown = (e) => {
       if (e.key === 'Escape') {
@@ -1758,6 +1874,7 @@
       }
 
       if (action === 'test-connection') {
+        if (isTestingConnection || btn.disabled) return;
         const urlCheck = updateUrlValidation({ showEmptyError: true });
         if (!urlCheck.valid) {
           setTestStatus('error', urlCheck.message);
@@ -1770,16 +1887,21 @@
           tokenInput.focus();
           return;
         }
+        isTestingConnection = true;
         btn.disabled = true;
         const originalText = btn.textContent;
         btn.textContent = 'Testing...';
         setTestStatus('info', 'Testing connection to your Bot...');
         try {
           const result = await testBotConnection(urlCheck.normalized, tokenVal, endpointInput.value);
+          if (isModalClosed || !dialog.isConnected) return;
           setTestStatus(result.state, result.message);
         } finally {
-          btn.disabled = false;
-          btn.textContent = originalText;
+          isTestingConnection = false;
+          if (!isModalClosed && dialog.isConnected) {
+            btn.disabled = false;
+            btn.textContent = originalText;
+          }
         }
         return;
       }
@@ -1991,7 +2113,26 @@
         btn.title = `Send failed: ${msg}`;
       }
       console.error('[jy-threads-tg-bot]', err);
-      showToast(`Send failed: ${msg}`, 'error');
+      showToast(`Send failed: ${msg}`, 'error', {
+        actions: [
+          {
+            label: 'Retry',
+            action: 'retry',
+            primary: true,
+            onClick: () => {
+              executePostSend(payload, btn);
+            },
+          },
+          {
+            label: 'Open Settings',
+            action: 'open-settings',
+            onClick: () => {
+              pendingSend = { payload, btn };
+              openSettingsModal(`Send failed: ${msg}`, { hasPendingPost: true });
+            },
+          },
+        ],
+      });
     }
   }
 
@@ -2001,8 +2142,8 @@
     if (!fab) {
       fab = document.createElement('button');
       fab.id = FAB_ID;
-      fab.type = 'button';
       fab.dataset.jyThreadsCustomUi = '1';
+      fab.type = 'button';
       fab.setAttribute('aria-label', 'Open Threads Telegram Bot Settings');
       fab.innerHTML = `
         <span class="jy-ttg-fab-plane">${ICON_PLANE}</span>
