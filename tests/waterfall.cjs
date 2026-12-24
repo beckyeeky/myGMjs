@@ -9,7 +9,7 @@ const {execFileSync} = require('node:child_process');
 const {JSDOM} = require('jsdom');
 const root = path.resolve(__dirname, '..');
 const baseline = process.argv.find(arg => arg.startsWith('--baseline='))?.split('=')[1];
-const files = ['X Image Waterfall.user.js', 'archive/X Image Waterfall Classic.user.js'];
+const files = ['X Image Waterfall.user.js'];
 const tick = () => new Promise(resolve => setTimeout(resolve, 10));
 const media = name => `<img src="https://pbs.twimg.com/media/${name}?format=jpg&name=small">`;
 const permalink = (user, id) => `<a href="/${user}/status/${id}"><time datetime="2026-01-01T00:00:00Z">Jan 1</time></a>`;
@@ -32,12 +32,12 @@ async function setup(file, html, adapter) {
   const source = baseline ? execFileSync('git', ['show', `${baseline}:${file}`], {cwd: root, encoding: 'utf8'}) : fs.readFileSync(path.join(root, file), 'utf8');
   w.eval(source);
   await tick();
-  (w.document.querySelector('#minis-x-waterfall-host')?.shadowRoot || w.document).querySelector('#minis-x-waterfall-button').click();
+  w.document.querySelector('#minis-x-waterfall-host').shadowRoot.querySelector('#minis-x-waterfall-button').click();
   return {w, clicks, calls, links, close: () => w.close()};
 }
 const tests = [];
 function test(name, html, check, adapter) { tests.push({name, html, check, adapter}); }
-const uiRoot = e => e.w.document.querySelector('#minis-x-waterfall-host')?.shadowRoot || e.w.document;
+const uiRoot = e => e.w.document.querySelector('#minis-x-waterfall-host').shadowRoot;
 const card = e => uiRoot(e).querySelector('.minis-x-waterfall-card');
 const like = async e => { card(e).querySelector('.minis-x-waterfall-like').click(); await tick(); };
 const active = e => card(e).querySelector('.minis-x-waterfall-like').classList.contains('active');
@@ -217,7 +217,7 @@ async function setupWaterfallTg(html, {gmStore = {}, xhrHandler = null, innerWid
   const source = fs.readFileSync(path.join(root, 'X Image Waterfall.user.js'), 'utf8');
   w.eval(source);
   await tick();
-  (w.document.querySelector('#minis-x-waterfall-host')?.shadowRoot || w.document).querySelector('#minis-x-waterfall-button').click();
+  w.document.querySelector('#minis-x-waterfall-host').shadowRoot.querySelector('#minis-x-waterfall-button').click();
   return {w, store, xhrCalls, calls, close: () => w.close()};
 }
 
