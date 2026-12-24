@@ -3,8 +3,8 @@
 > 一键导出 **Google Gemini** / **Grok** 对话为 Markdown / HTML / JSON / Text / PNG 的油猴脚本
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Gemini](https://img.shields.io/badge/Gemini-v3.2.0-blue.svg)](https://github.com/beckyeeky/AI-Chat-Export)
-[![Grok](https://img.shields.io/badge/Grok-v1.2.0-orange.svg)](https://github.com/beckyeeky/AI-Chat-Export)
+[![Gemini](https://img.shields.io/badge/Gemini-v3.3.0-blue.svg)](https://github.com/beckyeeky/AI-Chat-Export)
+[![Grok](https://img.shields.io/badge/Grok-v1.3.0-orange.svg)](https://github.com/beckyeeky/AI-Chat-Export)
 
 本地处理、无后端、不上传对话数据。UI 与功能对齐：顶部工具栏、格式切换、复制/下载、截图、预览、设置面板、快捷键。
 
@@ -59,7 +59,7 @@
 |------|------|--------|
 | **Markdown** | 干净的 Markdown，支持 YAML front matter | `.md` |
 | **HTML** | 独立 HTML 文件，内联 CSS，明暗色自适应 | `.html` |
-| **JSON** | 结构化数据，每条消息含 `index` / `role` / `content` | `.json` |
+| **JSON** | 结构化数据，每条消息含 `index` / `role` / `content`（开启思考过程导出且存在推理内容时含 `thinking`） | `.json` |
 | **Text** | 纯文本，`User:` / `Gemini|Grok:` 分隔 | `.txt` |
 | **PNG** | 截图保存完整对话（基于 html2canvas） | `.png` |
 
@@ -69,6 +69,7 @@
 - **LaTeX 公式保留** — 从 KaTeX `annotation` 提取原始公式 → `$...$` / `$$...$$`
 - **代码块语言标注** — 自动识别语言并写入围栏
 - **引用标记清理** — 可选清理 cite / 脚注残留
+- **思考过程导出** — 可选保留 Gemini Thinking / Grok Think Mode 推理过程（Markdown / HTML 折叠块、JSON `thinking` 字段、纯文本 `[Thinking]` 区块）
 - **YAML Front Matter** — Markdown 头部元数据
 - **预览** — 导出前确认内容
 - **设置持久化** — `GM_setValue` / `localStorage`
@@ -89,6 +90,7 @@
 | 清理引用标记 | 移除引用残留 | 开 |
 | 自动滚动加载 | 导出前滚动加载历史 | 开 |
 | 包含元数据 | 时间 / URL / 消息数 | 开 |
+| 包含思考过程 | 导出 Gemini Thinking / Grok Think Mode 推理过程 | 开 |
 | 导出前预览 | 先预览再复制/下载 | 关 |
 
 ---
