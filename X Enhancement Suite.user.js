@@ -2,7 +2,7 @@
 // @name         X Enhancement Suite
 // @name:zh-CN   X (Twitter) 综合增强套件
 // @namespace    https://github.com/beckyeeky/myGMjs
-// @version      1.2.4
+// @version      1.2.5
 // @description  Unified, conflict-free X/Twitter enhancements: layout controls, media filter patch, right-side hover preview, tweet screenshot button, and Jingyu Telegram Bot button (individually toggleable).
 // @author       beckyeeky (incorporating X Preview by @pueka_3 and Telegram Bot button by jingyu)
 // @license      MIT
@@ -10,6 +10,7 @@
 // @downloadURL  https://raw.githubusercontent.com/beckyeeky/myGMjs/main/X%20Enhancement%20Suite.user.js
 // @match        https://x.com/*
 // @match        https://twitter.com/*
+// @match        https://pro.x.com/*
 // @match        https://pro.twitter.com/*
 // @grant        GM_getValue
 // @grant        GM_setValue
@@ -805,6 +806,13 @@
         if (handleMatch) handle = `@${handleMatch[1]}`;
       }
       if (!handle) {
+        const hostDataHref = tweetContainer.closest?.('[data-href*="/status/"]')?.getAttribute('data-href') || '';
+        const hostMatch = /\/([^/]+)\/status\/\d+/.exec(hostDataHref);
+        if (hostMatch && hostMatch[1] && hostMatch[1] !== 'i') {
+          handle = `@${hostMatch[1]}`;
+        }
+      }
+      if (!handle) {
         for (const anchor of tweetContainer.querySelectorAll('a[href*="/status/"]')) {
           const match = /\/([^/]+)\/status\/\d+/.exec(anchor.getAttribute('href') || '');
           if (match && match[1] && match[1] !== 'i') {
@@ -1517,17 +1525,34 @@
     await Promise.all(tasks);
   }
 
+  function findOuterPhotoContainers(root) {
+    const ownerArticle = root.matches?.('article') ? root : root.closest?.('article');
+    const isOuter = (el) => {
+      if (ownerArticle && el.closest('article') && el.closest('article') !== ownerArticle) return false;
+      const quoteCard = el.closest('div[role="link"]');
+      return !quoteCard || !root.contains(quoteCard);
+    };
+    const classic = Array.from(root.querySelectorAll('[data-testid="tweetPhoto"]')).filter(isOuter);
+    if (classic.length) return classic;
+    // X new x-web frontend omits data-testid="tweetPhoto"
+    return Array.from(
+      root.querySelectorAll('[data-engagement-action="media"][href*="/photo/"], a[href*="/status/"][href*="/photo/"]'),
+    ).filter((el) => Boolean(el.querySelector('img')) && isOuter(el));
+  }
+
   function computeScreenshotLayoutPlan(tweetContainer) {
     const liveRect = tweetContainer.getBoundingClientRect();
     const liveW = Math.max(1, Math.round(liveRect.width || tweetContainer.offsetWidth || 600));
     const liveH = Math.max(80, Math.round(liveRect.height || tweetContainer.offsetHeight || 400));
 
+    const ownerArticle = tweetContainer.matches?.('article') ? tweetContainer : tweetContainer.closest?.('article');
     const isOuterMedia = (el) => {
+      if (ownerArticle && el.closest('article') && el.closest('article') !== ownerArticle) return false;
       const quoteCard = el.closest('div[role="link"]');
       return !quoteCard || !tweetContainer.contains(quoteCard);
     };
 
-    const photos = Array.from(tweetContainer.querySelectorAll('[data-testid="tweetPhoto"]')).filter(isOuterMedia);
+    const photos = findOuterPhotoContainers(tweetContainer);
     const videos = Array.from(tweetContainer.querySelectorAll('[data-testid="videoPlayer"]')).filter(isOuterMedia);
     const cards = Array.from(tweetContainer.querySelectorAll('[data-testid="card.wrapper"]')).filter(isOuterMedia);
 
@@ -1542,7 +1567,9 @@
 
       if (mediaW > 40 && mediaW < availableContentW * 0.88) {
         const isTimeline = mediaLeftOffset >= 48;
-        const tweetTextLen = (tweetContainer.querySelector('[data-testid="tweetText"]')?.textContent || '').trim().length;
+        const tweetTextLen = (
+          tweetContainer.querySelector('[data-testid="tweetText"], [dir="auto"][lang], div[lang]')?.textContent || ''
+        ).trim().length;
         let minCardW = isTimeline ? 480 : 440;
         if (tweetTextLen > 140) minCardW = Math.min(liveW, 540);
 
@@ -1626,10 +1653,7 @@
 
   function applyBalancedMediaLayout(cloneRoot, singlePhotoPlan) {
     if (!singlePhotoPlan) return;
-    const photoEl = Array.from(cloneRoot.querySelectorAll('[data-testid="tweetPhoto"]')).find((el) => {
-      const quoteCard = el.closest('div[role="link"]');
-      return !quoteCard || !cloneRoot.contains(quoteCard);
-    });
+    const photoEl = findOuterPhotoContainers(cloneRoot)[0];
     if (!photoEl) return;
 
     const chain = [photoEl];

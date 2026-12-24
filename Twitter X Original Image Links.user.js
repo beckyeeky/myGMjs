@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Twitter/X - Clickable Original Images
 // @namespace    https://github.com/beckyeeky/myGMjs
-// @version      5.0.2
+// @version      5.0.3
 // @license      AGPL-3.0-or-later
 // @description  Middle-click post images to open the original file and show uncropped thumbnails, including the new ScrollSnap carousel layout.
 // @author       marp; beckyeeky compatibility update
@@ -11,9 +11,13 @@
 // @downloadURL  https://raw.githubusercontent.com/beckyeeky/myGMjs/main/Twitter%20X%20Original%20Image%20Links.user.js
 // @match        https://twitter.com/*
 // @match        https://x.com/*
+// @match        https://pro.x.com/*
+// @match        https://pro.twitter.com/*
 // @match        https://pbs.twimg.com/media/*
 // @exclude      https://twitter.com/settings*
 // @exclude      https://x.com/settings*
+// @exclude      https://pro.x.com/settings*
+// @exclude      https://pro.twitter.com/settings*
 // @grant        none
 // @run-at       document-start
 // ==/UserScript==
@@ -112,7 +116,9 @@
   function uncropImage(image) {
     image.style.setProperty("object-fit", "contain", "important");
 
-    const photo = image.closest('[data-testid="tweetPhoto"]');
+    const photo =
+      image.closest('[data-testid="tweetPhoto"]') ||
+      image.closest('a[href*="/status/"][href*="/photo/"]');
     if (!photo) return;
 
     // X currently renders both an img and a background-image. Update both;
@@ -131,15 +137,17 @@
     const url = parseMediaUrl(source);
     if (!url) return;
 
-    // Restrict changes to actual post media. This excludes avatars and most
-    // quoted-card artwork even if their implementation changes later.
+    // Restrict changes to actual post media. Support both classic X
+    // ([data-testid="tweetPhoto"]) and the new x-web frontend (which omits
+    // tweetPhoto and wraps media in <a href="/.../status/.../photo/N">).
     const photo = image.closest('[data-testid="tweetPhoto"]');
     const article = image.closest('article[data-testid="tweet"], article');
     const link = image.closest("a");
-    if (!photo || !article || !link) return;
+    if (!article || !link) return;
 
-    // Accept both the old grid and the new ScrollSnap /photo/N carousel links.
+    // Accept both the old grid, ScrollSnap /photo/N carousels, and x-web photo links.
     const isPhotoLink = /\/status\/\d+\/photo\/\d+(?:\b|\/|\?)/.test(link.href);
+    if (!photo && !isPhotoLink) return;
     if (!isPhotoLink && !link.hasAttribute(PROCESSED_ATTRIBUTE)) return;
 
     uncropImage(image);
@@ -176,10 +184,12 @@
     const style = document.createElement("style");
     style.id = "x-orig-image-styles";
     style.textContent = `
-      [data-testid="tweetPhoto"] img[src*="pbs.twimg.com/media/"] {
+      [data-testid="tweetPhoto"] img[src*="pbs.twimg.com/media/"],
+      article a[href*="/status/"][href*="/photo/"] img[src*="pbs.twimg.com/media/"] {
         object-fit: contain !important;
       }
-      [data-testid="tweetPhoto"] div[style*="background-image"] {
+      [data-testid="tweetPhoto"] div[style*="background-image"],
+      article a[href*="/status/"][href*="/photo/"] div[style*="background-image"] {
         background-size: contain !important;
         background-position: center !important;
         background-repeat: no-repeat !important;
