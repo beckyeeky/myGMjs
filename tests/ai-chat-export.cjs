@@ -126,7 +126,7 @@ async function createFixture({ url, html, scriptSrc, title, gmSetClipboard, clip
   w.URL.revokeObjectURL = () => {};
   w.HTMLAnchorElement.prototype.click = function () {
     const blob = blobs.get(this.href) || null;
-    downloads.push({ filename: this.download, href: this.href, text: blob ? blob._text : "" });
+    downloads.push({ filename: this.download, href: this.href, text: blob ? blob._text : "", type: blob ? blob.type : "" });
   };
 
   const turndownRules = [];
@@ -1471,5 +1471,409 @@ test('Gemini and Grok detect pushState/replaceState navigation without popstate 
     assert.equal(fUW.errors.length, 0);
   } finally {
     fUW.cleanup();
+  }
+});
+
+test('Gemini and Grok cancel running autoScroll via Cancel button, Escape key, and route unmount', async () => {
+  const configs = [
+    {
+      name: 'Gemini',
+      url: 'https://gemini.google.com/app/cancel-test',
+      scriptSrc: geminiSrc,
+      prefix: 'gcc',
+      disabledPath: '/agent',
+      html: `<!doctype html><html><head></head><body><main>
+        <infinite-scroller id="scroller" style="overflow-y: auto; max-height: 500px;">
+          <div class="conversation-container">
+            <user-query><div class="query-text">Prompt</div></user-query>
+            <model-response><message-content><div class="markdown markdown-main-panel"><p>Answer</p></div></message-content></model-response>
+          </div>
+        </infinite-scroller>
+      </main></body></html>`,
+      scrollSel: '#scroller',
+    },
+    {
+      name: 'Grok',
+      url: 'https://x.com/i/grok?conversation=cancel-test',
+      scriptSrc: grokSrc,
+      prefix: 'gxc',
+      disabledPath: '/home',
+      html: `<!doctype html><html><head></head><body><main id="scroller" style="overflow-y: auto; max-height: 500px;">
+        <div id="response-1" class="message-row items-end" data-message-author-role="user"><div class="message-bubble">Prompt</div></div>
+        <div id="response-2" class="message-row items-start" data-message-author-role="assistant"><div class="response-content-markdown"><p>Answer</p></div></div>
+      </main></body></html>`,
+      scrollSel: '#scroller',
+    },
+  ];
+
+  for (const cfg of configs) {
+    const f = await createFixture({ url: cfg.url, scriptSrc: cfg.scriptSrc, html: cfg.html });
+    try {
+      const doc = f.w.document;
+      const p = cfg.prefix;
+      const styleText = doc.getElementById(`${p}-styles`).textContent;
+      assert.match(styleText, new RegExp(`\\.${p}-progress\\s*\\{[\\s\\S]*?pointer-events:\\s*auto`), `${cfg.name} progress pill must set pointer-events: auto`);
+
+      const scroller = doc.querySelector(cfg.scrollSel);
+      let heightTick = 0;
+      Object.defineProperty(scroller, 'clientHeight', { configurable: true, get: () => 400 });
+      Object.defineProperty(scroller, 'scrollHeight', { configurable: true, get: () => 1200 + (++heightTick) * 50 });
+
+      const toasts = [];
+      const origAppend = doc.body.appendChild.bind(doc.body);
+      doc.body.appendChild = (node) => {
+        if (node?.classList?.contains(`${p}-toast`)) {
+          toasts.push({ className: node.className, text: node.textContent });
+        }
+        return origAppend(node);
+      };
+
+      const copyBtn = doc.querySelector(`.${p}-btn-primary`);
+      const dlBtn = doc.querySelector('button[title="下载对话文件"]');
+      const ssBtn = doc.querySelector('button[title="截图保存为 PNG"]');
+      const pvBtn = doc.querySelector('button[title="预览导出内容"]');
+
+      // 1) Cancel via interactive progress pill Cancel button
+      scroller.scrollTop = 375;
+      toasts.length = 0;
+      f.clearClipboard();
+      copyBtn.click();
+
+      const cancelBtn = await waitFor(() => {
+        const el = doc.querySelector(`.${p}-progress`);
+        return el && el.style.display !== 'none' ? doc.querySelector(`.${p}-progress-cancel`) : null;
+      });
+      assert.ok(cancelBtn, `${cfg.name} should render interactive Cancel button inside progress pill`);
+      assert.equal(copyBtn.disabled, true);
+      assert.equal(dlBtn.disabled, true);
+      assert.equal(ssBtn.disabled, true);
+      assert.equal(pvBtn.disabled, true);
+
+      cancelBtn.click();
+      await waitFor(() => !copyBtn.disabled);
+
+      assert.equal(doc.querySelector(`.${p}-progress`).style.display, 'none', `${cfg.name} progress pill must hide on cancel`);
+      assert.equal(scroller.scrollTop, 375, `${cfg.name} must restore original scrollTop on cancel`);
+      assert.equal(f.getClipboard(), '', `${cfg.name} must skip clipboard output on cancel`);
+      assert.equal(dlBtn.disabled, false);
+      assert.equal(ssBtn.disabled, false);
+      assert.equal(pvBtn.disabled, false);
+      assert.ok(toasts.some(t => t.className.includes('info') && t.text.includes('取消')), `${cfg.name} should show neutral canceled toast`);
+      assert.equal(toasts.some(t => t.className.includes('error')), false, `${cfg.name} cancel must not show error toast`);
+
+      // 2) Cancel via Escape key when no modal is open
+      scroller.scrollTop = 240;
+      toasts.length = 0;
+      dlBtn.click();
+      await waitFor(() => {
+        const el = doc.querySelector(`.${p}-progress`);
+        return el && el.style.display !== 'none';
+      });
+      doc.dispatchEvent(new f.w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      await waitFor(() => !dlBtn.disabled);
+
+      assert.equal(doc.querySelector(`.${p}-progress`).style.display, 'none');
+      assert.equal(scroller.scrollTop, 240, `${cfg.name} must restore scrollTop on Escape cancel`);
+      assert.equal(f.downloads.length, 0, `${cfg.name} must skip file download on Escape cancel`);
+      assert.ok(toasts.some(t => t.className.includes('info') && t.text.includes('取消')));
+      assert.equal(toasts.some(t => t.className.includes('error')), false);
+
+      // 3) Route change unmount cancels active export silently
+      toasts.length = 0;
+      copyBtn.click();
+      await waitFor(() => {
+        const el = doc.querySelector(`.${p}-progress`);
+        return el && el.style.display !== 'none';
+      });
+      f.w.history.pushState({}, '', cfg.disabledPath);
+      await tick(40);
+      assert.equal(doc.querySelector(`.${p}-bar`), null);
+      assert.equal(doc.querySelector(`.${p}-progress`), null);
+      assert.equal(f.getClipboard(), '', `${cfg.name} must skip output when canceled by route unmount`);
+      assert.equal(toasts.some(t => t.className.includes('error')), false);
+      assert.equal(f.errors.length, 0);
+    } finally {
+      f.cleanup();
+    }
+  }
+});
+
+test('Gemini and Grok enforce mutual exclusion across buttons and keyboard shortcuts', async () => {
+  const configs = [
+    {
+      name: 'Gemini',
+      url: 'https://gemini.google.com/app/mutex-test',
+      scriptSrc: geminiSrc,
+      prefix: 'gcc',
+      html: `<!doctype html><html><head></head><body><main>
+        <infinite-scroller id="scroller" style="overflow-y: auto; max-height: 500px;">
+          <div class="conversation-container">
+            <user-query><div class="query-text">Prompt</div></user-query>
+            <model-response><message-content><div class="markdown markdown-main-panel"><p>Answer</p></div></message-content></model-response>
+          </div>
+        </infinite-scroller>
+      </main></body></html>`,
+      scrollSel: '#scroller',
+    },
+    {
+      name: 'Grok',
+      url: 'https://grok.com/c/mutex-test',
+      scriptSrc: grokSrc,
+      prefix: 'gxc',
+      html: `<!doctype html><html><head></head><body><main id="scroller" style="overflow-y: auto; max-height: 500px;">
+        <div id="response-1" class="message-row items-end" data-message-author-role="user"><div class="message-bubble">Prompt</div></div>
+        <div id="response-2" class="message-row items-start" data-message-author-role="assistant"><div class="response-content-markdown"><p>Answer</p></div></div>
+      </main></body></html>`,
+      scrollSel: '#scroller',
+    },
+  ];
+
+  for (const cfg of configs) {
+    const f = await createFixture({ url: cfg.url, scriptSrc: cfg.scriptSrc, html: cfg.html });
+    try {
+      const doc = f.w.document;
+      const p = cfg.prefix;
+      const scroller = doc.querySelector(cfg.scrollSel);
+      let keepGrowing = true;
+      let heightTick = 0;
+      Object.defineProperty(scroller, 'clientHeight', { configurable: true, get: () => 400 });
+      Object.defineProperty(scroller, 'scrollHeight', {
+        configurable: true,
+        get: () => (keepGrowing ? 1200 + (++heightTick) * 50 : 1200),
+      });
+
+      const toasts = [];
+      const origAppend = doc.body.appendChild.bind(doc.body);
+      doc.body.appendChild = (node) => {
+        if (node?.classList?.contains(`${p}-toast`)) {
+          toasts.push({ className: node.className, text: node.textContent });
+        }
+        return origAppend(node);
+      };
+
+      let copyCalls = 0;
+      f.w.GM_setClipboard = (text) => {
+        copyCalls++;
+        f._lastCopied = text;
+      };
+
+      const copyBtn = doc.querySelector(`.${p}-btn-primary`);
+      const dlBtn = doc.querySelector('button[title="下载对话文件"]');
+      const ssBtn = doc.querySelector('button[title="截图保存为 PNG"]');
+      const pvBtn = doc.querySelector('button[title="预览导出内容"]');
+
+      copyBtn.click();
+      await waitFor(() => copyBtn.disabled);
+
+      assert.equal(dlBtn.disabled, true, `${cfg.name} dlBtn must be disabled while busy`);
+      assert.equal(ssBtn.disabled, true, `${cfg.name} ssBtn must be disabled while busy`);
+      assert.equal(pvBtn.disabled, true, `${cfg.name} pvBtn must be disabled while busy`);
+
+      // Trigger overlapping shortcuts while active
+      doc.dispatchEvent(new f.w.KeyboardEvent('keydown', { key: 'C', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }));
+      doc.dispatchEvent(new f.w.KeyboardEvent('keydown', { key: 'S', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }));
+      await tick(30);
+
+      assert.ok(toasts.some(t => t.className.includes('info') && t.text.includes('正在进行')), `${cfg.name} should inform user an export is already running`);
+      assert.equal(f.downloads.length, 0, `${cfg.name} overlapping Ctrl+Shift+S must not download`);
+
+      // Let first job finish cleanly
+      keepGrowing = false;
+      await waitFor(() => !copyBtn.disabled);
+
+      assert.equal(copyCalls, 1, `${cfg.name} should execute only one copy job`);
+      assert.equal(f.downloads.length, 0);
+      assert.equal(dlBtn.disabled, false);
+      assert.equal(ssBtn.disabled, false);
+      assert.equal(pvBtn.disabled, false);
+      assert.equal(f.errors.length, 0);
+    } finally {
+      f.cleanup();
+    }
+  }
+});
+
+test('Gemini and Grok restore scroll container styles in finally when html2canvas throws and clean up download/preview errors', async () => {
+  const configs = [
+    {
+      name: 'Gemini',
+      url: 'https://gemini.google.com/app/error-recovery',
+      scriptSrc: geminiSrc,
+      prefix: 'gcc',
+      html: `<!doctype html><html><head></head><body><main>
+        <infinite-scroller id="scroller" style="overflow: auto; max-height: 600px;"></infinite-scroller>
+      </main></body></html>`,
+      scrollSel: '#scroller',
+    },
+    {
+      name: 'Grok',
+      url: 'https://grok.com/c/error-recovery',
+      scriptSrc: grokSrc,
+      prefix: 'gxc',
+      html: `<!doctype html><html><head></head><body><main id="scroller" style="overflow: auto; max-height: 600px;"></main></body></html>`,
+      scrollSel: '#scroller',
+    },
+  ];
+
+  for (const cfg of configs) {
+    const f = await createFixture({ url: cfg.url, scriptSrc: cfg.scriptSrc, html: cfg.html });
+    try {
+      const doc = f.w.document;
+      const p = cfg.prefix;
+      const scroller = doc.querySelector(cfg.scrollSel);
+      Object.defineProperty(scroller, 'clientHeight', { configurable: true, get: () => 400 });
+      Object.defineProperty(scroller, 'scrollHeight', { configurable: true, get: () => 1200 });
+
+      const toasts = [];
+      const origAppend = doc.body.appendChild.bind(doc.body);
+      doc.body.appendChild = (node) => {
+        if (node?.classList?.contains(`${p}-toast`)) {
+          toasts.push({ className: node.className, text: node.textContent });
+        }
+        return origAppend(node);
+      };
+
+      const bar = doc.querySelector(`.${p}-bar`);
+      const copyBtn = doc.querySelector(`.${p}-btn-primary`);
+      const dlBtn = doc.querySelector('button[title="下载对话文件"]');
+      const ssBtn = doc.querySelector('button[title="截图保存为 PNG"]');
+      const pvBtn = doc.querySelector('button[title="预览导出内容"]');
+
+      // 1) html2canvas throws -> scroll styles restored, progress hidden, buttons re-enabled
+      f.w.html2canvas = async () => {
+        assert.equal(scroller.style.overflow, 'visible');
+        assert.equal(scroller.style.maxHeight, 'none');
+        throw new Error('Canvas tainted');
+      };
+      ssBtn.click();
+      await waitFor(() => toasts.some(t => t.className.includes('error') && t.text.includes('Canvas tainted')));
+      await waitFor(() => !ssBtn.disabled);
+
+      assert.equal(scroller.style.overflow, 'auto', `${cfg.name} must restore scrollEl.style.overflow in finally`);
+      assert.equal(scroller.style.maxHeight, '600px', `${cfg.name} must restore scrollEl.style.maxHeight in finally`);
+      assert.equal(doc.querySelector(`.${p}-progress`).style.display, 'none', `${cfg.name} must hide progress after screenshot error`);
+      assert.equal(copyBtn.disabled, false);
+      assert.equal(dlBtn.disabled, false);
+      assert.equal(ssBtn.disabled, false);
+      assert.equal(pvBtn.disabled, false);
+      assert.ok(ssBtn.querySelector('svg'), `${cfg.name} ssBtn icon must be restored`);
+
+      // 2) handleDownload error (no conversation turns) -> hides progress and resets busy state
+      toasts.length = 0;
+      dlBtn.click();
+      await waitFor(() => toasts.some(t => t.className.includes('error')));
+      await waitFor(() => !dlBtn.disabled);
+      assert.equal(doc.querySelector(`.${p}-progress`).style.display, 'none');
+      assert.equal(bar.dataset.expanded, 'false', `${cfg.name} toolbar busy state must reset after download error`);
+      assert.ok(dlBtn.querySelector('svg'));
+
+      // 3) handlePreview error (no conversation turns) -> hides progress and resets busy state
+      toasts.length = 0;
+      pvBtn.click();
+      await waitFor(() => toasts.some(t => t.className.includes('error')));
+      await waitFor(() => !pvBtn.disabled);
+      assert.equal(doc.querySelector(`.${p}-progress`).style.display, 'none');
+      assert.equal(bar.dataset.expanded, 'false', `${cfg.name} toolbar busy state must reset after preview error`);
+      assert.ok(pvBtn.querySelector('svg'));
+      assert.equal(f.errors.length, 0);
+    } finally {
+      f.cleanup();
+    }
+  }
+});
+
+test('Gemini and Grok preview downloads pass exact MIME types and modals close on Escape with listener cleanup', async () => {
+  const configs = [
+    {
+      name: 'Gemini',
+      url: 'https://gemini.google.com/app/mime-escape-test',
+      scriptSrc: geminiSrc,
+      prefix: 'gcc',
+      html: `<!doctype html><html><head></head><body><main><div class="conversation-container">
+        <user-query><div class="query-text">Hello</div></user-query>
+        <model-response><message-content><div class="markdown markdown-main-panel"><p>World response content</p></div></message-content></model-response>
+      </div></main></body></html>`,
+    },
+    {
+      name: 'Grok',
+      url: 'https://grok.com/c/mime-escape-test',
+      scriptSrc: grokSrc,
+      prefix: 'gxc',
+      html: `<!doctype html><html><head></head><body><main>
+        <div id="response-1" class="message-row items-end" data-message-author-role="user"><div class="message-bubble">Hello</div></div>
+        <div id="response-2" class="message-row items-start" data-message-author-role="assistant"><div class="response-content-markdown"><p>World response content</p></div></div>
+      </main></body></html>`,
+    },
+  ];
+
+  const expectedFormats = [
+    { fmt: 'md', ext: 'md', mime: 'text/markdown;charset=utf-8' },
+    { fmt: 'html', ext: 'html', mime: 'text/html;charset=utf-8' },
+    { fmt: 'json', ext: 'json', mime: 'application/json;charset=utf-8' },
+    { fmt: 'txt', ext: 'txt', mime: 'text/plain;charset=utf-8' },
+  ];
+
+  for (const cfg of configs) {
+    const f = await createFixture({ url: cfg.url, scriptSrc: cfg.scriptSrc, html: cfg.html });
+    try {
+      const doc = f.w.document;
+      const p = cfg.prefix;
+      const select = doc.querySelector(`.${p}-select`);
+      const pvBtn = doc.querySelector('button[title="预览导出内容"]');
+      const setBtn = doc.querySelector('button[title="设置"]');
+
+      // 1) Preview download uses exact MIME type for all 4 formats
+      for (const spec of expectedFormats) {
+        const beforeCount = f.downloads.length;
+        select.value = spec.fmt;
+        select.dispatchEvent(new f.w.Event('change', { bubbles: true }));
+        pvBtn.click();
+        const pvDlBtn = await waitFor(() => doc.querySelector(`#${p}-pv-dl`));
+        assert.ok(pvDlBtn, `${cfg.name} preview modal should open for ${spec.fmt}`);
+        pvDlBtn.click();
+        const dl = await waitFor(() => f.downloads[beforeCount]);
+        assert.match(dl.filename, new RegExp(`\\.${spec.ext}$`));
+        assert.equal(dl.type, spec.mime, `${cfg.name} preview download for ${spec.fmt} must use ${spec.mime}`);
+        assert.equal(doc.querySelector(`.${p}-overlay`), null);
+      }
+
+      // Track document keydown add/remove balance for modals
+      let addedKeydown = 0;
+      let removedKeydown = 0;
+      const origAdd = doc.addEventListener.bind(doc);
+      const origRemove = doc.removeEventListener.bind(doc);
+      doc.addEventListener = (type, fn, opts) => {
+        if (type === 'keydown') addedKeydown++;
+        return origAdd(type, fn, opts);
+      };
+      doc.removeEventListener = (type, fn, opts) => {
+        if (type === 'keydown') removedKeydown++;
+        return origRemove(type, fn, opts);
+      };
+
+      // 2) Settings modal closes on Escape and detaches keydown listener
+      setBtn.click();
+      assert.ok(doc.querySelector(`.${p}-overlay`), `${cfg.name} settings modal should open`);
+      assert.equal(addedKeydown, 1);
+      doc.dispatchEvent(new f.w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      assert.equal(doc.querySelector(`.${p}-overlay`), null, `${cfg.name} settings modal must close on Escape`);
+      assert.equal(removedKeydown, 1, `${cfg.name} settings modal must remove keydown listener on close`);
+
+      // 3) Preview modal closes on Escape and detaches keydown listener
+      pvBtn.click();
+      await waitFor(() => doc.querySelector(`.${p}-overlay .${p}-preview`));
+      assert.equal(addedKeydown, 2);
+      doc.dispatchEvent(new f.w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      assert.equal(doc.querySelector(`.${p}-overlay`), null, `${cfg.name} preview modal must close on Escape`);
+      assert.equal(removedKeydown, 2, `${cfg.name} preview modal must remove keydown listener on close`);
+
+      // 4) Unrelated host Escape event is not prevented when no modal or active job exists
+      const hostEsc = new f.w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+      doc.dispatchEvent(hostEsc);
+      assert.equal(hostEsc.defaultPrevented, false, `${cfg.name} must not intercept unrelated host Escape events`);
+      assert.equal(f.errors.length, 0);
+    } finally {
+      f.cleanup();
+    }
   }
 });

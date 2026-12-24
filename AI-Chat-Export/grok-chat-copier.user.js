@@ -2,7 +2,7 @@
 // @name         Grok Chat Copier - 一键复制对话
 // @name:zh-CN   Grok 对话一键复制助手
 // @namespace    https://github.com/beckyeeky/AI-Chat-Export
-// @version      1.3.0
+// @version      1.4.0
 // @author       AI-Chat-Export
 // @description  Export Grok conversations as Markdown/HTML/JSON/TXT/PNG. Auto-scroll, LaTeX, code blocks, tables, settings, preview.
 // @description:zh-CN 一键导出 Grok 对话为 Markdown/HTML/JSON/TXT/截图，支持设置/预览/自动滚动
@@ -796,100 +796,140 @@ ${body}
   // ===============================================================
   //  截图 (PNG)
   // ===============================================================
-  const takeScreenshot = async () => {
-    if (isDisabledRoute()) return;
-    if (typeof html2canvas === 'undefined') {
-      showToast('html2canvas 未加载，无法截图', 'error');
-      return;
-    }
-    busyCount++;
-    applyToolbarState();
-    showProgress('📷 正在截图...');
-    try {
+  const takeScreenshot = () => runExportJob(
+    { btn: ssBtn, icon: 'camera', errorPrefix: '截图失败: ', fallbackError: '截图失败' },
+    async (signal) => {
+      if (typeof html2canvas === 'undefined') {
+        showToast('html2canvas 未加载，无法截图', 'error');
+        return;
+      }
+      showProgress('📷 正在截图...');
       let target = document.querySelector('main') || document.body;
       const scrollEl = findScrollContainer();
       const origOverflow = scrollEl ? scrollEl.style.overflow : '';
       const origMaxH = scrollEl ? scrollEl.style.maxHeight : '';
-      if (scrollEl) {
-        scrollEl.style.overflow = 'visible';
-        scrollEl.style.maxHeight = 'none';
+      let stylesMutated = false;
+
+      try {
+        if (scrollEl) {
+          scrollEl.style.overflow = 'visible';
+          scrollEl.style.maxHeight = 'none';
+          stylesMutated = true;
+        }
+        await sleep(300, signal);
+        if (signal.aborted) throw createAbortError();
+
+        const canvas = await html2canvas(target, {
+          scale: window.devicePixelRatio || 1,
+          useCORS: true,
+          backgroundColor: resolveBackgroundColor(target),
+          scrollX: 0, scrollY: 0,
+        });
+        if (signal.aborted) throw createAbortError();
+
+        const dataUrl = canvas.toDataURL('image/png');
+        const filename = buildFilename('png');
+        const a = document.createElement('a');
+        a.href = dataUrl; a.download = filename;
+        document.body.appendChild(a); a.click(); document.body.removeChild(a);
+
+        hideProgress();
+        showToast(`✓ 截图已保存: ${filename}`, 'success', 3000);
+      } finally {
+        if (scrollEl && stylesMutated) {
+          scrollEl.style.overflow = origOverflow;
+          scrollEl.style.maxHeight = origMaxH;
+        }
       }
-      await sleep(300);
-
-      const canvas = await html2canvas(target, {
-        scale: window.devicePixelRatio || 1,
-        useCORS: true,
-        backgroundColor: resolveBackgroundColor(target),
-        scrollX: 0, scrollY: 0,
-      });
-
-      if (scrollEl) {
-        scrollEl.style.overflow = origOverflow;
-        scrollEl.style.maxHeight = origMaxH;
-      }
-
-      const dataUrl = canvas.toDataURL('image/png');
-      const filename = buildFilename('png');
-      const a = document.createElement('a');
-      a.href = dataUrl; a.download = filename;
-      document.body.appendChild(a); a.click(); document.body.removeChild(a);
-
-      hideProgress();
-      showToast(`✓ 截图已保存: ${filename}`, 'success', 3000);
-    } catch (e) {
-      hideProgress();
-      warn('Screenshot failed:', e);
-      showToast('截图失败: ' + (e.message || ''), 'error');
-    } finally {
-      busyCount = Math.max(0, busyCount - 1);
-      applyToolbarState();
-      if (!isPointerInside && !isFocusInside) scheduleAutoHide();
     }
-  };
+  );
 
   // ===============================================================
   //  自动滚动（向上加载完整历史）
   // ===============================================================
-  const autoScroll = async (container) => {
+  const autoScroll = async (container, signal) => {
     if (!container) return false;
+    if (signal?.aborted) throw createAbortError();
     let prevH = 0, stable = 0, round = 0;
     const isWindowScroller =
       container === document.scrollingElement ||
       container === document.documentElement ||
       container === document.body;
+    const origScrollX = isWindowScroller ? (window.scrollX || window.pageXOffset || 0) : 0;
+    const origScrollY = isWindowScroller
+      ? (window.scrollY || window.pageYOffset || document.documentElement.scrollTop || document.body.scrollTop || 0)
+      : container.scrollTop;
+    const restoreScroll = () => {
+      try {
+        if (isWindowScroller) window.scrollTo(origScrollX, origScrollY);
+        else container.scrollTop = origScrollY;
+      } catch { /* ignore */ }
+    };
 
     showProgress('⏳ 正在加载对话历史...');
-    while (round < MAX_SCROLL) {
-      if (isWindowScroller) {
-        window.scrollTo(0, 0);
-      } else {
-        container.scrollTop = 0;
-      }
-      await sleep(SCROLL_INTERVAL);
-      await sleep(SCROLL_SETTLE);
+    try {
+      while (round < MAX_SCROLL) {
+        if (signal?.aborted) throw createAbortError();
+        if (isWindowScroller) {
+          window.scrollTo(0, 0);
+        } else {
+          container.scrollTop = 0;
+        }
+        await sleep(SCROLL_INTERVAL, signal);
+        await sleep(SCROLL_SETTLE, signal);
+        if (signal?.aborted) throw createAbortError();
 
-      const h = isWindowScroller
-        ? (document.documentElement.scrollHeight || document.body.scrollHeight)
-        : container.scrollHeight;
+        const h = isWindowScroller
+          ? (document.documentElement.scrollHeight || document.body.scrollHeight)
+          : container.scrollHeight;
 
-      if (h === prevH) {
-        stable++;
-        if (stable >= STABLE_NEEDED) break;
-      } else {
-        stable = 0;
-        prevH = h;
+        if (h === prevH) {
+          stable++;
+          if (stable >= STABLE_NEEDED) break;
+        } else {
+          stable = 0;
+          prevH = h;
+        }
+        round++;
+        if (round % 5 === 0) showProgress(`⏳ 正在加载对话历史... (${round} 轮)`);
       }
-      round++;
-      if (round % 5 === 0) showProgress(`⏳ 正在加载对话历史... (${round} 轮)`);
+      return round < MAX_SCROLL;
+    } catch (err) {
+      if (isAbortError(err) || signal?.aborted) {
+        restoreScroll();
+        throw createAbortError();
+      }
+      throw err;
+    } finally {
+      hideProgress();
     }
-    hideProgress();
-    return round < MAX_SCROLL;
   };
 
   // ===============================================================
   //  工具函数
   // ===============================================================
-  const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+  const createAbortError = () => {
+    const err = new Error('Export canceled');
+    err.name = 'AbortError';
+    return err;
+  };
+  const isAbortError = (err) => !!err && err.name === 'AbortError';
+
+  const sleep = (ms, signal) => new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(createAbortError());
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(createAbortError());
+    };
+    const timer = setTimeout(() => {
+      if (signal) signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    if (signal) signal.addEventListener('abort', onAbort, { once: true });
+  });
 
   const copyToClipboard = async (text) => {
     if (typeof GM_setClipboard !== 'undefined') {
@@ -1156,6 +1196,7 @@ ${body}
       .gxc-btn-secondary:disabled { opacity: 0.5; cursor: not-allowed; }
       .gxc-btn-icon { background: var(--gxc-surface); color: var(--gxc-muted); border: 1px solid var(--gxc-border); padding: 8px 10px; }
       .gxc-btn-icon:hover { background: var(--gxc-surface-hover); color: var(--gxc-accent-fg); }
+      .gxc-btn-icon:disabled { opacity: 0.5; cursor: not-allowed; }
 
       .gxc-select {
         padding: 7px 10px; border: 1px solid var(--gxc-border); border-radius: 24px;
@@ -1176,10 +1217,26 @@ ${body}
       .gxc-progress {
         position: fixed; top: 50px; left: 50%; transform: translateX(-50%);
         z-index: 2147483646; font: 12px/1 Inter, system-ui, sans-serif;
-        color: var(--gxc-muted); background: var(--gxc-progress-bg); padding: 5px 16px;
-        border-radius: 12px; box-shadow: 0 1px 4px rgba(0,0,0,0.2);
+        color: var(--gxc-muted); background: var(--gxc-progress-bg); padding: 6px 12px 6px 16px;
+        border-radius: 16px; box-shadow: 0 2px 8px rgba(0,0,0,0.22);
         border: 1px solid var(--gxc-divider);
-        pointer-events: none; animation: gxcPulse 1.5s ease-in-out infinite;
+        display: inline-flex; align-items: center; gap: 10px;
+        pointer-events: auto;
+      }
+      .gxc-progress-text {
+        white-space: nowrap;
+        animation: gxcPulse 1.5s ease-in-out infinite;
+      }
+      .gxc-progress-cancel {
+        display: inline-flex; align-items: center; justify-content: center;
+        padding: 3px 10px; border-radius: 12px;
+        border: 1px solid var(--gxc-border); background: var(--gxc-surface);
+        color: var(--gxc-fg); font: 500 12px/1.2 Inter, system-ui, sans-serif;
+        cursor: pointer; outline: none; white-space: nowrap;
+        transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+      }
+      .gxc-progress-cancel:hover {
+        background: var(--gxc-surface-hover); border-color: var(--gxc-toast-error); color: var(--gxc-toast-error);
       }
 
       .gxc-overlay {
@@ -1278,17 +1335,29 @@ ${body}
     }, duration);
   };
 
-  let progressEl = null;
+  let progressEl = null, progressTextEl = null, progressCancelBtn = null;
   const showProgress = (text) => {
-    if (!progressEl) {
+    if (!progressEl || !progressEl.isConnected) {
       progressEl = document.createElement('div');
       progressEl.className = 'gxc-progress';
       progressEl.setAttribute('data-rx-ignore', '1');
+      progressTextEl = document.createElement('span');
+      progressTextEl.className = 'gxc-progress-text';
+      progressCancelBtn = document.createElement('button');
+      progressCancelBtn.type = 'button';
+      progressCancelBtn.className = 'gxc-progress-cancel';
+      progressCancelBtn.textContent = '取消';
+      progressCancelBtn.title = '取消导出 (Esc)';
+      progressCancelBtn.setAttribute('aria-label', '取消导出');
+      progressCancelBtn.addEventListener('click', () => cancelActiveJob());
+      progressEl.appendChild(progressTextEl);
+      progressEl.appendChild(progressCancelBtn);
       document.body.appendChild(progressEl);
     }
     progressEl.dataset.theme = resolveTheme();
-    progressEl.textContent = text;
-    progressEl.style.display = 'block';
+    progressTextEl.textContent = text;
+    if (progressCancelBtn) progressCancelBtn.style.display = activeJob ? '' : 'none';
+    progressEl.style.display = 'inline-flex';
   };
   const hideProgress = () => { if (progressEl) progressEl.style.display = 'none'; };
 
@@ -1417,10 +1486,24 @@ ${body}
   // ===============================================================
   let initialized = false;
   let btnBar = null, barPanel = null, handleBtn = null, toggleBtn = null;
-  let copyBtn = null, dlBtn = null, formatSelect = null;
+  let copyBtn = null, dlBtn = null, ssBtn = null, pvBtn = null, formatSelect = null;
   let hoverExpanded = false, isPointerInside = false, isFocusInside = false;
   let busyCount = 0, hideTimer = null;
+  let activeJob = null, activeModalClose = null;
   let keepAliveTimer = null, visibilityListenerAdded = false, routeHooksInstalled = false;
+
+  const setActionControlsDisabled = (disabled) => {
+    for (const btn of [copyBtn, dlBtn, ssBtn, pvBtn]) {
+      if (btn) btn.disabled = disabled;
+    }
+  };
+
+  const cancelActiveJob = (silent = false) => {
+    if (!activeJob || activeJob.controller.signal.aborted) return false;
+    if (silent) activeJob.silent = true;
+    activeJob.controller.abort();
+    return true;
+  };
 
   const clearHideTimer = () => {
     if (hideTimer) {
@@ -1478,6 +1561,8 @@ ${body}
   };
 
   const unmountUI = () => {
+    cancelActiveJob(true);
+    if (activeModalClose) activeModalClose();
     clearHideTimer();
     if (toastTimer) {
       clearTimeout(toastTimer);
@@ -1488,11 +1573,13 @@ ${body}
     isFocusInside = false;
     btnBar?.remove();
     btnBar = null; barPanel = null; handleBtn = null; toggleBtn = null;
-    copyBtn = null; dlBtn = null; formatSelect = null;
+    copyBtn = null; dlBtn = null; ssBtn = null; pvBtn = null; formatSelect = null;
     document.querySelectorAll('.gxc-overlay, .gxc-toast').forEach(node => node.remove());
     if (progressEl) {
       progressEl.remove();
       progressEl = null;
+      progressTextEl = null;
+      progressCancelBtn = null;
     }
   };
 
@@ -1554,13 +1641,13 @@ ${body}
     dlBtn.title = '下载对话文件';
     dlBtn.addEventListener('click', handleDownload);
 
-    const ssBtn = document.createElement('button');
+    ssBtn = document.createElement('button');
     ssBtn.className = 'gxc-btn gxc-btn-icon';
     setButtonContent(ssBtn, 'camera');
     ssBtn.title = '截图保存为 PNG';
     ssBtn.addEventListener('click', takeScreenshot);
 
-    const pvBtn = document.createElement('button');
+    pvBtn = document.createElement('button');
     pvBtn.className = 'gxc-btn gxc-btn-icon';
     setButtonContent(pvBtn, 'eye');
     pvBtn.title = '预览导出内容';
@@ -1659,6 +1746,7 @@ ${body}
   //  UI: 设置对话框
   // ===============================================================
   const openSettings = () => {
+    if (activeModalClose) activeModalClose();
     document.querySelector('.gxc-overlay')?.remove();
     const S = getAllSettings();
 
@@ -1755,11 +1843,24 @@ ${body}
 
     document.body.appendChild(overlay);
 
+    let closed = false;
+    const onModalKeyDown = (e) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    };
     const close = () => {
+      if (closed) return;
+      closed = true;
+      document.removeEventListener('keydown', onModalKeyDown);
+      if (activeModalClose === close) activeModalClose = null;
       overlay.remove();
       applyToolbarState();
       if (!isPointerInside && !isFocusInside) scheduleAutoHide();
     };
+    activeModalClose = close;
+    document.addEventListener('keydown', onModalKeyDown);
     closeBtn.addEventListener('click', close);
     overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
 
@@ -1810,7 +1911,8 @@ ${body}
   // ===============================================================
   //  UI: 预览对话框
   // ===============================================================
-  const showPreviewModal = (content, ext, title) => {
+  const showPreviewModal = (content, ext, title, mime) => {
+    if (activeModalClose) activeModalClose();
     document.querySelector('.gxc-overlay')?.remove();
     const previewText = content.substring(0, 20000) + (content.length > 20000 ? '\n\n... (仅显示前 20000 字符)' : '');
     const closeBtn = el('button', { className: 'gxc-modal-close' }, createIcon('close'));
@@ -1831,11 +1933,24 @@ ${body}
     );
     document.body.appendChild(overlay);
 
+    let closed = false;
+    const onModalKeyDown = (e) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    };
     const close = () => {
+      if (closed) return;
+      closed = true;
+      document.removeEventListener('keydown', onModalKeyDown);
+      if (activeModalClose === close) activeModalClose = null;
       overlay.remove();
       applyToolbarState();
       if (!isPointerInside && !isFocusInside) scheduleAutoHide();
     };
+    activeModalClose = close;
+    document.addEventListener('keydown', onModalKeyDown);
     closeBtn.addEventListener('click', close);
     overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
 
@@ -1845,24 +1960,62 @@ ${body}
       else showToast('复制失败', 'error');
     });
     dlPvBtn.addEventListener('click', () => {
-      downloadFile(buildFilename(ext, title), content);
+      downloadFile(buildFilename(ext, title), content, mime);
       showToast(`✓ 已下载 .${ext} 文件`, 'success');
       close();
     });
   };
 
   // ===============================================================
-  //  核心: 导出流程
+  //  核心: 导出流程与统一任务控制器
   // ===============================================================
-  const exportConversation = async () => {
+  const runExportJob = async ({ btn, icon, label, errorPrefix, fallbackError }, task) => {
+    if (isDisabledRoute()) return;
+    if (activeJob) {
+      showToast('⏳ 已有导出任务正在进行中', 'info', 1800);
+      return;
+    }
+    const controller = new AbortController();
+    const job = { controller, silent: false };
+    activeJob = job;
+    busyCount++;
+    applyToolbarState();
+    setActionControlsDisabled(true);
+    if (btn) setBtnLoading(btn, true);
+    try {
+      await task(controller.signal);
+    } catch (err) {
+      if (isAbortError(err) || controller.signal.aborted) {
+        if (!job.silent && !isDisabledRoute()) showToast('已取消导出', 'info', 2000);
+      } else {
+        warn('Export failed:', err);
+        const msg = errorPrefix
+          ? errorPrefix + (err?.message || '')
+          : (err?.message || fallbackError || '导出失败');
+        showToast(msg, 'error');
+      }
+    } finally {
+      hideProgress();
+      if (activeJob === job) activeJob = null;
+      busyCount = Math.max(0, busyCount - 1);
+      if (btn) setBtnLoading(btn, false, icon, label);
+      if (!activeJob) setActionControlsDisabled(false);
+      applyToolbarState();
+      if (!isPointerInside && !isFocusInside) scheduleAutoHide();
+    }
+  };
+
+  const exportConversation = async (signal) => {
+    if (signal?.aborted) throw createAbortError();
     if (getSetting('autoScroll')) {
       const sc = findScrollContainer();
       if (sc) {
         log('Scroll container:', sc.tagName, sc.className?.slice?.(0, 80) || '');
-        await autoScroll(sc);
-        await sleep(200);
+        await autoScroll(sc, signal);
+        await sleep(200, signal);
       }
     }
+    if (signal?.aborted) throw createAbortError();
 
     const exportFormat = getSetting('exportFormat');
     const data = extractAllTurns(exportFormat);
@@ -1882,77 +2035,63 @@ ${body}
   // ===============================================================
   //  事件处理
   // ===============================================================
-  const handleCopy = async () => {
-    if (isDisabledRoute()) return;
-    busyCount++;
-    applyToolbarState();
-    setBtnLoading(copyBtn, true);
-    try {
-      const { content, ext, title, turnCount } = await exportConversation();
+  const handleCopy = () => runExportJob(
+    { btn: copyBtn, icon: 'copy', label: 'Copy', fallbackError: '导出失败' },
+    async (signal) => {
+      const { content, ext, mime, title, turnCount } = await exportConversation(signal);
+      if (signal.aborted) throw createAbortError();
       if (getSetting('showPreview')) {
-        setBtnLoading(copyBtn, false, 'copy', 'Copy');
-        showPreviewModal(content, ext, title);
+        showPreviewModal(content, ext, title, mime);
         return;
       }
       showProgress('📋 正在复制...');
       const ok = await copyToClipboard(content);
+      if (signal.aborted) throw createAbortError();
       hideProgress();
       if (ok) showToast(`✓ 已复制 ${turnCount} 组对话 (${(content.length / 1000).toFixed(1)}k 字符)`, 'success', 3000);
       else showToast('复制失败，请重试', 'error');
-    } catch (err) {
-      hideProgress();
-      warn('Export failed:', err);
-      showToast(err.message || '导出失败', 'error');
-    } finally {
-      busyCount = Math.max(0, busyCount - 1);
-      setBtnLoading(copyBtn, false, 'copy', 'Copy');
-      applyToolbarState();
-      if (!isPointerInside && !isFocusInside) scheduleAutoHide();
     }
-  };
+  );
 
-  const handleDownload = async () => {
-    if (isDisabledRoute()) return;
-    busyCount++;
-    applyToolbarState();
-    setBtnLoading(dlBtn, true);
-    try {
-      const { content, ext, mime, title, turnCount } = await exportConversation();
+  const handleDownload = () => runExportJob(
+    { btn: dlBtn, icon: 'save', label: 'Save', fallbackError: '下载失败' },
+    async (signal) => {
+      const { content, ext, mime, title, turnCount } = await exportConversation(signal);
+      if (signal.aborted) throw createAbortError();
       if (getSetting('showPreview')) {
-        setBtnLoading(dlBtn, false, 'save', 'Save');
-        showPreviewModal(content, ext, title);
+        showPreviewModal(content, ext, title, mime);
         return;
       }
       const filename = buildFilename(ext, title);
       downloadFile(filename, content, mime);
       showToast(`✓ 已下载: ${filename} (${turnCount} 组对话)`, 'success', 3500);
-    } catch (err) {
-      warn('Download failed:', err);
-      showToast(err.message || '下载失败', 'error');
-    } finally {
-      busyCount = Math.max(0, busyCount - 1);
-      setBtnLoading(dlBtn, false, 'save', 'Save');
-      applyToolbarState();
-      if (!isPointerInside && !isFocusInside) scheduleAutoHide();
     }
-  };
+  );
 
-  const handlePreview = async () => {
-    if (isDisabledRoute()) return;
-    showToast('⏳ 正在生成预览...', 'info', 1500);
-    try {
-      const { content, ext, title } = await exportConversation();
-      showPreviewModal(content, ext, title);
-    } catch (err) {
-      showToast(err.message || '预览失败', 'error');
+  const handlePreview = () => runExportJob(
+    { btn: pvBtn, icon: 'eye', fallbackError: '预览失败' },
+    async (signal) => {
+      showToast('⏳ 正在生成预览...', 'info', 1500);
+      const { content, ext, mime, title } = await exportConversation(signal);
+      if (signal.aborted) throw createAbortError();
+      showPreviewModal(content, ext, title, mime);
     }
-  };
+  );
 
   // ===============================================================
   //  键盘快捷键
   // ===============================================================
   const onKeyDown = (e) => {
     if (isDisabledRoute()) return;
+    if (e.key === 'Escape') {
+      if (activeModalClose || document.querySelector('.gxc-overlay')) return;
+      if (activeJob) {
+        e.preventDefault();
+        e.stopPropagation();
+        cancelActiveJob();
+      }
+      return;
+    }
     if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'C' || e.key === 'c')) {
       const a = document.activeElement;
       if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable)) return;
@@ -1981,7 +2120,7 @@ ${body}
     injectStyles();
     if ((!btnBar || !btnBar.isConnected) && document.body) {
       btnBar = null; barPanel = null; handleBtn = null; toggleBtn = null;
-      copyBtn = null; dlBtn = null; formatSelect = null;
+      copyBtn = null; dlBtn = null; ssBtn = null; pvBtn = null; formatSelect = null;
       createButtonBar();
     }
     applyTheme();
@@ -2024,7 +2163,7 @@ ${body}
     injectStyles();
     if ((!btnBar || !btnBar.isConnected) && document.body) {
       btnBar = null; barPanel = null; handleBtn = null; toggleBtn = null;
-      copyBtn = null; dlBtn = null; formatSelect = null;
+      copyBtn = null; dlBtn = null; ssBtn = null; pvBtn = null; formatSelect = null;
       createButtonBar();
     }
   };
@@ -2085,7 +2224,7 @@ ${body}
   const init = () => {
     if (initialized) return;
     initialized = true;
-    log('Initializing v1.3.0...');
+    log('Initializing v1.4.0...');
     turndownService = initTurndown();
     if (!turndownService) warn('Fallback mode (no Turndown)');
     else log('Turndown ready ✓');
