@@ -81,12 +81,38 @@ async function createFixture({ url, html, scriptSrc, title }) {
 
   const store = new Map();
   let clipboardText = '';
+  const downloads = [];
   const logs = [];
   const errors = [];
 
   w.console.log = (...args) => logs.push(args.join(' '));
   w.console.warn = (...args) => logs.push(args.join(' '));
   w.console.error = (...args) => errors.push(args.join(' '));
+
+  const blobMap = new Map();
+  let blobSeq = 0;
+  const NativeBlob = w.Blob;
+  w.Blob = class MockBlob extends NativeBlob {
+    constructor(parts, opts) {
+      super(parts, opts);
+      this._mockText = Array.isArray(parts) ? parts.map(p => String(p)).join('') : '';
+    }
+  };
+  w.URL.createObjectURL = (blob) => {
+    const id = `blob:mock-${++blobSeq}`;
+    blobMap.set(id, blob);
+    return id;
+  };
+  w.URL.revokeObjectURL = () => {};
+  w.HTMLAnchorElement.prototype.click = function () {
+    const blob = blobMap.get(this.href);
+    downloads.push({
+      filename: this.download,
+      href: this.href,
+      blob,
+      textPromise: Promise.resolve(blob?._mockText || ''),
+    });
+  };
 
   w.GM_getValue = (k) => store.has(k) ? store.get(k) : undefined;
   w.GM_setValue = (k, v) => { store.set(k, v); };
@@ -121,7 +147,9 @@ async function createFixture({ url, html, scriptSrc, title }) {
     store,
     logs,
     errors,
+    downloads,
     getClipboard: () => clipboardText,
+    clearClipboard: () => { clipboardText = ''; },
     cleanup() {
       for (const id of intervals) w.clearInterval(id);
       restoreTT();
@@ -161,9 +189,9 @@ test('Gemini Chat Copier mounts toolbar and works under strict Trusted Types', a
 
     const bar = doc.querySelector('.gcc-bar');
     assert.ok(bar, '.gcc-bar toolbar should be mounted');
-    assert.equal(bar.querySelectorAll('.gcc-bar-panel button').length, 6);
-    assert.equal(bar.querySelectorAll('button').length, 7);
-    assert.equal(bar.querySelectorAll('button svg').length, 7, 'all 7 buttons should have SVG icons');
+    assert.equal(bar.querySelectorAll('.gcc-bar-panel button').length, 7);
+    assert.equal(bar.querySelectorAll('button').length, 8);
+    assert.equal(bar.querySelectorAll('button svg').length, 8, 'all 8 buttons should have SVG icons');
     assert.ok(f.logs.some(l => l.includes('Ready ✓')), 'Ready log should be emitted');
 
     // Copy action extracts multiline <br> user prompt + model response and restores button content
@@ -236,9 +264,9 @@ test('Grok Chat Copier mounts toolbar and works under strict Trusted Types', asy
 
     const bar = doc.querySelector('.gxc-bar');
     assert.ok(bar, '.gxc-bar toolbar should be mounted');
-    assert.equal(bar.querySelectorAll('.gxc-bar-panel button').length, 6);
-    assert.equal(bar.querySelectorAll('button').length, 7);
-    assert.equal(bar.querySelectorAll('button svg').length, 7);
+    assert.equal(bar.querySelectorAll('.gxc-bar-panel button').length, 7);
+    assert.equal(bar.querySelectorAll('button').length, 8);
+    assert.equal(bar.querySelectorAll('button svg').length, 8);
     assert.ok(f.logs.some(l => l.includes('Ready ✓')));
 
     const copyBtn = bar.querySelector('.gxc-btn-primary');
@@ -521,5 +549,222 @@ test('Gemini Chat Copier is disabled on /agent subpages (direct load and SPA nav
     assert.equal(f.errors.length, 0);
   } finally {
     f.cleanup();
+  }
+});
+
+test('Gemini and Grok searchable outline modal supports filtering, bulk actions, jump, selective export across all formats, and auto-hide restore', async () => {
+  const configs = [
+    {
+      name: 'Gemini',
+      url: 'https://gemini.google.com/app/outline-test',
+      title: 'SQLite WAL Notes - Google Gemini',
+      scriptSrc: geminiSrc,
+      prefix: 'gcc',
+      html: `<!doctype html><html><head></head><body><main>
+        <div class="conversation-container" id="turn-1">
+          <user-query><div class="query-text">Compare SQLite WAL mode vs PostgreSQL</div></user-query>
+          <model-response><message-content><div class="markdown markdown-main-panel"><p>SQLite WAL mode excels for local storage.</p></div></message-content></model-response>
+        </div>
+        <div class="conversation-container" id="turn-2">
+          <user-query><div class="query-text">Show a benchmark script in Python</div></user-query>
+          <model-response><message-content><div class="markdown markdown-main-panel"><p>Here is a Python benchmark snippet.</p></div></message-content></model-response>
+        </div>
+        <div class="conversation-container" id="turn-3">
+          <user-query><div class="query-text">How to handle concurrent WAL writers?</div></user-query>
+          <model-response><message-content><div class="markdown markdown-main-panel"><p>Configure busy_timeout for SQLite writers.</p></div></message-content></model-response>
+        </div>
+        <div class="conversation-container" id="turn-4">
+          <user-query><div class="query-text">What backup strategy avoids locking?</div></user-query>
+          <model-response><message-content><div class="markdown markdown-main-panel"><p>Use VACUUM INTO for safe backups.</p></div></message-content></model-response>
+        </div>
+      </main></body></html>`,
+    },
+    {
+      name: 'Grok',
+      url: 'https://grok.com/c/outline-test',
+      title: 'SQLite WAL Notes - Grok',
+      scriptSrc: grokSrc,
+      prefix: 'gxc',
+      html: `<!doctype html><html><head></head><body><main>
+        <div id="response-1" class="message-row items-end" data-message-author-role="user"><div class="message-bubble">Compare SQLite WAL mode vs PostgreSQL</div></div>
+        <div id="response-2" class="message-row items-start" data-message-author-role="assistant"><div class="response-content-markdown"><p>SQLite WAL mode excels for local storage.</p></div></div>
+        <div id="response-3" class="message-row items-end" data-message-author-role="user"><div class="message-bubble">Show a benchmark script in Python</div></div>
+        <div id="response-4" class="message-row items-start" data-message-author-role="assistant"><div class="response-content-markdown"><p>Here is a Python benchmark snippet.</p></div></div>
+        <div id="response-5" class="message-row items-end" data-message-author-role="user"><div class="message-bubble">How to handle concurrent WAL writers?</div></div>
+        <div id="response-6" class="message-row items-start" data-message-author-role="assistant"><div class="response-content-markdown"><p>Configure busy_timeout for SQLite writers.</p></div></div>
+        <div id="response-7" class="message-row items-end" data-message-author-role="user"><div class="message-bubble">What backup strategy avoids locking?</div></div>
+        <div id="response-8" class="message-row items-start" data-message-author-role="assistant"><div class="response-content-markdown"><p>Use VACUUM INTO for safe backups.</p></div></div>
+      </main></body></html>`,
+    },
+  ];
+
+  for (const cfg of configs) {
+    const f = await createFixture({ url: cfg.url, title: cfg.title, scriptSrc: cfg.scriptSrc, html: cfg.html });
+    try {
+      const doc = f.w.document;
+      const p = cfg.prefix;
+      const bar = doc.querySelector(`.${p}-bar`);
+      const outlineBtn = bar.querySelector(`.${p}-btn-outline`);
+      const formatSelect = bar.querySelector(`.${p}-select`);
+      assert.ok(outlineBtn, `${cfg.name} outline button should exist`);
+
+      // Track scrollIntoView calls on host DOM nodes without mutating them
+      const scrolled = [];
+      const hostNodes = cfg.name === 'Gemini'
+        ? Array.from(doc.querySelectorAll('user-query'))
+        : [doc.getElementById('response-1'), doc.getElementById('response-3'), doc.getElementById('response-5'), doc.getElementById('response-7')];
+      hostNodes.forEach((node, idx) => {
+        node.scrollIntoView = (opts) => scrolled.push({ idx, opts });
+      });
+
+      // Open outline modal
+      outlineBtn.click();
+      const overlay = await waitFor(() => doc.querySelector(`.${p}-outline-overlay`));
+      assert.ok(overlay, `${cfg.name} outline modal should open`);
+      assert.ok(outlineBtn.classList.contains('is-active'), 'outline button should show active state');
+      assert.equal(bar.dataset.expanded, 'true', 'toolbar stays expanded while modal is open');
+
+      const rows = Array.from(overlay.querySelectorAll(`.${p}-outline-row`));
+      assert.equal(rows.length, 4, 'should list all 4 turns');
+      assert.equal(overlay.querySelector(`#${p}-outline-count`).textContent, '4 / 4 selected');
+
+      // Jump action scrolls host node without toggling checkbox
+      const jump2 = rows[1].querySelector(`.${p}-outline-jump`);
+      jump2.click();
+      assert.equal(scrolled.length, 1);
+      assert.equal(scrolled[0].idx, 1);
+      assert.equal(rows[1].querySelector('input[type="checkbox"]').checked, true, 'Jump must not toggle checkbox');
+
+      // Filter by keyword "wal" (case-insensitive) -> matches turns 1 and 3
+      const searchInput = overlay.querySelector(`#${p}-outline-search`);
+      searchInput.value = 'WAL';
+      searchInput.dispatchEvent(new f.w.Event('input', { bubbles: true }));
+      assert.equal(rows[0].style.display, 'flex');
+      assert.equal(rows[1].style.display, 'none');
+      assert.equal(rows[2].style.display, 'flex');
+      assert.equal(rows[3].style.display, 'none');
+
+      // Clear only clears currently visible rows (1 and 3); hidden rows (2 and 4) keep checked state!
+      overlay.querySelector(`#${p}-outline-clear`).click();
+      assert.equal(overlay.querySelector(`#${p}-outline-count`).textContent, '2 / 4 selected');
+      assert.equal(rows[0].querySelector('input').checked, false);
+      assert.equal(rows[1].querySelector('input').checked, true);
+      assert.equal(rows[2].querySelector('input').checked, false);
+      assert.equal(rows[3].querySelector('input').checked, true);
+
+      // Invert on visible rows -> checks 1 and 3 again (now 4 / 4)
+      overlay.querySelector(`#${p}-outline-invert`).click();
+      assert.equal(overlay.querySelector(`#${p}-outline-count`).textContent, '4 / 4 selected');
+
+      // Clear search to view all rows, then clear all -> blocks export buttons
+      searchInput.value = '';
+      searchInput.dispatchEvent(new f.w.Event('input', { bubbles: true }));
+      overlay.querySelector(`#${p}-outline-clear`).click();
+      assert.match(overlay.querySelector(`#${p}-outline-count`).textContent, /^0 \/ 4 selected/);
+      assert.equal(overlay.querySelector(`#${p}-outline-copy`).disabled, true);
+      assert.equal(overlay.querySelector(`#${p}-outline-save`).disabled, true);
+      assert.equal(overlay.querySelector(`#${p}-outline-preview`).disabled, true);
+
+      // Select turns 1 and 4 (indices 0 and 3)
+      const cb0 = rows[0].querySelector('input');
+      const cb3 = rows[3].querySelector('input');
+      cb0.checked = true;
+      cb0.dispatchEvent(new f.w.Event('change', { bubbles: true }));
+      cb3.checked = true;
+      cb3.dispatchEvent(new f.w.Event('change', { bubbles: true }));
+      assert.equal(overlay.querySelector(`#${p}-outline-count`).textContent, '2 / 4 selected');
+      assert.equal(overlay.querySelector(`#${p}-outline-copy`).textContent, 'Copy Selected (2)');
+      assert.equal(overlay.querySelector(`#${p}-outline-copy`).disabled, false);
+
+      // Copy Selected in Markdown
+      f.clearClipboard();
+      overlay.querySelector(`#${p}-outline-copy`).click();
+      const copiedMd = await waitFor(() => f.getClipboard());
+      assert.match(copiedMd, /messages: 2/);
+      assert.match(copiedMd, /2 组对话/);
+      assert.match(copiedMd, /Compare SQLite WAL mode vs PostgreSQL/);
+      assert.match(copiedMd, /VACUUM INTO/);
+      assert.doesNotMatch(copiedMd, /benchmark script in Python/);
+      assert.doesNotMatch(copiedMd, /busy_timeout/);
+      assert.equal(doc.querySelector(`.${p}-outline-overlay`), null, 'modal should close after copy');
+      assert.equal(outlineBtn.classList.contains('is-active'), false);
+
+      // Test JSON, HTML, and Text selective exports via Save Selected
+      for (const fmt of ['json', 'html', 'txt']) {
+        formatSelect.value = fmt;
+        formatSelect.dispatchEvent(new f.w.Event('change', { bubbles: true }));
+        outlineBtn.click();
+        const ov = await waitFor(() => doc.querySelector(`.${p}-outline-overlay`));
+        const r = Array.from(ov.querySelectorAll(`.${p}-outline-row`));
+        ov.querySelector(`#${p}-outline-clear`).click();
+        // Check turn 2 only (index 1)
+        const cb1 = r[1].querySelector('input');
+        cb1.checked = true;
+        cb1.dispatchEvent(new f.w.Event('change', { bubbles: true }));
+        assert.equal(ov.querySelector(`#${p}-outline-save`).textContent, `Save Selected (.${fmt})`);
+
+        const prevDlLen = f.downloads.length;
+        ov.querySelector(`#${p}-outline-save`).click();
+        await waitFor(() => f.downloads.length > prevDlLen);
+        const dl = f.downloads[f.downloads.length - 1];
+        assert.ok(dl.filename.endsWith(`.${fmt}`), `expected .${fmt} filename, got ${dl.filename}`);
+        const text = await dl.textPromise;
+        assert.match(text, /benchmark script in Python/);
+        assert.doesNotMatch(text, /VACUUM INTO/);
+        if (fmt === 'json') {
+          const parsed = JSON.parse(text);
+          assert.equal(parsed.messageCount, 2);
+          assert.equal(parsed.messages.length, 2);
+        } else if (fmt === 'html') {
+          assert.match(text, /1 组对话/);
+        } else if (fmt === 'txt') {
+          assert.match(text, /消息数: 1 组对话/);
+        }
+      }
+
+      // Reset format back to md and test Preview Selected button
+      formatSelect.value = 'md';
+      formatSelect.dispatchEvent(new f.w.Event('change', { bubbles: true }));
+      outlineBtn.click();
+      let ov = await waitFor(() => doc.querySelector(`.${p}-outline-overlay`));
+      ov.querySelector(`#${p}-outline-clear`).click();
+      const firstCb = ov.querySelector(`.${p}-outline-checkbox`);
+      firstCb.checked = true;
+      firstCb.dispatchEvent(new f.w.Event('change', { bubbles: true }));
+      ov.querySelector(`#${p}-outline-preview`).click();
+      const pvBox = await waitFor(() => doc.querySelector(`.${p}-overlay .${p}-preview`));
+      assert.ok(pvBox, 'Preview Selected should open preview modal');
+      assert.match(pvBox.textContent, /messages: 1/);
+      assert.match(pvBox.textContent, /Compare SQLite WAL mode vs PostgreSQL/);
+      assert.doesNotMatch(pvBox.textContent, /VACUUM INTO/);
+      doc.querySelector(`.${p}-modal-close`).click();
+
+      // Test Escape key closes outline modal and restores auto-hide
+      outlineBtn.click();
+      ov = await waitFor(() => doc.querySelector(`.${p}-outline-overlay`));
+      assert.ok(ov);
+      doc.dispatchEvent(new f.w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      assert.equal(doc.querySelector(`.${p}-outline-overlay`), null, 'Escape should close outline modal');
+      await waitFor(() => bar.dataset.expanded === 'false');
+      assert.equal(bar.dataset.expanded, 'false', 'auto-hide should restore after Escape');
+
+      // Test backdrop click closes outline modal
+      outlineBtn.click();
+      ov = await waitFor(() => doc.querySelector(`.${p}-outline-overlay`));
+      ov.dispatchEvent(new f.w.MouseEvent('click', { bubbles: true }));
+      assert.equal(doc.querySelector(`.${p}-outline-overlay`), null, 'backdrop click should close outline modal');
+
+      // Top-bar Copy still exports full conversation (all 4 turns)
+      f.clearClipboard();
+      bar.querySelector(`.${p}-btn-primary`).click();
+      const fullCopy = await waitFor(() => f.getClipboard());
+      assert.match(fullCopy, /messages: 4/);
+      assert.match(fullCopy, /Compare SQLite WAL mode vs PostgreSQL/);
+      assert.match(fullCopy, /VACUUM INTO/);
+
+      assert.equal(f.errors.length, 0, `${cfg.name} should have zero console/Trusted Types errors`);
+    } finally {
+      f.cleanup();
+    }
   }
 });

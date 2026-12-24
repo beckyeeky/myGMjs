@@ -2,10 +2,10 @@
 // @name         Grok Chat Copier - 一键复制对话
 // @name:zh-CN   Grok 对话一键复制助手
 // @namespace    https://github.com/beckyeeky/AI-Chat-Export
-// @version      1.2.0
+// @version      1.3.0
 // @author       AI-Chat-Export
-// @description  Export Grok conversations as Markdown/HTML/JSON/TXT/PNG. Auto-scroll, LaTeX, code blocks, tables, settings, preview.
-// @description:zh-CN 一键导出 Grok 对话为 Markdown/HTML/JSON/TXT/截图，支持设置/预览/自动滚动
+// @description  Export Grok conversations as Markdown/HTML/JSON/TXT/PNG. Auto-scroll, LaTeX, code blocks, tables, outline selective export, settings, preview.
+// @description:zh-CN 一键导出 Grok 对话为 Markdown/HTML/JSON/TXT/截图，支持对话大纲选择性导出/设置/预览/自动滚动
 // @license      MIT
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=grok.com
 // @match        https://grok.com/*
@@ -486,6 +486,9 @@
       user: extractUserText(t.userEl),
       model: extractAssistantText(t.modelEl, turndownService),
       modelHTML: t.modelEl ? extractAssistantHTML(t.modelEl) : null,
+      userEl: t.userEl || null,
+      modelEl: t.modelEl || null,
+      anchorEl: t.userEl || t.modelEl || null,
     })).filter(t => t.user || t.model);
   };
 
@@ -671,6 +674,7 @@ ${body}
       lines.push(`导出时间: ${getLocalTime()}`);
       lines.push(`来源: ${getUrl()}`);
       lines.push('平台: Grok');
+      lines.push(`消息数: ${data.length} 组对话`);
     }
     lines.push('='.repeat(50));
     lines.push('');
@@ -951,6 +955,8 @@ ${body}
         --gxc-var-bg: rgba(234,88,12,0.15);
         --gxc-var-hover-bg: rgba(234,88,12,0.28);
         --gxc-var-fg: #fb923c;
+        --gxc-selected-bg: rgba(234,88,12,0.14);
+        --gxc-selected-hover-bg: rgba(234,88,12,0.22);
         --gxc-toast-info: #ea580c;
         --gxc-toast-success: #16a34a;
         --gxc-toast-error: #dc2626;
@@ -983,6 +989,8 @@ ${body}
         --gxc-var-bg: #ffedd5;
         --gxc-var-hover-bg: #fed7aa;
         --gxc-var-fg: #c2410c;
+        --gxc-selected-bg: #fff7ed;
+        --gxc-selected-hover-bg: #ffedd5;
         --gxc-toast-info: #ea580c;
         --gxc-toast-success: #16a34a;
         --gxc-toast-error: #dc2626;
@@ -1059,6 +1067,7 @@ ${body}
       .gxc-btn-secondary:disabled { opacity: 0.5; cursor: not-allowed; }
       .gxc-btn-icon { background: var(--gxc-surface); color: var(--gxc-muted); border: 1px solid var(--gxc-border); padding: 8px 10px; }
       .gxc-btn-icon:hover { background: var(--gxc-surface-hover); color: var(--gxc-accent-fg); }
+      .gxc-btn-outline.is-active { background: var(--gxc-var-bg); color: var(--gxc-accent-fg); border-color: var(--gxc-accent); }
 
       .gxc-select {
         padding: 7px 10px; border: 1px solid var(--gxc-border); border-radius: 24px;
@@ -1149,6 +1158,70 @@ ${body}
       }
       .gxc-var:hover { background: var(--gxc-var-hover-bg); }
 
+      /* ---- 对话大纲选择性导出 ---- */
+      .gxc-outline-modal { max-width: 580px; }
+      .gxc-outline-controls {
+        padding: 14px 24px 12px; display: flex; flex-direction: column; gap: 10px;
+        border-bottom: 1px solid var(--gxc-divider); background: var(--gxc-bg);
+      }
+      .gxc-outline-search-wrap { position: relative; display: flex; align-items: center; }
+      .gxc-outline-search-icon {
+        position: absolute; left: 12px; display: inline-flex; color: var(--gxc-muted); pointer-events: none;
+      }
+      .gxc-outline-search { padding-left: 36px; }
+      .gxc-outline-bulk { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+      .gxc-outline-count { font: 500 12px/1.4 Inter, system-ui, sans-serif; color: var(--gxc-muted); }
+      .gxc-outline-count.is-empty { color: var(--gxc-toast-error); }
+      .gxc-outline-bulk-actions { display: flex; align-items: center; gap: 12px; }
+      .gxc-outline-link {
+        border: none; background: transparent; padding: 2px 4px; cursor: pointer;
+        font: 500 12px/1.4 Inter, system-ui, sans-serif; color: var(--gxc-muted);
+      }
+      .gxc-outline-link:hover { color: var(--gxc-fg); text-decoration: underline; }
+      .gxc-outline-link.is-primary { color: var(--gxc-accent-fg); }
+      .gxc-outline-list { max-height: 340px; overflow-y: auto; flex: 1; }
+      .gxc-outline-row {
+        display: flex; align-items: flex-start; gap: 10px; padding: 12px 24px;
+        border-bottom: 1px solid var(--gxc-divider); background: var(--gxc-bg);
+        transition: background 0.15s ease;
+      }
+      .gxc-outline-row:last-child { border-bottom: none; }
+      .gxc-outline-row:hover { background: var(--gxc-surface-hover); }
+      .gxc-outline-row.is-selected { background: var(--gxc-selected-bg); }
+      .gxc-outline-row.is-selected:hover { background: var(--gxc-selected-hover-bg); }
+      .gxc-outline-row-main {
+        display: flex; align-items: flex-start; gap: 12px; flex: 1; min-width: 0; cursor: pointer;
+      }
+      .gxc-outline-checkbox {
+        margin-top: 2px; width: 16px; height: 16px; flex-shrink: 0; cursor: pointer; accent-color: var(--gxc-accent);
+      }
+      .gxc-outline-content { flex: 1; min-width: 0; }
+      .gxc-outline-q {
+        font: 500 14px/1.4 Inter, system-ui, sans-serif; color: var(--gxc-fg);
+        overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      }
+      .gxc-outline-num {
+        display: inline-block; margin-right: 6px; font: 600 11px/1.2 Inter, system-ui, sans-serif;
+        color: var(--gxc-accent-fg); opacity: 0.9;
+      }
+      .gxc-outline-a {
+        font: 400 12px/1.45 Inter, system-ui, sans-serif; color: var(--gxc-muted);
+        overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px;
+      }
+      .gxc-outline-jump {
+        flex-shrink: 0; display: inline-flex; align-items: center; gap: 3px;
+        padding: 4px 8px; border: none; border-radius: 6px; background: transparent;
+        color: var(--gxc-accent-fg); font: 500 12px/1 Inter, system-ui, sans-serif;
+        cursor: pointer; transition: background 0.15s ease;
+      }
+      .gxc-outline-jump:hover { background: var(--gxc-var-bg); }
+      .gxc-outline-empty {
+        padding: 36px 24px; text-align: center; color: var(--gxc-muted);
+        font: 400 13px/1.5 Inter, system-ui, sans-serif;
+      }
+      .gxc-outline-footer { justify-content: space-between; align-items: center; flex-wrap: wrap; }
+      .gxc-outline-footer-right { display: flex; align-items: center; gap: 10px; }
+
       @keyframes gxcSpin { to { transform: rotate(360deg); } }
       @keyframes gxcSlideDown { from { opacity:0; transform: translateX(-50%) translateY(-10px); } to { opacity:1; transform: translateX(-50%) translateY(0); } }
       @keyframes gxcPulse { 0%,100% { opacity:1; } 50% { opacity:0.5; } }
@@ -1164,7 +1237,7 @@ ${body}
       if (!style.isConnected) (document.head || document.documentElement).appendChild(style);
       if (initialized && (!btnBar || !btnBar.isConnected) && document.body) {
         btnBar = null; barPanel = null; handleBtn = null; toggleBtn = null;
-        copyBtn = null; dlBtn = null; formatSelect = null;
+        copyBtn = null; dlBtn = null; outlineBtn = null; formatSelect = null;
         createButtonBar();
       }
       applyTheme();
@@ -1270,6 +1343,31 @@ ${body}
         ['path', { d: 'M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z' }],
       ],
     },
+    list: {
+      size: 16,
+      shapes: [
+        ['line', { x1: '8', y1: '6', x2: '21', y2: '6' }],
+        ['line', { x1: '8', y1: '12', x2: '21', y2: '12' }],
+        ['line', { x1: '8', y1: '18', x2: '21', y2: '18' }],
+        ['line', { x1: '3', y1: '6', x2: '3.01', y2: '6' }],
+        ['line', { x1: '3', y1: '12', x2: '3.01', y2: '12' }],
+        ['line', { x1: '3', y1: '18', x2: '3.01', y2: '18' }],
+      ],
+    },
+    search: {
+      size: 16,
+      shapes: [
+        ['circle', { cx: '11', cy: '11', r: '8' }],
+        ['line', { x1: '21', y1: '21', x2: '16.65', y2: '16.65' }],
+      ],
+    },
+    arrowUpRight: {
+      size: 13,
+      shapes: [
+        ['line', { x1: '7', y1: '17', x2: '17', y2: '7' }],
+        ['polyline', { points: '7 7 17 7 17 17' }],
+      ],
+    },
   };
 
   const createIcon = (name) => {
@@ -1328,9 +1426,10 @@ ${body}
   // ===============================================================
   let initialized = false;
   let btnBar = null, barPanel = null, handleBtn = null, toggleBtn = null;
-  let copyBtn = null, dlBtn = null, formatSelect = null;
+  let copyBtn = null, dlBtn = null, outlineBtn = null, formatSelect = null;
   let hoverExpanded = false, isPointerInside = false, isFocusInside = false;
   let busyCount = 0, hideTimer = null;
+  let cleanupOutlineKeydown = null;
 
   const clearHideTimer = () => {
     if (hideTimer) {
@@ -1387,6 +1486,12 @@ ${body}
     }
   };
 
+  const setOutlineButtonActive = (active) => {
+    if (!outlineBtn) return;
+    outlineBtn.classList.toggle('is-active', !!active);
+    outlineBtn.setAttribute('aria-pressed', String(!!active));
+  };
+
   const createButtonBar = () => {
     if (!document.body || (btnBar && btnBar.isConnected)) return;
     btnBar = document.createElement('div');
@@ -1429,6 +1534,8 @@ ${body}
     });
     formatSelect.addEventListener('change', () => {
       setSetting('exportFormat', formatSelect.value);
+      const outlineSave = document.getElementById('gxc-outline-save');
+      if (outlineSave) outlineSave.textContent = `Save Selected (.${formatSelect.value})`;
       log('Format changed to:', formatSelect.value);
     });
 
@@ -1443,6 +1550,15 @@ ${body}
     setButtonContent(dlBtn, 'save', 'Save');
     dlBtn.title = '下载对话文件';
     dlBtn.addEventListener('click', handleDownload);
+
+    outlineBtn = document.createElement('button');
+    outlineBtn.type = 'button';
+    outlineBtn.className = 'gxc-btn gxc-btn-icon gxc-btn-outline';
+    setButtonContent(outlineBtn, 'list');
+    outlineBtn.title = '对话大纲与选择性导出';
+    outlineBtn.setAttribute('aria-label', '对话大纲与选择性导出');
+    outlineBtn.setAttribute('aria-pressed', 'false');
+    outlineBtn.addEventListener('click', handleOutline);
 
     const ssBtn = document.createElement('button');
     ssBtn.className = 'gxc-btn gxc-btn-icon';
@@ -1522,6 +1638,7 @@ ${body}
     barPanel.appendChild(formatSelect);
     barPanel.appendChild(copyBtn);
     barPanel.appendChild(dlBtn);
+    barPanel.appendChild(outlineBtn);
     barPanel.appendChild(ssBtn);
     barPanel.appendChild(pvBtn);
     barPanel.appendChild(setBtn);
@@ -1549,6 +1666,8 @@ ${body}
   //  UI: 设置对话框
   // ===============================================================
   const openSettings = () => {
+    if (cleanupOutlineKeydown) { cleanupOutlineKeydown(); cleanupOutlineKeydown = null; }
+    setOutlineButtonActive(false);
     document.querySelector('.gxc-overlay')?.remove();
     const S = getAllSettings();
 
@@ -1700,7 +1819,9 @@ ${body}
   // ===============================================================
   //  UI: 预览对话框
   // ===============================================================
-  const showPreviewModal = (content, ext) => {
+  const showPreviewModal = (content, ext, mime) => {
+    if (cleanupOutlineKeydown) { cleanupOutlineKeydown(); cleanupOutlineKeydown = null; }
+    setOutlineButtonActive(false);
     document.querySelector('.gxc-overlay')?.remove();
     const previewText = content.substring(0, 20000) + (content.length > 20000 ? '\n\n... (仅显示前 20000 字符)' : '');
     const closeBtn = el('button', { className: 'gxc-modal-close' }, createIcon('close'));
@@ -1735,36 +1856,322 @@ ${body}
       else showToast('复制失败', 'error');
     });
     dlPvBtn.addEventListener('click', () => {
-      downloadFile(buildFilename(ext), content);
+      downloadFile(buildFilename(ext), content, mime);
       showToast(`✓ 已下载 .${ext} 文件`, 'success');
       close();
     });
   };
 
   // ===============================================================
+  //  UI: 对话大纲与选择性导出对话框
+  // ===============================================================
+  const makeSnippet = (text, maxLen = 140) => {
+    const clean = (text || '').replace(/\s+/g, ' ').trim();
+    if (!clean) return '';
+    return clean.length > maxLen ? clean.slice(0, maxLen) + '...' : clean;
+  };
+
+  const showOutlineModal = (turns) => {
+    if (cleanupOutlineKeydown) { cleanupOutlineKeydown(); cleanupOutlineKeydown = null; }
+    document.querySelector('.gxc-overlay')?.remove();
+
+    const selected = new Set(turns.map((_, i) => i));
+    const total = turns.length;
+    const rowItems = [];
+
+    const closeBtn = el('button', { type: 'button', className: 'gxc-modal-close', 'aria-label': 'Close modal' }, createIcon('close'));
+    const searchInput = el('input', {
+      type: 'text',
+      className: 'gxc-input gxc-outline-search',
+      id: 'gxc-outline-search',
+      placeholder: 'Search turns...',
+      'aria-label': 'Search turns',
+    });
+    const countEl = el('span', { className: 'gxc-outline-count', id: 'gxc-outline-count' });
+    const selectAllBtn = el('button', { type: 'button', className: 'gxc-outline-link is-primary', id: 'gxc-outline-select-all' }, 'Select All');
+    const clearBtn = el('button', { type: 'button', className: 'gxc-outline-link', id: 'gxc-outline-clear' }, 'Clear');
+    const invertBtn = el('button', { type: 'button', className: 'gxc-outline-link', id: 'gxc-outline-invert' }, 'Invert');
+
+    const emptyEl = el('div', { className: 'gxc-outline-empty', style: { display: 'none' } }, 'No matching turns found.');
+    const listEl = el('div', { className: 'gxc-outline-list', id: 'gxc-outline-list' });
+
+    turns.forEach((turn, idx) => {
+      const cb = el('input', {
+        type: 'checkbox',
+        className: 'gxc-outline-checkbox',
+        checked: true,
+        dataset: { index: String(idx) },
+      });
+      const qSnippet = makeSnippet(turn.user) || '(No user prompt)';
+      const aSnippet = makeSnippet(turn.model) || '(No response)';
+      const searchText = `#${idx + 1} ${idx + 1} ${turn.user || ''} ${turn.model || ''}`.toLowerCase();
+
+      const jumpBtn = el('button', {
+        type: 'button',
+        className: 'gxc-outline-jump',
+        title: 'Jump to turn',
+        dataset: { index: String(idx) },
+      }, el('span', null, 'Jump'), createIcon('arrowUpRight'));
+
+      const row = el('div', { className: 'gxc-outline-row is-selected', dataset: { index: String(idx) } },
+        el('label', { className: 'gxc-outline-row-main' },
+          cb,
+          el('div', { className: 'gxc-outline-content' },
+            el('div', { className: 'gxc-outline-q' },
+              el('span', { className: 'gxc-outline-num' }, `#${idx + 1}`),
+              `Q: ${qSnippet}`,
+            ),
+            el('div', { className: 'gxc-outline-a' }, `A: ${aSnippet}`),
+          ),
+        ),
+        jumpBtn,
+      );
+
+      cb.addEventListener('change', () => {
+        if (cb.checked) selected.add(idx);
+        else selected.delete(idx);
+        updateUI();
+      });
+
+      jumpBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (turn.anchorEl && typeof turn.anchorEl.scrollIntoView === 'function') {
+          turn.anchorEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          showToast(`↗ 已定位到第 #${idx + 1} 组对话`, 'info', 1800);
+        } else {
+          showToast('无法定位该对话节点', 'error', 1800);
+        }
+      });
+
+      rowItems.push({ idx, row, cb, searchText, visible: true });
+      listEl.appendChild(row);
+    });
+    listEl.appendChild(emptyEl);
+
+    const activeExt = getSetting('exportFormat') || 'md';
+    const previewSelectedBtn = el('button', {
+      type: 'button',
+      className: 'gxc-btn gxc-btn-secondary',
+      id: 'gxc-outline-preview',
+    }, createIcon('eye'), el('span', null, 'Preview'));
+    const saveSelectedBtn = el('button', {
+      type: 'button',
+      className: 'gxc-btn gxc-btn-secondary',
+      id: 'gxc-outline-save',
+    }, `Save Selected (.${activeExt})`);
+    const copySelectedBtn = el('button', {
+      type: 'button',
+      className: 'gxc-btn gxc-btn-primary',
+      id: 'gxc-outline-copy',
+    }, `Copy Selected (${total})`);
+
+    const overlay = el('div', { className: 'gxc-overlay gxc-outline-overlay', dataset: { theme: resolveTheme() } },
+      el('div', {
+        className: 'gxc-modal gxc-outline-modal',
+        role: 'dialog',
+        'aria-modal': 'true',
+        'aria-labelledby': 'gxc-outline-title',
+      },
+        el('div', { className: 'gxc-modal-header' },
+          el('span', { id: 'gxc-outline-title' }, 'Select turns to export'),
+          closeBtn,
+        ),
+        el('div', { className: 'gxc-outline-controls' },
+          el('div', { className: 'gxc-outline-search-wrap' },
+            el('span', { className: 'gxc-outline-search-icon' }, createIcon('search')),
+            searchInput,
+          ),
+          el('div', { className: 'gxc-outline-bulk' },
+            countEl,
+            el('div', { className: 'gxc-outline-bulk-actions' }, selectAllBtn, clearBtn, invertBtn),
+          ),
+        ),
+        listEl,
+        el('div', { className: 'gxc-modal-footer gxc-outline-footer' },
+          previewSelectedBtn,
+          el('div', { className: 'gxc-outline-footer-right' }, saveSelectedBtn, copySelectedBtn),
+        ),
+      ),
+    );
+
+    const updateUI = () => {
+      const count = selected.size;
+      const ext = getSetting('exportFormat') || 'md';
+      countEl.textContent = count === 0
+        ? `0 / ${total} selected — select at least 1 turn`
+        : `${count} / ${total} selected`;
+      countEl.classList.toggle('is-empty', count === 0);
+      saveSelectedBtn.textContent = `Save Selected (.${ext})`;
+      copySelectedBtn.textContent = `Copy Selected (${count})`;
+      previewSelectedBtn.disabled = count === 0;
+      saveSelectedBtn.disabled = count === 0;
+      copySelectedBtn.disabled = count === 0;
+
+      for (const item of rowItems) {
+        const isChecked = selected.has(item.idx);
+        item.cb.checked = isChecked;
+        item.row.classList.toggle('is-selected', isChecked);
+      }
+    };
+
+    const applyFilter = () => {
+      const query = (searchInput.value || '').trim().toLowerCase();
+      let visibleCount = 0;
+      for (const item of rowItems) {
+        const match = !query || item.searchText.includes(query);
+        item.visible = match;
+        item.row.style.display = match ? 'flex' : 'none';
+        if (match) visibleCount++;
+      }
+      emptyEl.style.display = visibleCount === 0 ? 'block' : 'none';
+    };
+
+    searchInput.addEventListener('input', applyFilter);
+
+    selectAllBtn.addEventListener('click', () => {
+      for (const item of rowItems) {
+        if (item.visible) selected.add(item.idx);
+      }
+      updateUI();
+    });
+
+    clearBtn.addEventListener('click', () => {
+      for (const item of rowItems) {
+        if (item.visible) selected.delete(item.idx);
+      }
+      updateUI();
+    });
+
+    invertBtn.addEventListener('click', () => {
+      for (const item of rowItems) {
+        if (!item.visible) continue;
+        if (selected.has(item.idx)) selected.delete(item.idx);
+        else selected.add(item.idx);
+      }
+      updateUI();
+    });
+
+    const close = () => {
+      if (cleanupOutlineKeydown) { cleanupOutlineKeydown(); cleanupOutlineKeydown = null; }
+      overlay.remove();
+      setOutlineButtonActive(false);
+      applyToolbarState();
+      if (!isPointerInside && !isFocusInside) scheduleAutoHide();
+    };
+
+    const onEscKey = (e) => {
+      if (!overlay.isConnected) {
+        if (cleanupOutlineKeydown) { cleanupOutlineKeydown(); cleanupOutlineKeydown = null; }
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        close();
+      }
+    };
+    document.addEventListener('keydown', onEscKey);
+    cleanupOutlineKeydown = () => document.removeEventListener('keydown', onEscKey);
+
+    closeBtn.addEventListener('click', close);
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+
+    const getOrderedIndices = () => Array.from(selected).sort((a, b) => a - b);
+
+    previewSelectedBtn.addEventListener('click', async () => {
+      const indices = getOrderedIndices();
+      if (!indices.length) return;
+      try {
+        const { content, ext, mime } = await exportConversation({ turns, selectedIndices: indices });
+        showPreviewModal(content, ext, mime);
+      } catch (err) {
+        showToast(err.message || '预览失败', 'error');
+      }
+    });
+
+    copySelectedBtn.addEventListener('click', async () => {
+      const indices = getOrderedIndices();
+      if (!indices.length) return;
+      try {
+        const { content, ext, mime, turnCount } = await exportConversation({ turns, selectedIndices: indices });
+        if (getSetting('showPreview')) {
+          showPreviewModal(content, ext, mime);
+          return;
+        }
+        const ok = await copyToClipboard(content);
+        if (ok) {
+          close();
+          showToast(`✓ 已复制 ${turnCount} 组对话 (${(content.length / 1000).toFixed(1)}k 字符)`, 'success', 3000);
+        } else {
+          showToast('复制失败，请重试', 'error');
+        }
+      } catch (err) {
+        warn('Selective copy failed:', err);
+        showToast(err.message || '导出失败', 'error');
+      }
+    });
+
+    saveSelectedBtn.addEventListener('click', async () => {
+      const indices = getOrderedIndices();
+      if (!indices.length) return;
+      try {
+        const { content, ext, mime, turnCount } = await exportConversation({ turns, selectedIndices: indices });
+        if (getSetting('showPreview')) {
+          showPreviewModal(content, ext, mime);
+          return;
+        }
+        const filename = buildFilename(ext);
+        downloadFile(filename, content, mime);
+        close();
+        showToast(`✓ 已下载: ${filename} (${turnCount} 组对话)`, 'success', 3500);
+      } catch (err) {
+        warn('Selective download failed:', err);
+        showToast(err.message || '下载失败', 'error');
+      }
+    });
+
+    document.body.appendChild(overlay);
+    setOutlineButtonActive(true);
+    applyToolbarState();
+    updateUI();
+  };
+
+  // ===============================================================
   //  核心: 导出流程
   // ===============================================================
-  const exportConversation = async () => {
-    if (getSetting('autoScroll')) {
-      const sc = findScrollContainer();
-      if (sc) {
-        log('Scroll container:', sc.tagName, sc.className?.slice?.(0, 80) || '');
-        await autoScroll(sc);
-        await sleep(200);
+  const exportConversation = async (options = {}) => {
+    let allTurns = Array.isArray(options.turns) ? options.turns : null;
+    if (!allTurns) {
+      if (getSetting('autoScroll')) {
+        const sc = findScrollContainer();
+        if (sc) {
+          log('Scroll container:', sc.tagName, sc.className?.slice?.(0, 80) || '');
+          await autoScroll(sc);
+          await sleep(200);
+        }
       }
+
+      allTurns = extractAllTurns();
+      log(`Extracted ${allTurns.length} turns`);
+    }
+    if (allTurns.length === 0) {
+      throw new Error('未找到对话内容，请确保在 Grok 对话页面中，并尝试向下滚动一下再导出');
     }
 
-    const data = extractAllTurns();
-    log(`Extracted ${data.length} turns`);
-    if (data.length === 0) {
-      throw new Error('未找到对话内容，请确保在 Grok 对话页面中，并尝试向下滚动一下再导出');
+    let data = allTurns;
+    if (options.selectedIndices !== undefined && options.selectedIndices !== null) {
+      const indexSet = new Set(options.selectedIndices);
+      data = allTurns.filter((_, idx) => indexSet.has(idx));
+      if (data.length === 0) {
+        throw new Error('请至少选择一组对话');
+      }
     }
 
     const result = generateContent(data);
     if (!result.content || result.content.length < 10) {
       throw new Error('提取的内容为空');
     }
-    return { ...result, turnCount: data.length };
+    return { ...result, turnCount: data.length, totalTurnCount: allTurns.length };
   };
 
   // ===============================================================
@@ -1823,6 +2230,48 @@ ${body}
     }
   };
 
+  const handleOutline = async () => {
+    const existing = document.querySelector('.gxc-outline-overlay');
+    if (existing) {
+      if (cleanupOutlineKeydown) { cleanupOutlineKeydown(); cleanupOutlineKeydown = null; }
+      existing.remove();
+      setOutlineButtonActive(false);
+      applyToolbarState();
+      if (!isPointerInside && !isFocusInside) scheduleAutoHide();
+      return;
+    }
+    busyCount++;
+    applyToolbarState();
+    setBtnLoading(outlineBtn, true);
+    try {
+      if (getSetting('autoScroll')) {
+        const sc = findScrollContainer();
+        if (sc) {
+          log('Scroll container:', sc.tagName, sc.className?.slice?.(0, 80) || '');
+          await autoScroll(sc);
+          await sleep(200);
+        }
+      }
+      const turns = extractAllTurns();
+      log(`Outline extracted ${turns.length} turns`);
+      if (turns.length === 0) {
+        showToast('未找到对话内容，请确保在 Grok 对话页面中，并尝试向下滚动一下再导出', 'error');
+        return;
+      }
+      showOutlineModal(turns);
+    } catch (err) {
+      hideProgress();
+      warn('Outline failed:', err);
+      showToast(err.message || '加载大纲失败', 'error');
+    } finally {
+      busyCount = Math.max(0, busyCount - 1);
+      setBtnLoading(outlineBtn, false, 'list');
+      setOutlineButtonActive(!!document.querySelector('.gxc-outline-overlay'));
+      applyToolbarState();
+      if (!isPointerInside && !isFocusInside) scheduleAutoHide();
+    }
+  };
+
   const handlePreview = async () => {
     showToast('⏳ 正在生成预览...', 'info', 1500);
     try {
@@ -1857,7 +2306,7 @@ ${body}
   const init = () => {
     if (initialized) return;
     initialized = true;
-    log('Initializing v1.2.0...');
+    log('Initializing v1.3.0...');
     injectStyles();
     turndownService = initTurndown();
     if (!turndownService) warn('Fallback mode (no Turndown)');
@@ -1886,7 +2335,7 @@ ${body}
       setTimeout(() => {
         if (!btnBar || !btnBar.isConnected) {
           btnBar = null; barPanel = null; handleBtn = null; toggleBtn = null;
-          copyBtn = null; dlBtn = null; formatSelect = null;
+          copyBtn = null; dlBtn = null; outlineBtn = null; formatSelect = null;
           createButtonBar();
         }
         applyTheme();
