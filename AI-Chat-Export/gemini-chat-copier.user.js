@@ -737,8 +737,6 @@ ${body}
   // ================================================================
   //  截图 (PNG) — 分段捕获 / 历史加载 / CORS 占位 / 安全清理
   // ================================================================
-  let screenshotInProgress = false;
-
   const isExporterUiNode = (node) => Boolean(
     node && node.classList && (
       node.classList.contains('gcc-bar') ||
@@ -1031,131 +1029,173 @@ ${body}
     document.body.removeChild(a);
   };
 
-  const takeScreenshot = async () => {
-    if (isDisabledRoute()) return;
-    if (screenshotInProgress) return;
-    if (typeof html2canvas === 'undefined') { showToast('html2canvas 未加载，无法截图', 'error'); return; }
-
-    screenshotInProgress = true;
-    busyCount++;
-    applyToolbarState();
-    showProgress('📷 正在准备截图...');
-
-    let scrollEl = null;
-    let origOverflow = '';
-    let origMaxHeight = '';
-    let origScrollTop = 0;
-
-    try {
-      const target = document.querySelector('chat-window') || document.querySelector('main');
-      if (!target) { showToast('未找到对话区域', 'error'); return; }
-
-      scrollEl = findScrollContainer();
-      if (scrollEl) {
-        origOverflow = scrollEl.style.overflow;
-        origMaxHeight = scrollEl.style.maxHeight;
-        origScrollTop = scrollEl.scrollTop;
+  const takeScreenshot = () => runExportJob(
+    { btn: ssBtn, icon: 'camera', errorPrefix: '截图失败: ', fallbackError: '截图失败' },
+    async (signal) => {
+      if (typeof html2canvas === 'undefined') {
+        showToast('html2canvas 未加载，无法截图', 'error');
+        return;
       }
+      showProgress('📷 正在准备截图...');
 
-      if (getSetting('autoScroll') && scrollEl) {
-        await autoScroll(scrollEl);
-        showProgress('📷 正在准备截图...');
-      }
+      let scrollEl = null;
+      let origOverflow = '';
+      let origMaxHeight = '';
+      let origScrollTop = 0;
+      let stylesMutated = false;
 
-      if (scrollEl) {
-        scrollEl.style.overflow = 'visible';
-        scrollEl.style.maxHeight = 'none';
-      }
-
-      await sleep(300);
-
-      const targetRect = measureElementRect(target);
-      const targetWidth = Math.max(target.scrollWidth || 0, target.clientWidth || 0, Math.ceil(targetRect.width || 0));
-      const targetHeight = Math.max(target.scrollHeight || 0, target.clientHeight || 0, Math.ceil(targetRect.height || 0));
-      const { scale, maxPartCssHeight } = computeScreenshotLimits(targetWidth);
-      const parts = planScreenshotParts(target, targetHeight, maxPartCssHeight);
-      const blockedInfo = await collectBlockedImages(target);
-      const bgColor = resolveBackgroundColor(target);
-      const baseFilename = buildFilename('png');
-      const total = parts.length;
-
-      for (let i = 0; i < total; i++) {
-        const part = parts[i];
-        showProgress(total > 1 ? `📷 正在截图 (${i + 1}/${total})...` : '📷 正在截图...');
-
-        const opts = {
-          scale,
-          useCORS: true,
-          backgroundColor: bgColor,
-          scrollX: 0,
-          scrollY: 0,
-          ignoreElements: isExporterUiNode,
-          onclone: (clonedDoc, clonedTarget) => replaceBlockedImagesInClone(clonedDoc, clonedTarget, blockedInfo),
-        };
-        if (!part.fullTarget) {
-          opts.x = 0;
-          opts.y = Math.max(0, Math.floor(part.y));
-          if (targetWidth > 0) opts.width = Math.ceil(targetWidth);
-          opts.height = Math.max(1, Math.ceil(part.height));
+      try {
+        const target = document.querySelector('chat-window') || document.querySelector('main');
+        if (!target) {
+          showToast('未找到对话区域', 'error');
+          return;
         }
 
-        const canvas = await html2canvas(target, opts);
-        const dataUrl = validateCanvasPng(canvas);
-        const filename = buildPartFilename(baseFilename, i, total);
-        triggerPngDownload(dataUrl, filename);
+        scrollEl = findScrollContainer();
+        if (scrollEl) {
+          origOverflow = scrollEl.style.overflow;
+          origMaxHeight = scrollEl.style.maxHeight;
+          origScrollTop = scrollEl.scrollTop;
+        }
 
-        if (i < total - 1) {
-          await sleep(SCREENSHOT_DOWNLOAD_DELAY);
+        if (getSetting('autoScroll') && scrollEl) {
+          await autoScroll(scrollEl, signal);
+          showProgress('📷 正在准备截图...');
+        }
+        if (signal.aborted) throw createAbortError();
+
+        if (scrollEl) {
+          scrollEl.style.overflow = 'visible';
+          scrollEl.style.maxHeight = 'none';
+          stylesMutated = true;
+        }
+
+        await sleep(300, signal);
+        if (signal.aborted) throw createAbortError();
+
+        const targetRect = measureElementRect(target);
+        const targetWidth = Math.max(target.scrollWidth || 0, target.clientWidth || 0, Math.ceil(targetRect.width || 0));
+        const targetHeight = Math.max(target.scrollHeight || 0, target.clientHeight || 0, Math.ceil(targetRect.height || 0));
+        const { scale, maxPartCssHeight } = computeScreenshotLimits(targetWidth);
+        const parts = planScreenshotParts(target, targetHeight, maxPartCssHeight);
+        const blockedInfo = await collectBlockedImages(target);
+        if (signal.aborted) throw createAbortError();
+        const bgColor = resolveBackgroundColor(target);
+        const baseFilename = buildFilename('png');
+        const total = parts.length;
+
+        for (let i = 0; i < total; i++) {
+          if (signal.aborted) throw createAbortError();
+          const part = parts[i];
+          showProgress(total > 1 ? `📷 正在截图 (${i + 1}/${total})...` : '📷 正在截图...');
+
+          const opts = {
+            scale,
+            useCORS: true,
+            backgroundColor: bgColor,
+            scrollX: 0,
+            scrollY: 0,
+            ignoreElements: isExporterUiNode,
+            onclone: (clonedDoc, clonedTarget) => replaceBlockedImagesInClone(clonedDoc, clonedTarget, blockedInfo),
+          };
+          if (!part.fullTarget) {
+            opts.x = 0;
+            opts.y = Math.max(0, Math.floor(part.y));
+            if (targetWidth > 0) opts.width = Math.ceil(targetWidth);
+            opts.height = Math.max(1, Math.ceil(part.height));
+          }
+
+          const canvas = await html2canvas(target, opts);
+          if (signal.aborted) throw createAbortError();
+          const dataUrl = validateCanvasPng(canvas);
+          const filename = buildPartFilename(baseFilename, i, total);
+          triggerPngDownload(dataUrl, filename);
+
+          if (i < total - 1) {
+            await sleep(SCREENSHOT_DOWNLOAD_DELAY, signal);
+          }
+        }
+
+        if (total > 1) {
+          const stem = baseFilename.replace(/\.png$/i, '');
+          showToast(`✓ 已保存 ${total} 张分段截图: ${stem}_part1..${total}.png`, 'success', 4000);
+        } else {
+          showToast(`✓ 截图已保存: ${baseFilename}`, 'success', 3000);
+        }
+      } finally {
+        if (scrollEl) {
+          if (stylesMutated) {
+            scrollEl.style.overflow = origOverflow;
+            scrollEl.style.maxHeight = origMaxHeight;
+          }
+          scrollEl.scrollTop = origScrollTop;
         }
       }
-
-      if (total > 1) {
-        const stem = baseFilename.replace(/\.png$/i, '');
-        showToast(`✓ 已保存 ${total} 张分段截图: ${stem}_part1..${total}.png`, 'success', 4000);
-      } else {
-        showToast(`✓ 截图已保存: ${baseFilename}`, 'success', 3000);
-      }
-    } catch (e) {
-      warn('Screenshot failed:', e);
-      showToast('截图失败: ' + (e?.message || '未知错误'), 'error');
-    } finally {
-      if (scrollEl) {
-        scrollEl.style.overflow = origOverflow;
-        scrollEl.style.maxHeight = origMaxHeight;
-        scrollEl.scrollTop = origScrollTop;
-      }
-      hideProgress();
-      screenshotInProgress = false;
-      busyCount = Math.max(0, busyCount - 1);
-      applyToolbarState();
-      if (!isPointerInside && !isFocusInside) scheduleAutoHide();
     }
-  };
+  );
 
   // ================================================================
   //  自动滚动
   // ================================================================
-  const autoScroll = async (container) => {
+  const autoScroll = async (container, signal) => {
     if (!container) return false;
+    if (signal?.aborted) throw createAbortError();
+    const origScrollTop = container.scrollTop;
+    const restoreScroll = () => {
+      try { container.scrollTop = origScrollTop; } catch { /* ignore */ }
+    };
     let prevH = 0, stable = 0, round = 0;
     showProgress('⏳ 正在加载对话历史...');
-    while (round < MAX_SCROLL) {
-      container.scrollTop = 0;
-      await sleep(SCROLL_INTERVAL); await sleep(SCROLL_SETTLE);
-      const h = container.scrollHeight;
-      if (h === prevH) { stable++; if (stable >= STABLE_NEEDED) break; }
-      else { stable = 0; prevH = h; }
-      round++;
-      if (round % 5 === 0) showProgress(`⏳ 正在加载对话历史... (${round} 轮)`);
+    try {
+      while (round < MAX_SCROLL) {
+        if (signal?.aborted) throw createAbortError();
+        container.scrollTop = 0;
+        await sleep(SCROLL_INTERVAL, signal);
+        await sleep(SCROLL_SETTLE, signal);
+        if (signal?.aborted) throw createAbortError();
+        const h = container.scrollHeight;
+        if (h === prevH) { stable++; if (stable >= STABLE_NEEDED) break; }
+        else { stable = 0; prevH = h; }
+        round++;
+        if (round % 5 === 0) showProgress(`⏳ 正在加载对话历史... (${round} 轮)`);
+      }
+      return round < MAX_SCROLL;
+    } catch (err) {
+      if (isAbortError(err) || signal?.aborted) {
+        restoreScroll();
+        throw createAbortError();
+      }
+      throw err;
+    } finally {
+      hideProgress();
     }
-    hideProgress();
-    return round < MAX_SCROLL;
   };
 
   // ================================================================
   //  工具函数
   // ================================================================
-  const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+  const createAbortError = () => {
+    const err = new Error('Export canceled');
+    err.name = 'AbortError';
+    return err;
+  };
+  const isAbortError = (err) => !!err && err.name === 'AbortError';
+
+  const sleep = (ms, signal) => new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(createAbortError());
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(createAbortError());
+    };
+    const timer = setTimeout(() => {
+      if (signal) signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    if (signal) signal.addEventListener('abort', onAbort, { once: true });
+  });
 
   const copyToClipboard = async (text) => {
     if (typeof GM_setClipboard !== 'undefined') { try { GM_setClipboard(text, 'text'); return true; } catch {} }
@@ -1415,6 +1455,7 @@ ${body}
       .gcc-btn-secondary:disabled { opacity: 0.5; cursor: not-allowed; }
       .gcc-btn-icon { background: var(--gcc-bg); color: var(--gcc-muted); border: 1px solid var(--gcc-border); padding: 8px 10px; }
       .gcc-btn-icon:hover { background: var(--gcc-surface-hover); color: var(--gcc-accent); }
+      .gcc-btn-icon:disabled { opacity: 0.5; cursor: not-allowed; }
       .gcc-btn-outline.is-active { background: var(--gcc-var-bg); color: var(--gcc-accent); border-color: var(--gcc-accent); }
 
       .gcc-select {
@@ -1436,10 +1477,26 @@ ${body}
       .gcc-progress {
         position: fixed; top: 50px; left: 50%; transform: translateX(-50%);
         z-index: 2147483646; font: 12px/1 'Google Sans', Roboto, Arial, sans-serif;
-        color: var(--gcc-muted); background: var(--gcc-progress-bg); padding: 5px 16px;
-        border-radius: 12px; box-shadow: 0 1px 4px rgba(0,0,0,0.12);
+        color: var(--gcc-muted); background: var(--gcc-progress-bg); padding: 6px 12px 6px 16px;
+        border-radius: 16px; box-shadow: 0 2px 8px rgba(0,0,0,0.14);
         border: 1px solid var(--gcc-border);
-        pointer-events: none; animation: gccPulse 1.5s ease-in-out infinite;
+        display: inline-flex; align-items: center; gap: 10px;
+        pointer-events: auto;
+      }
+      .gcc-progress-text {
+        white-space: nowrap;
+        animation: gccPulse 1.5s ease-in-out infinite;
+      }
+      .gcc-progress-cancel {
+        display: inline-flex; align-items: center; justify-content: center;
+        padding: 3px 10px; border-radius: 12px;
+        border: 1px solid var(--gcc-border); background: var(--gcc-surface);
+        color: var(--gcc-fg); font: 500 12px/1.2 'Google Sans', Roboto, Arial, sans-serif;
+        cursor: pointer; outline: none; white-space: nowrap;
+        transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+      }
+      .gcc-progress-cancel:hover {
+        background: var(--gcc-surface-hover); border-color: var(--gcc-toast-error); color: var(--gcc-toast-error);
       }
 
       /* ---- 模态对话框 ---- */
@@ -1598,11 +1655,28 @@ ${body}
     toastTimer = setTimeout(() => { t.style.transition = 'opacity 0.3s'; t.style.opacity = '0'; setTimeout(() => t.remove(), 300); }, duration);
   };
 
-  let progressEl = null;
+  let progressEl = null, progressTextEl = null, progressCancelBtn = null;
   const showProgress = (text) => {
-    if (!progressEl) { progressEl = document.createElement('div'); progressEl.className = 'gcc-progress'; document.body.appendChild(progressEl); }
+    if (!progressEl || !progressEl.isConnected) {
+      progressEl = document.createElement('div');
+      progressEl.className = 'gcc-progress';
+      progressTextEl = document.createElement('span');
+      progressTextEl.className = 'gcc-progress-text';
+      progressCancelBtn = document.createElement('button');
+      progressCancelBtn.type = 'button';
+      progressCancelBtn.className = 'gcc-progress-cancel';
+      progressCancelBtn.textContent = '取消';
+      progressCancelBtn.title = '取消导出 (Esc)';
+      progressCancelBtn.setAttribute('aria-label', '取消导出');
+      progressCancelBtn.addEventListener('click', () => cancelActiveJob());
+      progressEl.appendChild(progressTextEl);
+      progressEl.appendChild(progressCancelBtn);
+      document.body.appendChild(progressEl);
+    }
     progressEl.dataset.theme = resolveTheme();
-    progressEl.textContent = text; progressEl.style.display = 'block';
+    progressTextEl.textContent = text;
+    if (progressCancelBtn) progressCancelBtn.style.display = activeJob ? '' : 'none';
+    progressEl.style.display = 'inline-flex';
   };
   const hideProgress = () => { if (progressEl) progressEl.style.display = 'none'; };
 
@@ -1756,11 +1830,25 @@ ${body}
   // ================================================================
   let initialized = false;
   let btnBar = null, barPanel = null, handleBtn = null, toggleBtn = null;
-  let copyBtn = null, dlBtn = null, outlineBtn = null, formatSelect = null;
+  let copyBtn = null, dlBtn = null, outlineBtn = null, ssBtn = null, pvBtn = null, formatSelect = null;
   let hoverExpanded = false, isPointerInside = false, isFocusInside = false;
   let busyCount = 0, hideTimer = null;
+  let activeJob = null, activeModalClose = null;
   let keepAliveTimer = null, visibilityListenerAdded = false, routeHooksInstalled = false;
   let cleanupOutlineKeydown = null;
+
+  const setActionControlsDisabled = (disabled) => {
+    for (const btn of [copyBtn, dlBtn, outlineBtn, ssBtn, pvBtn]) {
+      if (btn) btn.disabled = disabled;
+    }
+  };
+
+  const cancelActiveJob = (silent = false) => {
+    if (!activeJob || activeJob.controller.signal.aborted) return false;
+    if (silent) activeJob.silent = true;
+    activeJob.controller.abort();
+    return true;
+  };
 
   const clearHideTimer = () => {
     if (hideTimer) {
@@ -1824,6 +1912,8 @@ ${body}
   };
 
   const unmountUI = () => {
+    cancelActiveJob(true);
+    if (activeModalClose) activeModalClose();
     clearHideTimer();
     if (cleanupOutlineKeydown) {
       cleanupOutlineKeydown();
@@ -1838,11 +1928,13 @@ ${body}
     isFocusInside = false;
     btnBar?.remove();
     btnBar = null; barPanel = null; handleBtn = null; toggleBtn = null;
-    copyBtn = null; dlBtn = null; outlineBtn = null; formatSelect = null;
+    copyBtn = null; dlBtn = null; outlineBtn = null; ssBtn = null; pvBtn = null; formatSelect = null;
     document.querySelectorAll('.gcc-overlay, .gcc-toast').forEach(node => node.remove());
     if (progressEl) {
       progressEl.remove();
       progressEl = null;
+      progressTextEl = null;
+      progressCancelBtn = null;
     }
   };
 
@@ -1920,14 +2012,14 @@ ${body}
     outlineBtn.addEventListener('click', handleOutline);
 
     // 截图按钮
-    const ssBtn = document.createElement('button');
+    ssBtn = document.createElement('button');
     ssBtn.className = 'gcc-btn gcc-btn-icon';
     setButtonContent(ssBtn, 'camera');
     ssBtn.title = '截图保存为 PNG';
     ssBtn.addEventListener('click', takeScreenshot);
 
     // 预览按钮
-    const pvBtn = document.createElement('button');
+    pvBtn = document.createElement('button');
     pvBtn.className = 'gcc-btn gcc-btn-icon';
     setButtonContent(pvBtn, 'eye');
     pvBtn.title = '预览导出内容';
@@ -2029,6 +2121,7 @@ ${body}
   //  UI: 设置对话框
   // ================================================================
   const openSettings = () => {
+    if (activeModalClose) activeModalClose();
     if (cleanupOutlineKeydown) { cleanupOutlineKeydown(); cleanupOutlineKeydown = null; }
     setOutlineButtonActive(false);
     document.querySelector('.gcc-overlay')?.remove();
@@ -2129,11 +2222,24 @@ ${body}
     document.body.appendChild(overlay);
 
     // 关闭
+    let closed = false;
+    const onModalKeyDown = (e) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    };
     const close = () => {
+      if (closed) return;
+      closed = true;
+      document.removeEventListener('keydown', onModalKeyDown);
+      if (activeModalClose === close) activeModalClose = null;
       overlay.remove();
       applyToolbarState();
       if (!isPointerInside && !isFocusInside) scheduleAutoHide();
     };
+    activeModalClose = close;
+    document.addEventListener('keydown', onModalKeyDown);
     closeBtn.addEventListener('click', close);
     overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
 
@@ -2190,7 +2296,8 @@ ${body}
   // ================================================================
   //  UI: 预览对话框
   // ================================================================
-  const showPreviewModal = (content, ext, onCopy, onDownload, mime) => {
+  const showPreviewModal = (content, ext, mime, onCopy, onDownload) => {
+    if (activeModalClose) activeModalClose();
     if (cleanupOutlineKeydown) { cleanupOutlineKeydown(); cleanupOutlineKeydown = null; }
     setOutlineButtonActive(false);
     document.querySelector('.gcc-overlay')?.remove();
@@ -2213,11 +2320,24 @@ ${body}
     );
     document.body.appendChild(overlay);
 
+    let closed = false;
+    const onModalKeyDown = (e) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    };
     const close = () => {
+      if (closed) return;
+      closed = true;
+      document.removeEventListener('keydown', onModalKeyDown);
+      if (activeModalClose === close) activeModalClose = null;
       overlay.remove();
       applyToolbarState();
       if (!isPointerInside && !isFocusInside) scheduleAutoHide();
     };
+    activeModalClose = close;
+    document.addEventListener('keydown', onModalKeyDown);
     closeBtn.addEventListener('click', close);
     overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
 
@@ -2244,6 +2364,7 @@ ${body}
   };
 
   const showOutlineModal = (turns) => {
+    if (activeModalClose) activeModalClose();
     if (cleanupOutlineKeydown) { cleanupOutlineKeydown(); cleanupOutlineKeydown = null; }
     document.querySelector('.gcc-overlay')?.remove();
 
@@ -2424,26 +2545,32 @@ ${body}
       updateUI();
     });
 
+    let closed = false;
+    const onEscKey = (e) => {
+      if (!overlay.isConnected) {
+        close();
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        close();
+      }
+    };
     const close = () => {
-      if (cleanupOutlineKeydown) { cleanupOutlineKeydown(); cleanupOutlineKeydown = null; }
+      if (closed) return;
+      closed = true;
+      document.removeEventListener('keydown', onEscKey);
+      cleanupOutlineKeydown = null;
+      if (activeModalClose === close) activeModalClose = null;
       overlay.remove();
       setOutlineButtonActive(false);
       applyToolbarState();
       if (!isPointerInside && !isFocusInside) scheduleAutoHide();
     };
-
-    const onEscKey = (e) => {
-      if (!overlay.isConnected) {
-        if (cleanupOutlineKeydown) { cleanupOutlineKeydown(); cleanupOutlineKeydown = null; }
-        return;
-      }
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        close();
-      }
-    };
+    activeModalClose = close;
     document.addEventListener('keydown', onEscKey);
-    cleanupOutlineKeydown = () => document.removeEventListener('keydown', onEscKey);
+    cleanupOutlineKeydown = close;
 
     closeBtn.addEventListener('click', close);
     overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
@@ -2455,7 +2582,7 @@ ${body}
       if (!indices.length) return;
       try {
         const { content, ext, mime } = await exportConversation({ turns, selectedIndices: indices });
-        showPreviewModal(content, ext, null, null, mime);
+        showPreviewModal(content, ext, mime, null, null);
       } catch (err) {
         showToast(err.message || '预览失败', 'error');
       }
@@ -2467,7 +2594,7 @@ ${body}
       try {
         const { content, ext, mime, turnCount } = await exportConversation({ turns, selectedIndices: indices });
         if (getSetting('showPreview')) {
-          showPreviewModal(content, ext, null, null, mime);
+          showPreviewModal(content, ext, mime, null, null);
           return;
         }
         const ok = await copyToClipboard(content);
@@ -2489,7 +2616,7 @@ ${body}
       try {
         const { content, ext, mime, turnCount } = await exportConversation({ turns, selectedIndices: indices });
         if (getSetting('showPreview')) {
-          showPreviewModal(content, ext, null, null, mime);
+          showPreviewModal(content, ext, mime, null, null);
           return;
         }
         const filename = buildFilename(ext);
@@ -2509,17 +2636,57 @@ ${body}
   };
 
   // ================================================================
-  //  核心: 导出流程
+  //  核心: 导出流程与统一任务控制器
   // ================================================================
+  const runExportJob = async ({ btn, icon, label, errorPrefix, fallbackError }, task) => {
+    if (isDisabledRoute()) return;
+    if (activeJob) {
+      showToast('⏳ 已有导出任务正在进行中', 'info', 1800);
+      return;
+    }
+    const controller = new AbortController();
+    const job = { controller, silent: false };
+    activeJob = job;
+    busyCount++;
+    applyToolbarState();
+    setActionControlsDisabled(true);
+    if (btn) setBtnLoading(btn, true);
+    try {
+      await task(controller.signal);
+    } catch (err) {
+      if (isAbortError(err) || controller.signal.aborted) {
+        if (!job.silent && !isDisabledRoute()) showToast('已取消导出', 'info', 2000);
+      } else {
+        warn('Export failed:', err);
+        const msg = errorPrefix
+          ? errorPrefix + (err?.message || '')
+          : (err?.message || fallbackError || '导出失败');
+        showToast(msg, 'error');
+      }
+    } finally {
+      hideProgress();
+      if (activeJob === job) activeJob = null;
+      busyCount = Math.max(0, busyCount - 1);
+      if (btn) setBtnLoading(btn, false, icon, label);
+      if (!activeJob) setActionControlsDisabled(false);
+      applyToolbarState();
+      if (!isPointerInside && !isFocusInside) scheduleAutoHide();
+    }
+  };
+
   const exportConversation = async (options = {}) => {
+    const opts = (options && typeof options.aborted === 'boolean') ? { signal: options } : (options || {});
+    const { signal } = opts;
+    if (signal?.aborted) throw createAbortError();
     const exportFormat = getSetting('exportFormat');
-    let allTurns = Array.isArray(options.turns) ? options.turns : null;
+    let allTurns = Array.isArray(opts.turns) ? opts.turns : null;
     if (!allTurns) {
       // 1. 自动滚动
       if (getSetting('autoScroll')) {
         const sc = findScrollContainer();
-        if (sc) { log('Scroll container:', sc.tagName, sc.className); await autoScroll(sc); }
+        if (sc) { log('Scroll container:', sc.tagName, sc.className); await autoScroll(sc, signal); }
       }
+      if (signal?.aborted) throw createAbortError();
       // 2. 提取
       allTurns = extractAllTurns(exportFormat);
       log(`Extracted ${allTurns.length} turns`);
@@ -2527,8 +2694,8 @@ ${body}
     if (allTurns.length === 0) throw new Error('未找到对话内容，请确保在 Gemini 对话页面中');
 
     let data = allTurns;
-    if (options.selectedIndices !== undefined && options.selectedIndices !== null) {
-      const indexSet = new Set(options.selectedIndices);
+    if (opts.selectedIndices !== undefined && opts.selectedIndices !== null) {
+      const indexSet = new Set(opts.selectedIndices);
       data = allTurns.filter((_, idx) => indexSet.has(idx));
       if (data.length === 0) throw new Error('请至少选择一组对话');
     }
@@ -2542,119 +2709,97 @@ ${body}
   // ================================================================
   //  事件处理
   // ================================================================
-  const handleCopy = async () => {
-    if (isDisabledRoute()) return;
-    busyCount++;
-    applyToolbarState();
-    setBtnLoading(copyBtn, true);
-    try {
-      const { content, ext, turnCount } = await exportConversation();
+  const handleCopy = () => runExportJob(
+    { btn: copyBtn, icon: 'copy', label: 'Copy', fallbackError: '导出失败' },
+    async (signal) => {
+      const { content, ext, mime, turnCount } = await exportConversation(signal);
+      if (signal.aborted) throw createAbortError();
 
       if (getSetting('showPreview')) {
-        setBtnLoading(copyBtn, false, 'copy', 'Copy');
-        showPreviewModal(content, ext, null, null);
+        showPreviewModal(content, ext, mime, null, null);
         return;
       }
 
       showProgress('📋 正在复制...');
       const ok = await copyToClipboard(content);
+      if (signal.aborted) throw createAbortError();
       hideProgress();
       if (ok) showToast(`✓ 已复制 ${turnCount} 组对话 (${(content.length / 1000).toFixed(1)}k 字符)`, 'success', 3000);
       else showToast('复制失败，请重试', 'error');
-    } catch (err) {
-      hideProgress(); warn('Export failed:', err);
-      showToast(err.message || '导出失败', 'error');
-    } finally {
-      busyCount = Math.max(0, busyCount - 1);
-      setBtnLoading(copyBtn, false, 'copy', 'Copy');
-      applyToolbarState();
-      if (!isPointerInside && !isFocusInside) scheduleAutoHide();
     }
-  };
+  );
 
-  const handleDownload = async () => {
-    if (isDisabledRoute()) return;
-    busyCount++;
-    applyToolbarState();
-    setBtnLoading(dlBtn, true);
-    try {
-      const { content, ext, mime, turnCount } = await exportConversation();
+  const handleDownload = () => runExportJob(
+    { btn: dlBtn, icon: 'save', label: 'Save', fallbackError: '下载失败' },
+    async (signal) => {
+      const { content, ext, mime, turnCount } = await exportConversation(signal);
+      if (signal.aborted) throw createAbortError();
 
       if (getSetting('showPreview')) {
-        setBtnLoading(dlBtn, false, 'save', 'Save');
-        showPreviewModal(content, ext, null, null);
+        showPreviewModal(content, ext, mime, null, null);
         return;
       }
 
       const filename = buildFilename(ext);
       downloadFile(filename, content, mime);
       showToast(`✓ 已下载: ${filename} (${turnCount} 组对话)`, 'success', 3500);
-    } catch (err) {
-      warn('Download failed:', err);
-      showToast(err.message || '下载失败', 'error');
-    } finally {
-      busyCount = Math.max(0, busyCount - 1);
-      setBtnLoading(dlBtn, false, 'save', 'Save');
-      applyToolbarState();
-      if (!isPointerInside && !isFocusInside) scheduleAutoHide();
     }
-  };
+  );
 
   const handleOutline = async () => {
     if (isDisabledRoute()) return;
     const existing = document.querySelector('.gcc-outline-overlay');
     if (existing) {
       if (cleanupOutlineKeydown) { cleanupOutlineKeydown(); cleanupOutlineKeydown = null; }
-      existing.remove();
+      else existing.remove();
       setOutlineButtonActive(false);
       applyToolbarState();
       if (!isPointerInside && !isFocusInside) scheduleAutoHide();
       return;
     }
-    busyCount++;
-    applyToolbarState();
-    setBtnLoading(outlineBtn, true);
-    try {
-      if (getSetting('autoScroll')) {
-        const sc = findScrollContainer();
-        if (sc) { log('Scroll container:', sc.tagName, sc.className); await autoScroll(sc); }
+    return runExportJob(
+      { btn: outlineBtn, icon: 'list', fallbackError: '加载大纲失败' },
+      async (signal) => {
+        if (getSetting('autoScroll')) {
+          const sc = findScrollContainer();
+          if (sc) { log('Scroll container:', sc.tagName, sc.className); await autoScroll(sc, signal); }
+        }
+        if (signal.aborted) throw createAbortError();
+        const turns = extractAllTurns('all');
+        log(`Outline extracted ${turns.length} turns`);
+        if (turns.length === 0) {
+          showToast('未找到对话内容，请确保在 Gemini 对话页面中', 'error');
+          return;
+        }
+        showOutlineModal(turns);
       }
-      const turns = extractAllTurns('all');
-      log(`Outline extracted ${turns.length} turns`);
-      if (turns.length === 0) {
-        showToast('未找到对话内容，请确保在 Gemini 对话页面中', 'error');
-        return;
-      }
-      showOutlineModal(turns);
-    } catch (err) {
-      hideProgress();
-      warn('Outline failed:', err);
-      showToast(err.message || '加载大纲失败', 'error');
-    } finally {
-      busyCount = Math.max(0, busyCount - 1);
-      setBtnLoading(outlineBtn, false, 'list');
-      setOutlineButtonActive(!!document.querySelector('.gcc-outline-overlay'));
-      applyToolbarState();
-      if (!isPointerInside && !isFocusInside) scheduleAutoHide();
-    }
+    );
   };
 
-  const handlePreview = async () => {
-    if (isDisabledRoute()) return;
-    showToast('⏳ 正在生成预览...', 'info', 1500);
-    try {
-      const { content, ext } = await exportConversation();
-      showPreviewModal(content, ext, null, null);
-    } catch (err) {
-      showToast(err.message || '预览失败', 'error');
+  const handlePreview = () => runExportJob(
+    { btn: pvBtn, icon: 'eye', fallbackError: '预览失败' },
+    async (signal) => {
+      showToast('⏳ 正在生成预览...', 'info', 1500);
+      const { content, ext, mime } = await exportConversation(signal);
+      if (signal.aborted) throw createAbortError();
+      showPreviewModal(content, ext, mime, null, null);
     }
-  };
+  );
 
   // ================================================================
   //  键盘快捷键
   // ================================================================
   const onKeyDown = (e) => {
     if (isDisabledRoute()) return;
+    if (e.key === 'Escape') {
+      if (activeModalClose || document.querySelector('.gcc-overlay')) return;
+      if (activeJob) {
+        e.preventDefault();
+        e.stopPropagation();
+        cancelActiveJob();
+      }
+      return;
+    }
     if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'C' || e.key === 'c')) {
       const a = document.activeElement;
       if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable)) return;
@@ -2682,7 +2827,7 @@ ${body}
     injectStyles();
     if ((!btnBar || !btnBar.isConnected) && document.body) {
       btnBar = null; barPanel = null; handleBtn = null; toggleBtn = null;
-      copyBtn = null; dlBtn = null; outlineBtn = null; formatSelect = null;
+      copyBtn = null; dlBtn = null; outlineBtn = null; ssBtn = null; pvBtn = null; formatSelect = null;
       createButtonBar();
     }
     applyTheme();
@@ -2725,7 +2870,7 @@ ${body}
       injectStyles();
       if ((!btnBar || !btnBar.isConnected) && document.body) {
         btnBar = null; barPanel = null; handleBtn = null; toggleBtn = null;
-        copyBtn = null; dlBtn = null; outlineBtn = null; formatSelect = null;
+        copyBtn = null; dlBtn = null; outlineBtn = null; ssBtn = null; pvBtn = null; formatSelect = null;
         createButtonBar();
       }
     }
