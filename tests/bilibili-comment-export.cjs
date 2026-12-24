@@ -138,13 +138,14 @@ test('preserves SVG icon during and after export', async () => {
     initialState: { aid: 123456, bvid: 'BV1xx411c7mD' },
     fetchImpl: async (url) => {
       const u = String(url);
-      if (u.includes('/x/v2/reply?')) {
+      if (u.includes('/x/v2/reply/main?')) {
         await replyPromise;
         return {
           ok: true,
           json: async () => ({
             code: 0,
             data: {
+              cursor: { is_end: true, next: 0 },
               replies: [
                 {
                   rpid: 101,
@@ -153,6 +154,7 @@ test('preserves SVG icon during and after export', async () => {
                   rcount: 0,
                   member: { uname: '测试用户' },
                   content: { message: '第一条评论' },
+                  reply_control: { location: 'IP属地：北京' },
                   replies: [],
                 },
               ],
@@ -336,6 +338,128 @@ async function readFileText(w, file) {
   });
 }
 
+test('paginates /x/v2/reply/main via cursor.next, deduplicates rpids, and formats reply_control.location', async () => {
+  const seenUrls = [];
+  const f = createFixture({
+    html: buildToolbarHtml({ withRight: true }),
+    url: 'https://www.bilibili.com/list/watchlater?bvid=BV12PUCzuE8C',
+    fetchImpl: async (url) => {
+      const u = String(url);
+      seenUrls.push(u);
+      if (u.includes('/x/web-interface/view?bvid=BV12PUCzuE8C')) {
+        return { ok: true, json: async () => ({ code: 0, data: { aid: 999888 } }) };
+      }
+      if (u.includes('/x/v2/reply/main?') && u.includes('next=0')) {
+        return {
+          ok: true,
+          json: async () => ({
+            code: 0,
+            data: {
+              cursor: { is_end: false, next: 42 },
+              replies: [
+                {
+                  rpid: 1,
+                  ctime: 1700000000,
+                  like: 10,
+                  rcount: 0,
+                  member: { uname: '用户A' },
+                  content: { message: '第一页评论' },
+                  reply_control: { location: 'IP属地：上海' },
+                  replies: [],
+                },
+              ],
+            },
+          }),
+        };
+      }
+      if (u.includes('/x/v2/reply/main?') && u.includes('next=42')) {
+        return {
+          ok: true,
+          json: async () => ({
+            code: 0,
+            data: {
+              cursor: { is_end: true, next: 0 },
+              replies: [
+                {
+                  rpid: 1,
+                  ctime: 1700000000,
+                  like: 10,
+                  rcount: 0,
+                  member: { uname: '用户A' },
+                  content: { message: '重复评论' },
+                  replies: [],
+                },
+                {
+                  rpid: 2,
+                  ctime: 1700000100,
+                  like: 2,
+                  rcount: 0,
+                  member: { uname: '用户B' },
+                  content: { message: '第二页评论' },
+                  reply_control: { location: 'IP属地：广东' },
+                  replies: [],
+                },
+              ],
+            },
+          }),
+        };
+      }
+      throw new Error(`Unexpected fetch: ${u}`);
+    },
+  });
+
+  try {
+    const btn = f.doc.querySelector('#bce-button');
+    btn.click();
+    await waitFor(() => f.createdFiles.length === 1);
+
+    assert.ok(seenUrls.some(u => u.includes('/x/web-interface/view?bvid=BV12PUCzuE8C')));
+    assert.ok(seenUrls.some(u => u.includes('/x/v2/reply/main?') && u.includes('oid=999888') && u.includes('next=0')));
+    assert.ok(seenUrls.some(u => u.includes('/x/v2/reply/main?') && u.includes('oid=999888') && u.includes('next=42')));
+
+    const md = await readFileText(f.w, f.createdFiles[0]);
+    assert.match(md, /评论总数：2 条/);
+    assert.match(md, /\*\*用户A\*\* → IP属地：上海/);
+    assert.match(md, /\*\*用户B\*\* → IP属地：广东/);
+    assert.ok(!md.includes('重复评论'), 'duplicate rpid across cursor pages must be deduplicated');
+  } finally {
+    f.dom.window.close();
+  }
+});
+
+test('reads aid/bvid from mobile m.bilibili.com __INITIAL_STATE__.video.viewInfo', async () => {
+  const seenUrls = [];
+  const f = createFixture({
+    html: '<div id="app"><div class="m-navbar"></div><h1>移动端视频</h1></div>',
+    url: 'https://m.bilibili.com/video/BV12PUCzuE8C',
+    initialState: { video: { viewInfo: { aid: 777666, bvid: 'BV12PUCzuE8C' } } },
+    fetchImpl: async (url) => {
+      const u = String(url);
+      seenUrls.push(u);
+      if (u.includes('/x/v2/reply/main?') && u.includes('oid=777666')) {
+        return {
+          ok: true,
+          json: async () => ({
+            code: 0,
+            data: { cursor: { is_end: true, next: 0 }, replies: [] },
+          }),
+        };
+      }
+      throw new Error(`Unexpected fetch: ${u}`);
+    },
+  });
+
+  try {
+    const btn = await waitFor(() => f.doc.querySelector('#bce-button'));
+    assert.ok(btn, 'expected floating button on mobile page');
+    btn.click();
+    await waitFor(() => f.createdFiles.length === 1);
+    assert.ok(seenUrls.some(u => u.includes('oid=777666')));
+  } finally {
+    f.dom.window.close();
+  }
+});
+
 test('retries HTTP 429 (honoring Retry-After), HTTP 503, network error, and Bilibili -412/-509/-799 with progress bar status', async () => {
   const seenRetryTexts = [];
   const requestedTimeouts = [];
@@ -350,11 +474,11 @@ test('retries HTTP 429 (honoring Retry-After), HTTP 503, network error, and Bili
     initialState: { aid: 999, bvid: 'BV1xx411c7mD' },
     fetchImpl: async (url) => {
       const u = new URL(String(url));
-      const pn = Number(u.searchParams.get('pn'));
+      const next = Number(u.searchParams.get('next'));
       const bar = f.doc.querySelector('#bce-progress-bar .bce-progress-sub');
       if (bar && bar.textContent) seenRetryTexts.push(bar.textContent);
 
-      if (pn === 1) {
+      if (u.pathname === '/x/v2/reply/main' && next === 0) {
         page1Calls += 1;
         if (page1Calls === 1) {
           return {
@@ -369,10 +493,10 @@ test('retries HTTP 429 (honoring Retry-After), HTTP 503, network error, and Bili
         if (page1Calls === 3) {
           return { ok: false, status: 503, headers: { get: () => null } };
         }
-        return { ok: true, json: async () => ({ code: 0, data: { replies: page1Replies } }) };
+        return { ok: true, json: async () => ({ code: 0, data: { cursor: { is_end: false, next: 20 }, replies: page1Replies } }) };
       }
 
-      if (pn === 2) {
+      if (u.pathname === '/x/v2/reply/main' && next === 20) {
         page2Calls += 1;
         if (page2Calls === 1) {
           return { ok: true, json: async () => ({ code: -509, message: '请求过于频繁' }) };
@@ -383,7 +507,7 @@ test('retries HTTP 429 (honoring Retry-After), HTTP 503, network error, and Bili
         if (page2Calls === 3) {
           throw new TypeError('Failed to fetch');
         }
-        return { ok: true, json: async () => ({ code: 0, data: { replies: page2Replies } }) };
+        return { ok: true, json: async () => ({ code: 0, data: { cursor: { is_end: true, next: 0 }, replies: page2Replies } }) };
       }
 
       throw new Error(`Unexpected url: ${url}`);
@@ -443,9 +567,9 @@ test('opens recovery sheet when retries exhaust and resumes from failed sub-repl
     initialState: { aid: 777, bvid: 'BV1xx411c7mD' },
     fetchImpl: async (url) => {
       const u = new URL(String(url));
-      if (u.pathname === '/x/v2/reply') {
-        mainCalls.push(Number(u.searchParams.get('pn')));
-        return { ok: true, json: async () => ({ code: 0, data: { replies: mainPage1 } }) };
+      if (u.pathname === '/x/v2/reply/main') {
+        mainCalls.push(Number(u.searchParams.get('next')));
+        return { ok: true, json: async () => ({ code: 0, data: { cursor: { is_end: true, next: 0 }, replies: mainPage1 } }) };
       }
       if (u.pathname === '/x/v2/reply/reply') {
         const root = Number(u.searchParams.get('root'));
@@ -533,9 +657,9 @@ test('Cancel aborts in-flight fetch within 100ms, opens recovery sheet, and Expo
     initialState: { aid: 888, bvid: 'BV1xx411c7mD' },
     fetchImpl: (url, opts = {}) => {
       const u = new URL(String(url));
-      const pn = Number(u.searchParams.get('pn'));
-      if (pn === 1) {
-        return Promise.resolve({ ok: true, json: async () => ({ code: 0, data: { replies: mainPage1 } }) });
+      const next = Number(u.searchParams.get('next'));
+      if (u.pathname === '/x/v2/reply/main' && next === 0) {
+        return Promise.resolve({ ok: true, json: async () => ({ code: 0, data: { cursor: { is_end: false, next: 20 }, replies: mainPage1 } }) });
       }
       // Page 2 hangs until aborted via signal
       page2FetchStarted = true;
@@ -610,14 +734,17 @@ test('Discard closes recovery sheet and resets exporting so a new export can run
     initialState: { aid: 555, bvid: 'BV1xx411c7mD' },
     fetchImpl: async (url) => {
       const u = new URL(String(url));
-      const pn = Number(u.searchParams.get('pn'));
+      const next = Number(u.searchParams.get('next'));
       if (runCount === 0) {
-        if (pn === 1) {
+        if (u.pathname === '/x/v2/reply/main' && next === 0) {
           return {
             ok: true,
             json: async () => ({
               code: 0,
-              data: { replies: Array.from({ length: 20 }, (_, i) => makeReply(10 + i, `U${i}`, `M${i}`)) },
+              data: {
+                cursor: { is_end: false, next: 20 },
+                replies: Array.from({ length: 20 }, (_, i) => makeReply(10 + i, `U${i}`, `M${i}`)),
+              },
             }),
           };
         }
@@ -627,7 +754,10 @@ test('Discard closes recovery sheet and resets exporting so a new export can run
         ok: true,
         json: async () => ({
           code: 0,
-          data: { replies: [makeReply(900, '新用户', '第二次导出成功')] },
+          data: {
+            cursor: { is_end: true, next: 0 },
+            replies: [makeReply(900, '新用户', '第二次导出成功')],
+          },
         }),
       };
     },

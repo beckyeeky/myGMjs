@@ -3,12 +3,15 @@
 // @namespace    https://github.com/beckyeeky/myGMjs
 // @author       beckyeeky
 // @license      MIT
+// @homepageURL  https://github.com/beckyeeky/myGMjs
+// @supportURL   https://github.com/beckyeeky/myGMjs/issues
 // @updateURL    https://raw.githubusercontent.com/beckyeeky/myGMjs/main/bilibili-comment-export-markdown-ios.user.js
 // @downloadURL  https://raw.githubusercontent.com/beckyeeky/myGMjs/main/bilibili-comment-export-markdown-ios.user.js
 // @version      1.2.0
 // @description  导出当前 B 站视频全部评论及楼中楼为 Markdown；原生嵌入视频工具栏（移动端/无工具栏时自动回退悬浮按钮），针对 iPhone/iPad Safari 优化并优先调出系统分享/存储。
 // @match        https://www.bilibili.com/video/*
 // @match        https://www.bilibili.com/list/*
+// @match        https://m.bilibili.com/video/*
 // @grant        none
 // @run-at       document-idle
 // ==/UserScript==
@@ -73,7 +76,12 @@
     return (document.querySelector('h1')?.textContent || document.title || 'B站视频')
       .replace(/_哔哩哔哩_bilibili$/i, '').replace(/[\\/:*?"<>|]+/g, '_').trim().slice(0, 100) || 'B站视频';
   }
-  function bvid() { return location.pathname.match(/\/video\/(BV[\w]+)/i)?.[1]; }
+  function bvid() {
+    const fromPath = location.pathname.match(/\/video\/(BV[\w]+)/i)?.[1];
+    if (fromPath) return fromPath;
+    const fromQuery = new URLSearchParams(location.search).get('bvid');
+    return fromQuery && /^BV[\w]+$/i.test(fromQuery) ? fromQuery : undefined;
+  }
   function clean(v) { return String(v || '').replace(/\s+/g, ' ').trim(); }
   function esc(v) { return clean(v).replace(/([\\`*_{}\[\]<>])/g, '\\$1'); }
   function date(ts) { return ts ? new Date(ts * 1000).toLocaleString('zh-CN', { hour12: false }) : ''; }
@@ -256,8 +264,8 @@
   async function meta(queue, signal) {
     const state = window.__INITIAL_STATE__ || {};
     const bv = bvid();
-    const stateBv = state.bvid || state.videoData?.bvid;
-    const aid = state.aid || state.videoData?.aid || state.videoData?.stat?.aid;
+    const stateBv = state.bvid || state.videoData?.bvid || state.video?.viewInfo?.bvid || state.video?.bvid;
+    const aid = state.aid || state.videoData?.aid || state.videoData?.stat?.aid || state.video?.viewInfo?.aid || state.video?.avid;
     if (aid && (!bv || !stateBv || stateBv === bv)) return Number(aid);
     if (!bv) throw new Error('未识别到视频 BV 号');
     return Number((await api(`https://api.bilibili.com/x/web-interface/view?bvid=${encodeURIComponent(bv)}`, {
@@ -266,7 +274,6 @@
       context: '获取视频信息失败：',
     })).aid);
   }
-
   function countSessionComments(session) {
     const mainCount = session ? session.mains.length : 0;
     let subCount = 0;
@@ -286,11 +293,11 @@
         sub: `第 ${session.mainPn} 页`,
         isRetry: false,
       });
-      const u = new URL('https://api.bilibili.com/x/v2/reply');
-      Object.entries({ type: 1, oid: session.oid, pn: session.mainPn, ps: 20, sort: 0, nohot: 1 })
+      const u = new URL('https://api.bilibili.com/x/v2/reply/main');
+      Object.entries({ type: 1, oid: session.oid, mode: 2, next: session.mainNext, ps: 20 })
         .forEach(([k, v]) => u.searchParams.set(k, v));
-      const a = (await api(u, { queue, signal, context: session.lastContext })).replies || [];
-      if (!a.length) break;
+      const d = await api(u, { queue, signal, context: session.lastContext });
+      const a = d.replies || [];
       for (const item of a) {
         if (item?.rpid) {
           if (session.mainSeen.has(item.rpid)) continue;
@@ -303,7 +310,9 @@
         sub: `已完成第 ${session.mainPn} 页`,
         isRetry: false,
       });
-      if (a.length < 20) break;
+      const cursor = d.cursor || {};
+      if (cursor.is_end || !a.length || cursor.next == null || cursor.next === session.mainNext) break;
+      session.mainNext = cursor.next;
       session.mainPn += 1;
       await sleep(DELAY, signal);
     }
@@ -337,7 +346,7 @@
     const user = esc(r.member?.uname || r.member?.name || '匿名用户');
     const text = esc(r.content?.message || '');
     const info = [date(r.ctime), r.like ? `👍 ${r.like}` : ''].filter(Boolean).join(' · ');
-    const target = clean(r.reply_control?.reply_control?.location || '');
+    const target = clean(r.reply_control?.location || '');
     return `${prefix}**${user}**${target ? ` → ${esc(target)}` : ''}${info ? `  \n${prefix}> ${info}` : ''}  \n${prefix}${text}`;
   }
 
@@ -561,6 +570,7 @@
       mains: [],
       mainSeen: new Set(),
       mainPn: 1,
+      mainNext: 0,
       subIndex: 0,
       subPn: 1,
       subOut: [],
