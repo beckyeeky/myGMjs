@@ -3,8 +3,8 @@
 > 一键导出 **Google Gemini** / **Grok** 对话为 Markdown / HTML / JSON / Text / PNG 的油猴脚本
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Gemini](https://img.shields.io/badge/Gemini-v3.2.0-blue.svg)](https://github.com/beckyeeky/myGMjs/tree/main/AI-Chat-Export)
-[![Grok](https://img.shields.io/badge/Grok-v1.2.0-orange.svg)](https://github.com/beckyeeky/myGMjs/tree/main/AI-Chat-Export)
+[![Gemini](https://img.shields.io/badge/Gemini-v3.3.0-blue.svg)](https://github.com/beckyeeky/myGMjs/tree/main/AI-Chat-Export)
+[![Grok](https://img.shields.io/badge/Grok-v1.3.0-orange.svg)](https://github.com/beckyeeky/myGMjs/tree/main/AI-Chat-Export)
 
 本地处理、无后端、不上传对话数据。UI 与功能对齐：顶部工具栏、格式切换、复制/下载、截图、预览、设置面板、快捷键。
 
@@ -97,11 +97,11 @@
 
 ### Gemini
 
-适配 2025–2026 Gemini 网页 DOM：
+适配 2025–2026 Gemini 网页 DOM（支持 `/app`、多账号 `/u/*/app`、`/gem/*` 及 `/share/*`）：
 
 ```
 .conversation-container
-  ├─ user-query → div.query-text
+  ├─ user-query → div.query-text / p.query-text-line
   └─ model-response → message-content → div.markdown.markdown-main-panel
 ```
 
@@ -121,17 +121,18 @@
 - `https://x.com/i/grok*`
 - `https://twitter.com/i/grok*`
 
-DOM 识别优先顺序（与开源导出脚本实测一致）：
+DOM 识别优先顺序（兼容 2026 Grok StyleX DOM 与历史 Tailwind 结构）：
 
 ```
-div[id^="response-"] | .message-bubble | .message-row
-  └─ .response-content-markdown | .prose | .markdown | .whitespace-pre-wrap
+div[id^="response-"] | [data-message-bubble] | .message-bubble | .message-row
+  └─ .response-content-markdown | [data-message-bubble] | .prose | .markdown | .whitespace-pre-wrap
 ```
 
 角色判定：
 
-- `items-end` / 用户气泡样式 → User
-- `items-start` / `.response-content-markdown` / 代码块等 → Grok
+- `[data-user-message-row]` / `[data-testid="user-message"]` / `items-end` → User
+- `[data-testid="assistant-message"]` / `items-start` / `.response-content-markdown` → Grok
+- 自动过滤 `[data-no-copy]` / `[data-copy-skip]`（如隐藏的 `You`/`Grok` 标题与内联引用芯片）及 `hidden` 占位行；在 `x.com` / `twitter.com` SPA 离开 `/i/grok` 时自动卸载工具栏
 
 参考实现（选择器与平台兼容思路）：
 
