@@ -2,7 +2,7 @@
 // @name         Grok Chat Copier - 一键复制对话
 // @name:zh-CN   Grok 对话一键复制助手
 // @namespace    https://github.com/beckyeeky/AI-Chat-Export
-// @version      1.2.0
+// @version      1.2.1
 // @author       AI-Chat-Export
 // @description  Export Grok conversations as Markdown/HTML/JSON/TXT/PNG. Auto-scroll, LaTeX, code blocks, tables, settings, preview.
 // @description:zh-CN 一键导出 Grok 对话为 Markdown/HTML/JSON/TXT/截图，支持设置/预览/自动滚动
@@ -920,8 +920,13 @@ ${body}
   // ===============================================================
   //  UI: 样式（与 Gemini 脚本布局一致，Grok 橙色强调）
   // ===============================================================
+  let styleEl = null;
   const injectStyles = () => {
     if (document.getElementById('gxc-styles')) return;
+    if (styleEl) {
+      if (!styleEl.isConnected) (document.head || document.documentElement).appendChild(styleEl);
+      return;
+    }
     const css = `
       .gxc-bar, .gxc-toast, .gxc-progress, .gxc-overlay,
       .gxc-bar[data-theme="dark"], .gxc-toast[data-theme="dark"], .gxc-progress[data-theme="dark"], .gxc-overlay[data-theme="dark"] {
@@ -1155,20 +1160,10 @@ ${body}
       @keyframes gxcFadeIn { from { opacity: 0; } to { opacity: 1; } }
       @keyframes gxcModalIn { from { opacity: 0; transform: scale(0.95) translateY(-10px); } to { opacity: 1; transform: scale(1) translateY(0); } }
     `;
-    const style = document.createElement('style');
-    style.id = 'gxc-styles';
-    style.textContent = css;
-    (document.head || document.documentElement).appendChild(style);
-    setInterval(() => {
-      if (typeof document === 'undefined') return;
-      if (!style.isConnected) (document.head || document.documentElement).appendChild(style);
-      if (initialized && (!btnBar || !btnBar.isConnected) && document.body) {
-        btnBar = null; barPanel = null; handleBtn = null; toggleBtn = null;
-        copyBtn = null; dlBtn = null; formatSelect = null;
-        createButtonBar();
-      }
-      applyTheme();
-    }, 3000);
+    styleEl = document.createElement('style');
+    styleEl.id = 'gxc-styles';
+    styleEl.textContent = css;
+    (document.head || document.documentElement).appendChild(styleEl);
   };
 
   // ===============================================================
@@ -1331,6 +1326,7 @@ ${body}
   let copyBtn = null, dlBtn = null, formatSelect = null;
   let hoverExpanded = false, isPointerInside = false, isFocusInside = false;
   let busyCount = 0, hideTimer = null;
+  let keepAliveTimer = null, visibilityListenerAdded = false, routeHooksInstalled = false;
 
   const clearHideTimer = () => {
     if (hideTimer) {
@@ -1852,12 +1848,116 @@ ${body}
   };
 
   // ===============================================================
-  //  初始化
+  //  路由同步与初始化
   // ===============================================================
+  let lastUrl = location.href;
+
+  const syncRouteState = () => {
+    if (!initialized) return false;
+    injectStyles();
+    if ((!btnBar || !btnBar.isConnected) && document.body) {
+      btnBar = null; barPanel = null; handleBtn = null; toggleBtn = null;
+      copyBtn = null; dlBtn = null; formatSelect = null;
+      createButtonBar();
+    }
+    applyTheme();
+    applyToolbarState();
+    return true;
+  };
+
+  const onRouteChange = () => {
+    if (typeof document === 'undefined' || typeof location === 'undefined') return;
+    if (location.href === lastUrl) return;
+    lastUrl = location.href;
+    syncRouteState();
+    if (!document.hidden) {
+      setTimeout(() => {
+        if (typeof document === 'undefined' || document.hidden) return;
+        syncRouteState();
+      }, 1500);
+    }
+  };
+
+  const stopKeepAlive = () => {
+    if (keepAliveTimer !== null) {
+      clearInterval(keepAliveTimer);
+      keepAliveTimer = null;
+    }
+  };
+
+  const keepAliveTick = () => {
+    if (typeof document === 'undefined' || typeof location === 'undefined') return;
+    if (document.hidden) {
+      stopKeepAlive();
+      return;
+    }
+    lastUrl = location.href;
+    if (!initialized) return;
+    injectStyles();
+    if ((!btnBar || !btnBar.isConnected) && document.body) {
+      btnBar = null; barPanel = null; handleBtn = null; toggleBtn = null;
+      copyBtn = null; dlBtn = null; formatSelect = null;
+      createButtonBar();
+    }
+  };
+
+  const ensureKeepAlive = () => {
+    if (typeof document === 'undefined' || document.hidden || keepAliveTimer !== null) return;
+    keepAliveTimer = setInterval(keepAliveTick, 3000);
+  };
+
+  const onVisibilityChange = () => {
+    if (typeof document === 'undefined' || typeof location === 'undefined') return;
+    if (document.hidden) {
+      stopKeepAlive();
+      return;
+    }
+    lastUrl = location.href;
+    syncRouteState();
+    ensureKeepAlive();
+  };
+
+  const startKeepAlive = () => {
+    if (!visibilityListenerAdded) {
+      visibilityListenerAdded = true;
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
+    ensureKeepAlive();
+  };
+
+  const installRouteHooks = () => {
+    if (routeHooksInstalled) return;
+    routeHooksInstalled = true;
+    const pageWin = (typeof unsafeWindow !== 'undefined' && unsafeWindow) ? unsafeWindow : window;
+    pageWin.addEventListener('popstate', onRouteChange);
+    pageWin.addEventListener('hashchange', onRouteChange);
+    if (pageWin !== window) {
+      window.addEventListener('popstate', onRouteChange);
+      window.addEventListener('hashchange', onRouteChange);
+    }
+    try {
+      const hist = pageWin.history;
+      if (!hist) return;
+      for (const method of ['pushState', 'replaceState']) {
+        try {
+          const orig = hist[method];
+          if (typeof orig !== 'function' || orig.__gxcHistoryWrapped) continue;
+          const wrapped = function (...args) {
+            const res = orig.apply(this, args);
+            try { onRouteChange(); } catch { /* ignore */ }
+            return res;
+          };
+          wrapped.__gxcHistoryWrapped = true;
+          hist[method] = wrapped;
+        } catch { /* read-only history method */ }
+      }
+    } catch { /* read-only history in restricted host environments */ }
+  };
+
   const init = () => {
     if (initialized) return;
     initialized = true;
-    log('Initializing v1.2.0...');
+    log('Initializing v1.2.1...');
     injectStyles();
     turndownService = initTurndown();
     if (!turndownService) warn('Fallback mode (no Turndown)');
@@ -1867,7 +1967,9 @@ ${body}
     createButtonBar();
     startThemeWatcher();
     applyTheme();
+    startKeepAlive();
     document.addEventListener('keydown', onKeyDown);
+    installRouteHooks();
     log('Ready ✓ — Ctrl+Shift+C=Copy, Ctrl+Shift+S=Save');
   };
 
@@ -1876,22 +1978,5 @@ ${body}
   } else {
     window.addEventListener('load', () => setTimeout(init, 500));
   }
-
-  // SPA 路由变化后重建按钮栏
-  let lastUrl = location.href;
-  new MutationObserver(() => {
-    if (typeof document === 'undefined' || typeof window === 'undefined' || typeof location === 'undefined') return;
-    if (location.href !== lastUrl) {
-      lastUrl = location.href;
-      setTimeout(() => {
-        if (!btnBar || !btnBar.isConnected) {
-          btnBar = null; barPanel = null; handleBtn = null; toggleBtn = null;
-          copyBtn = null; dlBtn = null; formatSelect = null;
-          createButtonBar();
-        }
-        applyTheme();
-      }, 1500);
-    }
-  }).observe(document.documentElement, { childList: true, subtree: true });
 
 })();

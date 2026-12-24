@@ -2,7 +2,7 @@
 // @name         Gemini Chat Copier - 一键复制对话
 // @name:zh-CN   Gemini 对话一键复制助手
 // @namespace    https://github.com/beckyeeky/AI-Chat-Export
-// @version      3.2.0
+// @version      3.2.1
 // @author       AI-Chat-Export
 // @description  Export Gemini conversations as Markdown/HTML/JSON/TXT/PNG. Auto-scroll, LaTeX, code blocks, tables, settings, preview.
 // @description:zh-CN 一键导出 Gemini 对话为 Markdown/HTML/JSON/TXT/截图，支持设置/预览/自动滚动
@@ -608,6 +608,7 @@ ${body}
   //  UI: 样式
   // ================================================================
   const injectStyles = () => {
+    if (isDisabledRoute() || document.getElementById('gcc-styles')) return;
     const css = `
       .gcc-bar, .gcc-toast, .gcc-progress, .gcc-overlay,
       .gcc-bar[data-theme="light"], .gcc-toast[data-theme="light"], .gcc-progress[data-theme="light"], .gcc-overlay[data-theme="light"] {
@@ -839,7 +840,6 @@ ${body}
       @keyframes gccFadeIn { from { opacity: 0; } to { opacity: 1; } }
       @keyframes gccModalIn { from { opacity: 0; transform: scale(0.95) translateY(-10px); } to { opacity: 1; transform: scale(1) translateY(0); } }
     `;
-    if (isDisabledRoute() || document.getElementById('gcc-styles')) return;
     const style = document.createElement('style');
     style.id = 'gcc-styles';
     style.textContent = css;
@@ -995,7 +995,8 @@ ${body}
   let btnBar = null, barPanel = null, handleBtn = null, toggleBtn = null;
   let copyBtn = null, dlBtn = null, formatSelect = null;
   let hoverExpanded = false, isPointerInside = false, isFocusInside = false;
-  let busyCount = 0, hideTimer = null, keepAliveStarted = false;
+  let busyCount = 0, hideTimer = null;
+  let keepAliveTimer = null, visibilityListenerAdded = false, routeHooksInstalled = false;
 
   const clearHideTimer = () => {
     if (hideTimer) {
@@ -1576,37 +1577,99 @@ ${body}
     if (location.href === lastUrl) return;
     lastUrl = location.href;
     syncRouteState();
-    if (!isDisabledRoute()) {
-      setTimeout(() => { syncRouteState(); }, 1500);
+    if (!isDisabledRoute() && !document.hidden) {
+      setTimeout(() => {
+        if (typeof document === 'undefined' || document.hidden) return;
+        syncRouteState();
+      }, 1500);
     }
   };
 
+  const stopKeepAlive = () => {
+    if (keepAliveTimer !== null) {
+      clearInterval(keepAliveTimer);
+      keepAliveTimer = null;
+    }
+  };
+
+  const keepAliveTick = () => {
+    if (typeof document === 'undefined' || typeof location === 'undefined') return;
+    if (document.hidden) {
+      stopKeepAlive();
+      return;
+    }
+    lastUrl = location.href;
+    if (isDisabledRoute()) {
+      unmountUI();
+      return;
+    }
+    if (initialized) {
+      injectStyles();
+      if ((!btnBar || !btnBar.isConnected) && document.body) {
+        btnBar = null; barPanel = null; handleBtn = null; toggleBtn = null;
+        copyBtn = null; dlBtn = null; formatSelect = null;
+        createButtonBar();
+      }
+    }
+  };
+
+  const ensureKeepAlive = () => {
+    if (typeof document === 'undefined' || document.hidden || keepAliveTimer !== null) return;
+    keepAliveTimer = setInterval(keepAliveTick, 3000);
+  };
+
+  const onVisibilityChange = () => {
+    if (typeof document === 'undefined' || typeof location === 'undefined') return;
+    if (document.hidden) {
+      stopKeepAlive();
+      return;
+    }
+    lastUrl = location.href;
+    syncRouteState();
+    ensureKeepAlive();
+  };
+
   const startKeepAlive = () => {
-    if (keepAliveStarted) return;
-    keepAliveStarted = true;
-    setInterval(() => {
-      if (typeof document === 'undefined' || typeof location === 'undefined') return;
-      lastUrl = location.href;
-      if (isDisabledRoute()) {
-        unmountUI();
-        return;
+    if (!visibilityListenerAdded) {
+      visibilityListenerAdded = true;
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
+    ensureKeepAlive();
+  };
+
+  const installRouteHooks = () => {
+    if (routeHooksInstalled) return;
+    routeHooksInstalled = true;
+    const pageWin = (typeof unsafeWindow !== 'undefined' && unsafeWindow) ? unsafeWindow : window;
+    pageWin.addEventListener('popstate', onRouteChange);
+    pageWin.addEventListener('hashchange', onRouteChange);
+    if (pageWin !== window) {
+      window.addEventListener('popstate', onRouteChange);
+      window.addEventListener('hashchange', onRouteChange);
+    }
+    try {
+      const hist = pageWin.history;
+      if (!hist) return;
+      for (const method of ['pushState', 'replaceState']) {
+        try {
+          const orig = hist[method];
+          if (typeof orig !== 'function' || orig.__gccHistoryWrapped) continue;
+          const wrapped = function (...args) {
+            const res = orig.apply(this, args);
+            try { onRouteChange(); } catch { /* ignore */ }
+            return res;
+          };
+          wrapped.__gccHistoryWrapped = true;
+          hist[method] = wrapped;
+        } catch { /* read-only history method */ }
       }
-      if (initialized) {
-        injectStyles();
-        if ((!btnBar || !btnBar.isConnected) && document.body) {
-          btnBar = null; barPanel = null; handleBtn = null; toggleBtn = null;
-          copyBtn = null; dlBtn = null; formatSelect = null;
-          createButtonBar();
-        }
-        applyTheme();
-      }
-    }, 3000);
+    } catch { /* read-only history in restricted host environments */ }
   };
 
   const init = () => {
     if (initialized) return;
     initialized = true;
-    log('Initializing v3.2.0...');
+    log('Initializing v3.2.1...');
     turndownService = initTurndown();
     if (!turndownService) warn('Fallback mode (no Turndown)');
     else log('Turndown ready ✓');
@@ -1615,8 +1678,7 @@ ${body}
     startThemeWatcher();
     startKeepAlive();
     document.addEventListener('keydown', onKeyDown);
-    window.addEventListener('popstate', onRouteChange);
-    window.addEventListener('hashchange', onRouteChange);
+    installRouteHooks();
     if (syncRouteState()) {
       log('Ready ✓ — Ctrl+Shift+C=Copy, Ctrl+Shift+S=Save');
     } else {
@@ -1627,11 +1689,5 @@ ${body}
   // 启动
   if (document.readyState === 'complete' || document.readyState === 'interactive') setTimeout(init, 500);
   else window.addEventListener('load', () => setTimeout(init, 500));
-
-  // SPA 路由变化
-  new MutationObserver(() => {
-    if (typeof document === 'undefined' || typeof window === 'undefined' || typeof location === 'undefined') return;
-    onRouteChange();
-  }).observe(document.documentElement, { childList: true, subtree: true });
 
 })();

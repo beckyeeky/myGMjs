@@ -63,20 +63,27 @@ function installStrictTrustedTypes(w) {
   };
 }
 
-async function createFixture({ url, html, scriptSrc, title }) {
-  const dom = new JSDOM(html, { url, runScripts: 'outside-only' });
+async function createFixture({ url, html, scriptSrc, title, beforeEval, pretendToBeVisual = true }) {
+  const dom = new JSDOM(html, { url, runScripts: 'outside-only', pretendToBeVisual });
   const w = dom.window;
   if (title) w.document.title = title;
 
   // Keep jsdom fast while preserving timer IDs and cleanup.
   const nativeSetTimeout = w.setTimeout.bind(w);
   const nativeSetInterval = w.setInterval.bind(w);
+  const nativeClearInterval = w.clearInterval.bind(w);
   const intervals = new Set();
+  const activeIntervals = new Set();
   w.setTimeout = (fn, ms, ...args) => nativeSetTimeout(fn, Math.min(Number(ms) || 0, 10), ...args);
   w.setInterval = (fn, ms, ...args) => {
     const id = nativeSetInterval(fn, Math.min(Number(ms) || 0, 40), ...args);
     intervals.add(id);
+    activeIntervals.add(id);
     return id;
+  };
+  w.clearInterval = (id) => {
+    activeIntervals.delete(id);
+    return nativeClearInterval(id);
   };
 
   const store = new Map();
@@ -112,6 +119,7 @@ async function createFixture({ url, html, scriptSrc, title }) {
   });
 
   const restoreTT = installStrictTrustedTypes(w);
+  if (beforeEval) beforeEval(w);
   w.eval(scriptSrc);
   await tick(40);
 
@@ -121,6 +129,7 @@ async function createFixture({ url, html, scriptSrc, title }) {
     store,
     logs,
     errors,
+    activeIntervals,
     getClipboard: () => clipboardText,
     cleanup() {
       for (const id of intervals) w.clearInterval(id);
@@ -521,5 +530,300 @@ test('Gemini Chat Copier is disabled on /agent subpages (direct load and SPA nav
     assert.equal(f.errors.length, 0);
   } finally {
     f.cleanup();
+  }
+});
+
+test('Gemini and Grok avoid whole-document MutationObserver and fire 0 streaming route callbacks', async () => {
+  // Gemini injectStyles() must guard disabled route / existing stylesheet before defining CSS literal
+  const injectStylesMatch = geminiSrc.match(/const injectStyles = \(\) => \{\s*([^\n]+)/);
+  assert.ok(injectStylesMatch, 'gemini injectStyles definition should be present');
+  assert.equal(
+    injectStylesMatch[1].trim(),
+    "if (isDisabledRoute() || document.getElementById('gcc-styles')) return;",
+    'gemini injectStyles must return on the first line before defining the CSS string',
+  );
+
+  // Neither script should attach a whole-document subtree MutationObserver
+  assert.doesNotMatch(geminiSrc, /\.observe\(document\.documentElement,\s*\{[^}]*childList\s*:\s*true[^}]*subtree\s*:\s*true/);
+  assert.doesNotMatch(grokSrc, /\.observe\(document\.documentElement,\s*\{[^}]*childList\s*:\s*true[^}]*subtree\s*:\s*true/);
+
+  const configs = [
+    {
+      name: 'Gemini',
+      url: 'https://gemini.google.com/app/stream-test',
+      scriptSrc: geminiSrc,
+      streamTarget: '.markdown-main-panel',
+      html: `<!doctype html><html><head></head><body><main><div class="conversation-container">
+        <user-query><div class="query-text">Stream me</div></user-query>
+        <model-response><message-content><div class="markdown markdown-main-panel"></div></message-content></model-response>
+      </div></main></body></html>`,
+    },
+    {
+      name: 'Grok',
+      url: 'https://grok.com/c/stream-test',
+      scriptSrc: grokSrc,
+      streamTarget: '.response-content-markdown',
+      html: `<!doctype html><html><head></head><body><main>
+        <div id="response-1" class="message-row items-end" data-message-author-role="user"><div class="message-bubble">Stream me</div></div>
+        <div id="response-2" class="message-row items-start" data-message-author-role="assistant"><div class="response-content-markdown"></div></div>
+      </main></body></html>`,
+    },
+  ];
+
+  for (const cfg of configs) {
+    let wholeDocSubtreeObservers = 0;
+    let observerCallbacks = 0;
+    const f = await createFixture({
+      url: cfg.url,
+      scriptSrc: cfg.scriptSrc,
+      html: cfg.html,
+      beforeEval(w) {
+        const NativeMO = w.MutationObserver;
+        w.MutationObserver = class InstrumentedMutationObserver extends NativeMO {
+          constructor(cb) {
+            super((...args) => {
+              observerCallbacks++;
+              return cb(...args);
+            });
+          }
+          observe(target, opts = {}) {
+            if (target === w.document.documentElement && (opts.childList || opts.subtree)) {
+              wholeDocSubtreeObservers++;
+            }
+            return super.observe(target, opts);
+          }
+        };
+      },
+    });
+
+    try {
+      assert.equal(wholeDocSubtreeObservers, 0, `${cfg.name} must not attach childList/subtree observer on documentElement`);
+      observerCallbacks = 0;
+      const container = f.w.document.querySelector(cfg.streamTarget);
+      assert.ok(container);
+      for (let i = 0; i < 200; i++) {
+        const span = f.w.document.createElement('span');
+        span.textContent = `tok${i} `;
+        container.appendChild(span);
+      }
+      await tick(30);
+      assert.equal(observerCallbacks, 0, `${cfg.name} must fire 0 observer callbacks during 200 streamed token appends`);
+      assert.equal(f.errors.length, 0);
+    } finally {
+      f.cleanup();
+    }
+  }
+});
+
+test('Gemini and Grok pause keep-alive in hidden tabs and resume with immediate sync on visibilitychange', async () => {
+  const configs = [
+    {
+      name: 'Gemini',
+      url: 'https://gemini.google.com/app/vis-test',
+      scriptSrc: geminiSrc,
+      barSel: '.gcc-bar',
+      styleId: 'gcc-styles',
+      setDark: (doc) => { doc.body.className = 'dark-theme'; },
+      html: `<!doctype html><html><head></head><body class="light-theme"><main><div class="conversation-container">
+        <user-query><div class="query-text">Q</div></user-query>
+        <model-response><message-content><div class="markdown markdown-main-panel"><p>A</p></div></message-content></model-response>
+      </div></main></body></html>`,
+    },
+    {
+      name: 'Grok',
+      url: 'https://grok.com/c/vis-test',
+      scriptSrc: grokSrc,
+      barSel: '.gxc-bar',
+      styleId: 'gxc-styles',
+      setDark: (doc) => { doc.documentElement.className = 'dark'; },
+      html: `<!doctype html><html class="light"><head></head><body style="background-color: rgb(255, 255, 255);"><main>
+        <div id="response-1" class="message-row items-end" data-message-author-role="user"><div class="message-bubble">Q</div></div>
+        <div id="response-2" class="message-row items-start" data-message-author-role="assistant"><div class="response-content-markdown"><p>A</p></div></div>
+      </main></body></html>`,
+    },
+  ];
+
+  for (const cfg of configs) {
+    let isHidden = false;
+    let computedStyleCalls = 0;
+    const f = await createFixture({
+      url: cfg.url,
+      scriptSrc: cfg.scriptSrc,
+      html: cfg.html,
+      beforeEval(w) {
+        Object.defineProperty(w.document, 'hidden', {
+          configurable: true,
+          get: () => isHidden,
+        });
+        const origGCS = w.getComputedStyle.bind(w);
+        w.getComputedStyle = (...args) => {
+          computedStyleCalls++;
+          return origGCS(...args);
+        };
+      },
+    });
+
+    try {
+      const doc = f.w.document;
+      assert.equal(f.activeIntervals.size, 1, `${cfg.name} should have 1 active keep-alive interval while visible`);
+
+      // Visible keep-alive ticks should NOT unconditionally run applyTheme() / getComputedStyle()
+      computedStyleCalls = 0;
+      await tick(140);
+      assert.equal(computedStyleCalls, 0, `${cfg.name} visible keep-alive ticks should not call getComputedStyle()`);
+
+      // Hide tab -> interval cleared immediately, 0 wakeups and 0 getComputedStyle/injectStyles calls
+      isHidden = true;
+      doc.dispatchEvent(new f.w.Event('visibilitychange'));
+      assert.equal(f.activeIntervals.size, 0, `${cfg.name} keep-alive interval must be cleared when hidden`);
+
+      computedStyleCalls = 0;
+      doc.querySelector(cfg.barSel)?.remove();
+      doc.getElementById(cfg.styleId)?.remove();
+      await tick(200);
+      assert.equal(computedStyleCalls, 0, `${cfg.name} must run 0 getComputedStyle() calls while hidden`);
+      assert.equal(doc.querySelector(cfg.barSel), null, `${cfg.name} must not remount toolbar while hidden`);
+      assert.equal(doc.getElementById(cfg.styleId), null, `${cfg.name} must not inject styles while hidden`);
+      assert.equal(f.activeIntervals.size, 0, `${cfg.name} keep-alive must stay cleared while hidden`);
+
+      // Return to visible -> immediate route/style/toolbar/theme sync and keep-alive restart
+      cfg.setDark(doc);
+      isHidden = false;
+      doc.dispatchEvent(new f.w.Event('visibilitychange'));
+      const restoredBar = doc.querySelector(cfg.barSel);
+      assert.ok(restoredBar, `${cfg.name} toolbar must be restored immediately on returning visible`);
+      assert.ok(doc.getElementById(cfg.styleId), `${cfg.name} styles must be restored immediately on returning visible`);
+      assert.equal(restoredBar.dataset.theme, 'dark', `${cfg.name} theme must sync immediately on returning visible`);
+      assert.equal(f.activeIntervals.size, 1, `${cfg.name} keep-alive interval must restart on returning visible`);
+      assert.equal(f.errors.length, 0);
+    } finally {
+      f.cleanup();
+    }
+
+    // Starting in a hidden tab must not start the keep-alive interval until visibilitychange reveals it
+    let startHidden = true;
+    const fHidden = await createFixture({
+      url: cfg.url,
+      scriptSrc: cfg.scriptSrc,
+      html: cfg.html,
+      pretendToBeVisual: false,
+      beforeEval(w) {
+        Object.defineProperty(w.document, 'hidden', {
+          configurable: true,
+          get: () => startHidden,
+        });
+      },
+    });
+    try {
+      assert.equal(fHidden.activeIntervals.size, 0, `${cfg.name} must not start keep-alive when initialized hidden`);
+      startHidden = false;
+      fHidden.w.document.dispatchEvent(new fHidden.w.Event('visibilitychange'));
+      assert.equal(fHidden.activeIntervals.size, 1, `${cfg.name} must start keep-alive once hidden tab becomes visible`);
+      assert.equal(fHidden.errors.length, 0);
+    } finally {
+      fHidden.cleanup();
+    }
+  }
+});
+
+test('Gemini and Grok detect pushState/replaceState navigation without popstate and handle read-only history safely', async () => {
+  // 1. Gemini pushState/replaceState without manual popstate
+  const fGemini = await createFixture({
+    url: 'https://gemini.google.com/app/history-test',
+    title: 'Gemini History Test',
+    scriptSrc: geminiSrc,
+    html: `<!doctype html><html><head></head><body><main><div class="conversation-container">
+      <user-query><div class="query-text">Hi</div></user-query>
+      <model-response><message-content><div class="markdown markdown-main-panel"><p>Hello</p></div></message-content></model-response>
+    </div></main></body></html>`,
+  });
+  try {
+    const doc = fGemini.w.document;
+    assert.ok(doc.querySelector('.gcc-bar'));
+    doc.querySelector('.gcc-bar button[title="设置"]').click();
+    assert.ok(doc.querySelector('.gcc-overlay'));
+
+    fGemini.w.history.pushState({}, '', '/agent');
+    assert.equal(doc.querySelector('.gcc-bar'), null, 'pushState to /agent must unmount toolbar without popstate');
+    assert.equal(doc.querySelector('.gcc-overlay'), null, 'pushState to /agent must close overlay without popstate');
+
+    fGemini.w.history.replaceState({}, '', '/app/history-test');
+    assert.ok(doc.querySelector('.gcc-bar'), 'replaceState back to /app must remount toolbar without popstate');
+    assert.equal(fGemini.errors.length, 0);
+  } finally {
+    fGemini.cleanup();
+  }
+
+  // 2. Grok pushState/replaceState without manual popstate
+  const fGrok = await createFixture({
+    url: 'https://grok.com/c/history-1',
+    title: 'Grok History Test',
+    scriptSrc: grokSrc,
+    html: `<!doctype html><html><head></head><body><main>
+      <div id="response-1" class="message-row items-end" data-message-author-role="user"><div class="message-bubble">Hi</div></div>
+      <div id="response-2" class="message-row items-start" data-message-author-role="assistant"><div class="response-content-markdown"><p>Hello</p></div></div>
+    </main></body></html>`,
+  });
+  try {
+    const doc = fGrok.w.document;
+    const bar = doc.querySelector('.gxc-bar');
+    assert.ok(bar);
+    bar.remove();
+    assert.equal(doc.querySelector('.gxc-bar'), null);
+
+    fGrok.w.history.pushState({}, '', '/c/history-2');
+    assert.ok(doc.querySelector('.gxc-bar'), 'Grok pushState must restore detached toolbar immediately without popstate');
+    assert.equal(fGrok.errors.length, 0);
+  } finally {
+    fGrok.cleanup();
+  }
+
+  // 3. Read-only history.pushState / replaceState fails safely without breaking init
+  for (const [url, scriptSrc, barSel] of [
+    ['https://gemini.google.com/app/ro-history', geminiSrc, '.gcc-bar'],
+    ['https://grok.com/c/ro-history', grokSrc, '.gxc-bar'],
+  ]) {
+    const fRO = await createFixture({
+      url,
+      scriptSrc,
+      html: `<!doctype html><html><head></head><body><main></main></body></html>`,
+      beforeEval(w) {
+        for (const m of ['pushState', 'replaceState']) {
+          const orig = w.history[m].bind(w.history);
+          Object.defineProperty(w.history, m, { value: orig, writable: false, configurable: false });
+        }
+      },
+    });
+    try {
+      assert.equal(fRO.errors.length, 0, 'read-only history must not cause init errors');
+      assert.ok(fRO.w.document.querySelector(barSel), 'toolbar must still mount with read-only history');
+    } finally {
+      fRO.cleanup();
+    }
+  }
+
+  // 4. unsafeWindow history is hooked when unsafeWindow is present
+  const fUW = await createFixture({
+    url: 'https://gemini.google.com/app/uw-test',
+    scriptSrc: geminiSrc,
+    html: `<!doctype html><html><head></head><body><main></main></body></html>`,
+    beforeEval(w) {
+      w.unsafeWindow = {
+        addEventListener: w.addEventListener.bind(w),
+        history: {
+          pushState: (...args) => w.history.pushState(...args),
+          replaceState: (...args) => w.history.replaceState(...args),
+        },
+      };
+    },
+  });
+  try {
+    const doc = fUW.w.document;
+    assert.ok(doc.querySelector('.gcc-bar'));
+    fUW.w.unsafeWindow.history.pushState({}, '', '/agent');
+    assert.equal(doc.querySelector('.gcc-bar'), null, 'unsafeWindow.history.pushState must trigger route unmount');
+    assert.equal(fUW.errors.length, 0);
+  } finally {
+    fUW.cleanup();
   }
 });
