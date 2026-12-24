@@ -130,15 +130,6 @@
       }
     } catch { /* ignore malformed storage */ }
 
-    try {
-      if (typeof GM_getValue === 'function') {
-        const gmLang = GM_getValue('grok_tl_target_lang', null);
-        if (typeof gmLang === 'string' && gmLang.trim()) {
-          return { ...DEFAULT_USER_SETTINGS, targetLang: gmLang.trim() };
-        }
-      }
-    } catch { /* ignore */ }
-
     return { ...DEFAULT_USER_SETTINGS };
   }
 
