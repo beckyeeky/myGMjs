@@ -514,3 +514,118 @@ test('X Minimal Reading Mode gates full scan() and scoped sweepMarks on incremen
     close();
   }
 });
+
+test('X Minimal Reading Mode columnWidth control supports live preview, arrow keys, reset, and cleanup on disable', async () => {
+  const { w, shadowRoots, close } = bootMinimal();
+  try {
+    w.document.body.appendChild(w.document.createElement('article'));
+    const uiHost = await waitFor(() => w.document.querySelector('x-minimal-ui'));
+    const uiRoot = shadowRoots.get(uiHost);
+    const html = w.document.documentElement;
+
+    // Default column width is 640px
+    assert.equal(html.style.getPropertyValue('--rx-column-width'), '640px');
+
+    // Open tune settings palette via rail link
+    uiRoot.querySelector('a[data-act="tune"]').click();
+    await tick();
+    const scrim = uiRoot.querySelector('.scrim');
+    assert.equal(scrim.hidden, false);
+    assert.equal(scrim.classList.contains('peek'), false);
+
+    // Find column width control in appearance section
+    const widthItem = [...uiRoot.querySelectorAll('.it')].find((el) => el.textContent.includes('阅读栏宽'));
+    assert.ok(widthItem, 'expected 阅读栏宽 control in palette');
+    const opts = [...widthItem.querySelectorAll('[data-opt]')].map((el) => el.dataset.opt);
+    assert.deepEqual(opts, ['600', '640', '700', '760', '840']);
+    assert.equal(widthItem.querySelector('[data-opt="640"]').classList.contains('on'), true);
+
+    // Click 840 preset -> updates CSS var immediately, activates peek, persists to rx:settings
+    widthItem.querySelector('[data-opt="840"]').click();
+    await tick();
+    assert.equal(html.style.getPropertyValue('--rx-column-width'), '840px');
+    assert.equal(scrim.classList.contains('peek'), true);
+    assert.equal(JSON.parse(w.localStorage.getItem('rx:settings')).columnWidth, '840');
+    assert.equal(JSON.parse(w.localStorage.getItem('rx:us:rx:settings')).columnWidth, '840');
+
+    // ArrowLeft on selected item steps from 840 -> 760, ArrowRight steps back to 840
+    const updatedItem = [...uiRoot.querySelectorAll('.it')].find((el) => el.textContent.includes('阅读栏宽'));
+    updatedItem.dispatchEvent(new w.MouseEvent('mousemove', { bubbles: true }));
+    const input = uiRoot.querySelector('input');
+    input.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true }));
+    await tick();
+    assert.equal(html.style.getPropertyValue('--rx-column-width'), '760px');
+
+    input.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+    await tick();
+    assert.equal(html.style.getPropertyValue('--rx-column-width'), '840px');
+
+    // Click item reset -> restores 640px
+    const resetBtn = [...uiRoot.querySelectorAll('.it')]
+      .find((el) => el.textContent.includes('阅读栏宽'))
+      .querySelector('[data-reset]');
+    assert.ok(resetBtn, 'expected reset button when columnWidth differs from default');
+    resetBtn.click();
+    await tick();
+    assert.equal(html.style.getPropertyValue('--rx-column-width'), '640px');
+    assert.equal(JSON.parse(w.localStorage.getItem('rx:settings')).columnWidth, '640');
+
+    // Change to 700, then disable Minimal Reading Mode -> removes --rx-column-width cleanly
+    [...uiRoot.querySelectorAll('.it')]
+      .find((el) => el.textContent.includes('阅读栏宽'))
+      .querySelector('[data-opt="700"]')
+      .click();
+    await tick();
+    assert.equal(html.style.getPropertyValue('--rx-column-width'), '700px');
+
+    w.dispatchEvent(new w.CustomEvent('x-minimal:toggle'));
+    await tick();
+    assert.equal(html.style.getPropertyValue('--rx-column-width'), '');
+  } finally {
+    close();
+  }
+});
+
+test('X Minimal Reading Mode restores saved columnWidth on reload and sanitizes invalid values', async () => {
+  const validBoot = bootMinimal(undefined, {
+    prepare(win) {
+      const saved = JSON.stringify({ v: 10, enabled: true, columnWidth: '760' });
+      win.localStorage.setItem('rx:settings', saved);
+      win.localStorage.setItem('rx:us:rx:settings', saved);
+    },
+  });
+  try {
+    // Applied synchronously on boot before first paint
+    assert.equal(validBoot.w.document.documentElement.style.getPropertyValue('--rx-column-width'), '760px');
+    await tick();
+    assert.equal(validBoot.w.document.documentElement.style.getPropertyValue('--rx-column-width'), '760px');
+  } finally {
+    validBoot.close();
+  }
+
+  const invalidBoot = bootMinimal(undefined, {
+    prepare(win) {
+      const saved = JSON.stringify({ v: 10, enabled: true, columnWidth: '9999' });
+      win.localStorage.setItem('rx:settings', saved);
+      win.localStorage.setItem('rx:us:rx:settings', saved);
+    },
+  });
+  try {
+    assert.equal(invalidBoot.w.document.documentElement.style.getPropertyValue('--rx-column-width'), '640px');
+    await tick();
+    assert.equal(invalidBoot.w.document.documentElement.style.getPropertyValue('--rx-column-width'), '640px');
+  } finally {
+    invalidBoot.close();
+  }
+});
+
+test('X Minimal Reading Mode uses --rx-column-width across classic, next, wide routes, and dialogs', () => {
+  assert.match(minimalSource, /--x-timeline-max-width:\s*var\(--rx-column-width,\s*640px\);/);
+  assert.match(minimalSource, /main\[role='main'\]\s*>\s*div\s*\{\s*width:\s*min\(var\(--rx-column-width,\s*640px\),\s*100%\)\s*!important;/);
+  assert.match(minimalSource, /\[data-testid='primaryColumn'\]\s*\{\s*width:\s*100%\s*!important;\s*max-width:\s*min\(var\(--rx-column-width,\s*640px\),\s*100%\)\s*!important;/);
+  assert.match(minimalSource, /margin-left:\s*max\(0px,\s*calc\(var\(--rx-chat-w\)\s*-\s*var\(--rx-column-width,\s*640px\)\)\)\s*!important;/);
+  assert.match(minimalSource, /margin-left:\s*max\(0px,\s*calc\(var\(--rx-settings-w\)\s*-\s*var\(--rx-column-width,\s*640px\)\)\)\s*!important;/);
+  assert.match(minimalSource, /margin-left:\s*max\(0px,\s*calc\(var\(--rx-an-w\)\s*-\s*var\(--rx-column-width,\s*640px\)\)\)\s*!important;/);
+  assert.match(minimalSource, /html\[data-rx-compose\]:not\(#rx\) #layers \[aria-modal='true'\]\[role='dialog'\]\s*\{\s*width:\s*min\(var\(--rx-column-width,\s*640px\),\s*100vw - 32px\)\s*!important;\s*min-width:\s*0\s*!important;\s*max-width:\s*min\(var\(--rx-column-width,\s*640px\),\s*100vw - 32px\)\s*!important;/);
+  assert.match(minimalSource, /html\[data-rx-app='next'\]:not\(\[data-rx-route='chat'\]\) main \{\\nmax-width: min\(var\(--rx-column-width, 640px\), 100%\) !important;/);
+});
