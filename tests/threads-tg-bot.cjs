@@ -540,3 +540,112 @@ test('MutationObserver injects button on dynamically appended posts without dupl
     dom.window.close();
   }
 });
+
+test('unrelated DOM insertions and custom UI nodes trigger zero full-document post scans while late posts still inject', async () => {
+  const html = `
+    ${buildSampleCarouselPostHtml()}
+    <div data-pressable-container="true" id="non-post-card">
+      <div><div><span>Navigation card</span></div></div>
+    </div>
+  `;
+  const { dom, w, menus } = bootThreads(html);
+
+  try {
+    assert.equal(w.document.querySelectorAll('#sample-post .jy-threads-tg-btn').length, 1);
+
+    let docPressableScans = 0;
+    const origDocQsa = w.document.querySelectorAll.bind(w.document);
+    w.document.querySelectorAll = (selector) => {
+      if (selector === '[data-pressable-container="true"]') {
+        docPressableScans += 1;
+      }
+      return origDocQsa(selector);
+    };
+
+    // Unrelated <span> insertions should not scan document for pressable containers
+    for (let i = 0; i < 5; i += 1) {
+      const span = w.document.createElement('span');
+      span.textContent = `tick-${i}`;
+      w.document.body.appendChild(span);
+    }
+    await tick(40);
+    assert.equal(docPressableScans, 0, 'Unrelated <span> insertions must not trigger full-document scans');
+
+    // Opening settings modal and showing toast should be ignored as custom UI
+    menus.get('⚙️ 配置 Threads 镜屿 TG Bot 与 Cookie')();
+    await tick(40);
+    assert.equal(
+      w.document.getElementById('jy-threads-tg-overlay').dataset.jyThreadsCustomUi,
+      '1',
+    );
+    assert.equal(docPressableScans, 0, 'Opening settings modal must not trigger full-document scans');
+    w.document.querySelector('#jy-threads-tg-dialog button[data-action="close"]').click();
+
+    // Late-appended post still gets injected without full-document scan
+    const lateWrapper = w.document.createElement('div');
+    lateWrapper.innerHTML = `
+      <div data-pressable-container="true" id="late-scoped-post">
+        <a href="/@scoped/post/Scoped1"><time>1m</time></a>
+        <div class="actions">
+          <div><div role="button"><svg viewBox="0 0 24 24" aria-label="Like"></svg></div></div>
+          <div><div role="button"><svg viewBox="0 0 24 24" aria-label="Reply"></svg></div></div>
+          <div><div role="button"><svg viewBox="0 0 24 24" aria-label="Share"></svg></div></div>
+        </div>
+      </div>
+    `;
+    w.document.body.appendChild(lateWrapper);
+    await tick(40);
+
+    assert.equal(origDocQsa('#late-scoped-post .jy-threads-tg-btn').length, 1);
+    assert.equal(docPressableScans, 0, 'Late-appended post should be scoped without full-document scan');
+  } finally {
+    dom.window.close();
+  }
+});
+
+test('hydrated action bars and React-replaced action bars are injected and re-injected properly', async () => {
+  const html = `
+    <div data-pressable-container="true" id="hydrating-post">
+      <a href="/@hydrate/post/Hydrate1"><time>1m</time></a>
+      <div lang="en">Hydrating post</div>
+    </div>
+    ${buildSampleCarouselPostHtml()}
+  `;
+  const { dom, w } = bootThreads(html);
+
+  try {
+    assert.equal(w.document.querySelectorAll('#hydrating-post .jy-threads-tg-btn').length, 0);
+    assert.equal(w.document.querySelectorAll('#sample-post .jy-threads-tg-btn').length, 1);
+
+    // 1. Hydrate action bar into an already-mounted uninjected post container
+    const hydratedBar = w.document.createElement('div');
+    hydratedBar.className = 'hydrated-actions';
+    hydratedBar.innerHTML = `
+      <div><div role="button"><svg viewBox="0 0 24 24" aria-label="Like"></svg></div></div>
+      <div><div role="button"><svg viewBox="0 0 24 24" aria-label="Reply"></svg></div></div>
+      <div><div role="button"><svg viewBox="0 0 24 24" aria-label="Share"></svg></div></div>
+    `;
+    w.document.getElementById('hydrating-post').appendChild(hydratedBar);
+    await tick(40);
+    assert.equal(w.document.querySelectorAll('#hydrating-post .jy-threads-tg-btn').length, 1);
+
+    // 2. Replace action bar on an already-injected post (detaching old wrapper)
+    const oldActionBar = w.document.querySelector('#sample-post .action-bar-row');
+    const newActionBar = w.document.createElement('div');
+    newActionBar.className = 'action-bar-row-replaced';
+    newActionBar.innerHTML = `
+      <div><div role="button"><svg viewBox="0 0 24 24" aria-label="Like"></svg></div></div>
+      <div><div role="button"><svg viewBox="0 0 24 24" aria-label="Reply"></svg></div></div>
+      <div><div role="button"><svg viewBox="0 0 24 24" aria-label="Repost"></svg></div></div>
+      <div><div role="button"><svg viewBox="0 0 24 24" aria-label="Share"></svg></div></div>
+    `;
+    oldActionBar.replaceWith(newActionBar);
+    await tick(40);
+    assert.equal(
+      w.document.querySelectorAll('#sample-post .action-bar-row-replaced .jy-threads-tg-btn').length,
+      1,
+    );
+  } finally {
+    dom.window.close();
+  }
+});
