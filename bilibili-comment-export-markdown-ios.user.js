@@ -5,7 +5,7 @@
 // @license      MIT
 // @updateURL    https://raw.githubusercontent.com/beckyeeky/myGMjs/main/bilibili-comment-export-markdown-ios.user.js
 // @downloadURL  https://raw.githubusercontent.com/beckyeeky/myGMjs/main/bilibili-comment-export-markdown-ios.user.js
-// @version      1.1.1
+// @version      1.1.2
 // @description  导出当前 B 站视频全部评论及楼中楼为 Markdown；原生嵌入视频工具栏（移动端/无工具栏时自动回退悬浮按钮），针对 iPhone/iPad Safari 优化并优先调出系统分享/存储。
 // @match        https://www.bilibili.com/video/*
 // @match        https://www.bilibili.com/list/*
@@ -16,6 +16,7 @@
 (() => {
   'use strict';
   const DELAY = 180;
+  const SUB_REPLY_CONCURRENCY = 4;
   const STYLE_ID = 'bce-style';
   const BTN_ID = 'bce-button';
   const INLINE_LABEL = '导出评论';
@@ -115,14 +116,48 @@
       const oid = await meta(); const mains = await mainReplies(oid);
       const rows = [`# ${esc(title())}：评论导出`, '', `- 视频：${location.href}`, `- 导出时间：${new Date().toLocaleString('zh-CN', {hour12:false})}`, `- 主评论：${mains.length} 条`, '- 已包含全部可获取的楼中楼回复', ''];
       let total = mains.length;
+      const childrenByIndex = new Array(mains.length);
+      const queue = [];
       for (let i = 0; i < mains.length; i++) {
-        const root = mains[i]; toast(`正在读取楼中楼：${i + 1}/${mains.length}…`);
-        rows.push(`## ${i + 1}F`, '', line(root), '');
+        const root = mains[i];
         const inline = root.replies || [];
-        const children = root.rcount > inline.length ? await subReplies(oid, root.rpid, Number(root.rcount)) : inline;
+        if (root.rcount > inline.length) queue.push({ index: i, root });
+        else childrenByIndex[i] = inline;
+      }
+      if (queue.length) {
+        let next = 0, completed = 0, aborted = false;
+        const workerCount = Math.min(SUB_REPLY_CONCURRENCY, queue.length);
+        toast(`正在读取楼中楼：0/${queue.length}…`);
+        const worker = async () => {
+          let fetched = false;
+          while (!aborted) {
+            const current = next++;
+            if (current >= queue.length) break;
+            if (fetched) {
+              await sleep(DELAY);
+              if (aborted) break;
+            }
+            const { index, root } = queue[current];
+            try {
+              childrenByIndex[index] = await subReplies(oid, root.rpid, Number(root.rcount));
+            } catch (err) {
+              aborted = true;
+              throw err;
+            }
+            fetched = true;
+            if (aborted) break;
+            completed++;
+            toast(`正在读取楼中楼：${completed}/${queue.length}…`);
+          }
+        };
+        await Promise.all(Array.from({ length: workerCount }, worker));
+      }
+      for (let i = 0; i < mains.length; i++) {
+        const root = mains[i];
+        rows.push(`## ${i + 1}F`, '', line(root), '');
+        const children = childrenByIndex[i] || [];
         const uniq = [...new Map(children.filter(x => x?.rpid).map(x => [x.rpid, x])).values()]; total += uniq.length;
         uniq.forEach((r, n) => rows.push(`### ${i + 1}-${n + 1}F`, '', line(r), ''));
-        await sleep(DELAY);
       }
       rows.splice(4, 0, `- 评论总数：${total} 条（主评论 + 楼中楼）`);
       await save(`${title()}_评论_${new Date().toISOString().slice(0,19).replace(/[:T]/g,'')}.md`, rows.join('\n'));
