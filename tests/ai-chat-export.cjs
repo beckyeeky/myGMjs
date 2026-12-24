@@ -1503,7 +1503,7 @@ test('Gemini Chat Copier uses single-clone format-aware extraction for Markdown,
     const stats = instrumentExtraction(f.w);
     const select = doc.querySelector('.gcc-select');
     const copyBtn = doc.querySelector('.gcc-btn-primary');
-    const dlBtn = doc.querySelector('button[title="下载对话文件"]');
+    const dlBtn = doc.querySelector('button[title="下载对话文件 (Ctrl+Shift+S)"]');
 
     // 1. Markdown download: 4 user + 4 model = 8 deep clones, 3 turndown calls (4th turn is plain-text fallback)
     stats.reset();
@@ -1584,7 +1584,7 @@ test('Grok Chat Copier uses single-clone extraction and single-pass fallback tit
     const doc = f.w.document;
     const stats = instrumentExtraction(f.w);
     const select = doc.querySelector('.gxc-select');
-    const dlBtn = doc.querySelector('button[title="下载对话文件"]');
+    const dlBtn = doc.querySelector('button[title="下载对话文件 (Ctrl+Shift+S)"]');
     const previewBtn = doc.querySelector('button[title="预览导出内容"]');
     const shotBtn = doc.querySelector('button[title="截图保存为 PNG"]');
 
@@ -2461,7 +2461,7 @@ test('Gemini and Grok cancel running autoScroll via Cancel button, Escape key, a
       };
 
       const copyBtn = doc.querySelector(`.${p}-btn-primary`);
-      const dlBtn = doc.querySelector('button[title="下载对话文件"]');
+      const dlBtn = doc.querySelector('button[title="下载对话文件 (Ctrl+Shift+S)"]');
       const ssBtn = doc.querySelector('button[title="截图保存为 PNG"]');
       const pvBtn = doc.querySelector('button[title="预览导出内容"]');
 
@@ -2590,7 +2590,7 @@ test('Gemini and Grok enforce mutual exclusion across buttons and keyboard short
       };
 
       const copyBtn = doc.querySelector(`.${p}-btn-primary`);
-      const dlBtn = doc.querySelector('button[title="下载对话文件"]');
+      const dlBtn = doc.querySelector('button[title="下载对话文件 (Ctrl+Shift+S)"]');
       const ssBtn = doc.querySelector('button[title="截图保存为 PNG"]');
       const pvBtn = doc.querySelector('button[title="预览导出内容"]');
 
@@ -2667,7 +2667,7 @@ test('Gemini and Grok restore scroll container styles in finally when html2canva
 
       const bar = doc.querySelector(`.${p}-bar`);
       const copyBtn = doc.querySelector(`.${p}-btn-primary`);
-      const dlBtn = doc.querySelector('button[title="下载对话文件"]');
+      const dlBtn = doc.querySelector('button[title="下载对话文件 (Ctrl+Shift+S)"]');
       const ssBtn = doc.querySelector('button[title="截图保存为 PNG"]');
       const pvBtn = doc.querySelector('button[title="预览导出内容"]');
 
@@ -2806,6 +2806,302 @@ test('Gemini and Grok preview downloads pass exact MIME types and modals close o
       assert.equal(f.errors.length, 0);
     } finally {
       f.cleanup();
+    }
+  }
+});
+
+test('Gemini and Grok share toolbar UX, accessibility, reversible pin, and narrow-viewport parity', async () => {
+  const configs = [
+    {
+      name: 'Gemini',
+      url: 'https://gemini.google.com/app/parity-ux',
+      title: 'Parity UX - Google Gemini',
+      scriptSrc: geminiSrc,
+      prefix: 'gcc',
+      settingsTitle: '⚙️ 导出设置 · Gemini',
+      html: `<!doctype html><html><head></head><body><main><div class="conversation-container">
+        <user-query><div class="query-text">Hello</div></user-query>
+        <model-response><message-content><div class="markdown markdown-main-panel"><p>World</p></div></message-content></model-response>
+      </div></main></body></html>`,
+    },
+    {
+      name: 'Grok',
+      url: 'https://grok.com/c/parity-ux',
+      title: 'Parity UX - Grok',
+      scriptSrc: grokSrc,
+      prefix: 'gxc',
+      settingsTitle: '⚙️ 导出设置 · Grok',
+      html: `<!doctype html><html><head></head><body><main>
+        <div id="response-1" class="message-row items-end" data-message-author-role="user"><div class="message-bubble">Hello</div></div>
+        <div id="response-2" class="message-row items-start" data-message-author-role="assistant"><div class="response-content-markdown"><p>World</p></div></div>
+      </main></body></html>`,
+    },
+  ];
+
+  const hasAccessibleName = (el) => {
+    const ariaLabel = (el.getAttribute('aria-label') || '').trim();
+    if (ariaLabel) return true;
+    const text = (el.textContent || '').trim();
+    if (text) return true;
+    if (el.tagName === 'INPUT' && el.closest('label') && (el.closest('label').textContent || '').trim()) return true;
+    return false;
+  };
+
+  for (const cfg of configs) {
+    const f = await createFixture({
+      url: cfg.url,
+      title: cfg.title,
+      scriptSrc: cfg.scriptSrc,
+      html: cfg.html,
+    });
+    try {
+      const doc = f.w.document;
+      const p = cfg.prefix;
+      const styleText = doc.getElementById(`${p}-styles`).textContent;
+      const bar = doc.querySelector(`.${p}-bar`);
+      const handle = doc.querySelector(`.${p}-handle`);
+      const handleLabel = handle.querySelector(`.${p}-handle-label`);
+      const toggle = doc.querySelector(`.${p}-btn-collapse`);
+
+      // 1. Auto-hide handle discoverability: >= 28px height, visible Export label, elevated opacity
+      const autoHideHandleMatch = styleText.match(new RegExp(`\\.${p}-bar\\[data-mode="auto-hide"\\]\\s+\\.${p}-handle\\s*\\{([^}]*)\\}`));
+      assert.ok(autoHideHandleMatch, `${cfg.name} auto-hide handle rule must exist`);
+      const heightMatch = autoHideHandleMatch[1].match(/height:\s*(\d+)px/);
+      assert.ok(heightMatch && Number(heightMatch[1]) >= 28, `${cfg.name} auto-hide handle height must be >= 28px`);
+      const opacityMatch = autoHideHandleMatch[1].match(/opacity:\s*([0-9.]+)/);
+      assert.ok(opacityMatch && Number(opacityMatch[1]) >= 0.8, `${cfg.name} auto-hide handle resting opacity must be >= 0.8`);
+      assert.doesNotMatch(styleText, new RegExp(`\\.${p}-bar\\[data-mode="auto-hide"\\]\\s+\\.${p}-handle-label\\s*\\{[^}]*display\\s*:\\s*none`), `${cfg.name} must not hide Export handle label in auto-hide mode`);
+      assert.equal(handleLabel.textContent, 'Export');
+
+      // Expands on keyboard focus and click in auto-hide mode
+      assert.equal(bar.dataset.expanded, 'false');
+      handle.dispatchEvent(new f.w.FocusEvent('focusin', { bubbles: true }));
+      assert.equal(bar.dataset.expanded, 'true', `${cfg.name} toolbar should expand on handle keyboard focus`);
+      handle.dispatchEvent(new f.w.FocusEvent('focusout', { bubbles: true }));
+      await waitFor(() => bar.dataset.expanded === 'false');
+      assert.equal(bar.dataset.expanded, 'false');
+
+      handle.click();
+      assert.equal(bar.dataset.expanded, 'true', `${cfg.name} toolbar should expand on handle click`);
+
+      // 2. Reversible pin cycle directly from toolbar (auto-hide -> pinned -> collapsed -> expand -> auto-hide)
+      assert.equal(toggle.dataset.action, 'pin');
+      toggle.click();
+      assert.equal(bar.dataset.mode, 'collapsible');
+      assert.equal(bar.dataset.expanded, 'true');
+      assert.equal(toggle.dataset.action, 'collapse');
+
+      toggle.click();
+      assert.equal(bar.dataset.mode, 'collapsible');
+      assert.equal(bar.dataset.expanded, 'false');
+
+      handle.click();
+      assert.equal(bar.dataset.mode, 'collapsible');
+      assert.equal(bar.dataset.expanded, 'true');
+      assert.equal(toggle.dataset.action, 'auto-hide');
+      assert.equal(toggle.getAttribute('aria-label'), '恢复自动隐藏');
+
+      toggle.click();
+      assert.equal(bar.dataset.mode, 'auto-hide', `${cfg.name} toggle must restore auto-hide without opening settings`);
+      assert.equal(bar.dataset.expanded, 'false');
+      assert.equal(JSON.parse(f.store.get(`${p}_toolbarMode`)), 'auto-hide');
+
+      // 3. :focus-visible rules for handle, buttons, select, and modal close
+      for (const sel of [`.${p}-handle:focus-visible`, `.${p}-btn:focus-visible`, `.${p}-select:focus-visible`, `.${p}-modal-close:focus-visible`]) {
+        assert.ok(styleText.includes(sel), `${cfg.name} stylesheet must define ${sel}`);
+      }
+
+      // 4. Narrow-viewport wrapping rules on toolbar panel
+      const panelRuleMatch = styleText.match(new RegExp(`\\.${p}-bar-panel\\s*\\{([^}]*)\\}`));
+      assert.ok(panelRuleMatch, `${cfg.name} bar-panel rule must exist`);
+      assert.match(panelRuleMatch[1], /flex-wrap:\s*wrap/);
+      assert.match(panelRuleMatch[1], /justify-content:\s*center/);
+      assert.match(panelRuleMatch[1], /max-width:\s*calc\(100vw/);
+
+      // 5. Save button tooltip includes (Ctrl+Shift+S)
+      const dlBtn = bar.querySelector(`.${p}-btn-secondary`);
+      assert.match(dlBtn.title, /\(Ctrl\+Shift\+S\)/, `${cfg.name} Save tooltip must include (Ctrl+Shift+S)`);
+
+      // 6. Accessible names on all toolbar controls (including Outline button from PR #37)
+      const toolbarControls = bar.querySelectorAll('button, select');
+      assert.equal(toolbarControls.length, 9);
+      for (const ctrl of toolbarControls) {
+        assert.ok(hasAccessibleName(ctrl), `${cfg.name} toolbar control ${ctrl.className} must have an accessible name`);
+      }
+      assert.ok(bar.querySelector(`.${p}-select`).getAttribute('aria-label'));
+      assert.ok(bar.querySelector('button[title="截图保存为 PNG"]').getAttribute('aria-label'));
+      assert.ok(bar.querySelector('button[title="预览导出内容"]').getAttribute('aria-label'));
+      assert.ok(bar.querySelector('button[title="设置"]').getAttribute('aria-label'));
+
+      // 7. Settings modal title & accessible names on all interactive controls
+      bar.querySelector('button[title="设置"]').click();
+      const settingsOverlay = doc.querySelector(`.${p}-overlay`);
+      assert.ok(settingsOverlay);
+      assert.equal(settingsOverlay.querySelector(`.${p}-modal-header span`).textContent, cfg.settingsTitle);
+      assert.ok(settingsOverlay.querySelector(`.${p}-modal-close`).getAttribute('aria-label'));
+      for (const ctrl of settingsOverlay.querySelectorAll('button, input, select, [role="button"]')) {
+        assert.ok(hasAccessibleName(ctrl), `${cfg.name} settings control ${ctrl.tagName}#${ctrl.id || ctrl.className} must have an accessible name`);
+      }
+      settingsOverlay.querySelector(`.${p}-modal-close`).click();
+      assert.equal(doc.querySelector(`.${p}-overlay`), null);
+
+      // 8. Preview modal close button & controls have accessible names
+      bar.querySelector('button[title="预览导出内容"]').click();
+      const previewOverlay = await waitFor(() => doc.querySelector(`.${p}-overlay`));
+      assert.ok(previewOverlay);
+      assert.ok(previewOverlay.querySelector(`.${p}-modal-close`).getAttribute('aria-label'));
+      for (const ctrl of previewOverlay.querySelectorAll('button')) {
+        assert.ok(hasAccessibleName(ctrl), `${cfg.name} preview button ${ctrl.className} must have an accessible name`);
+      }
+      previewOverlay.querySelector(`.${p}-modal-close`).click();
+
+      assert.equal(f.errors.length, 0);
+    } finally {
+      f.cleanup();
+    }
+  }
+});
+
+test('Gemini and Grok share export metadata and auto theme HTML/CSS baseline parity', async () => {
+  // 1. Gemini exports include Gemini platform metadata in Markdown, JSON, and Text + light auto HTML fallback
+  const fGemini = await createFixture({
+    url: 'https://gemini.google.com/app/meta-parity',
+    title: 'Meta Parity - Google Gemini',
+    scriptSrc: geminiSrc,
+    html: `<!doctype html><html><head></head><body><main><div class="conversation-container">
+      <user-query><div class="query-text">Question</div></user-query>
+      <model-response><message-content><div class="markdown markdown-main-panel"><p>Answer</p></div></message-content></model-response>
+    </div></main></body></html>`,
+  });
+  try {
+    const doc = fGemini.w.document;
+    const select = doc.querySelector('.gcc-select');
+    const copyBtn = doc.querySelector('.gcc-btn-primary');
+
+    // Markdown
+    copyBtn.click();
+    const md = await waitFor(() => fGemini.getClipboard());
+    assert.match(md, /^platform:\s*Gemini$/m, 'Gemini Markdown YAML front matter must include platform: Gemini');
+    assert.match(md, />\s*\*\*平台\*\*:\s*Gemini/, 'Gemini Markdown metadata header must include 平台: Gemini');
+
+    // JSON
+    select.value = 'json';
+    select.dispatchEvent(new fGemini.w.Event('change', { bubbles: true }));
+    fGemini.clearClipboard();
+    copyBtn.click();
+    const jsonRaw = await waitFor(() => fGemini.getClipboard());
+    const parsed = JSON.parse(jsonRaw);
+    assert.equal(parsed.platform, 'Gemini', 'Gemini JSON export must include platform: "Gemini"');
+
+    // Text
+    select.value = 'txt';
+    select.dispatchEvent(new fGemini.w.Event('change', { bubbles: true }));
+    fGemini.clearClipboard();
+    copyBtn.click();
+    const txt = await waitFor(() => fGemini.getClipboard());
+    assert.match(txt, /^平台:\s*Gemini$/m, 'Gemini Text export must include 平台: Gemini');
+
+    // HTML auto theme uses light fallback + prefers-color-scheme: dark override
+    select.value = 'html';
+    select.dispatchEvent(new fGemini.w.Event('change', { bubbles: true }));
+    fGemini.clearClipboard();
+    copyBtn.click();
+    const html = await waitFor(() => fGemini.getClipboard());
+    assert.match(html, /:root \{ --bg:#fff;[\s\S]*@media \(prefers-color-scheme: dark\) \{ :root \{ --bg:#1a1a1a;/);
+    assert.equal(fGemini.errors.length, 0);
+  } finally {
+    fGemini.cleanup();
+  }
+
+  // 2. Grok HTML auto theme and CSS baseline match Gemini (light fallback + dark media query override)
+  const fGrok = await createFixture({
+    url: 'https://grok.com/c/theme-parity',
+    title: 'Theme Parity - Grok',
+    scriptSrc: grokSrc,
+    html: `<!doctype html><html><head></head><body><main>
+      <div id="response-1" class="message-row items-end" data-message-author-role="user"><div class="message-bubble">Question</div></div>
+      <div id="response-2" class="message-row items-start" data-message-author-role="assistant"><div class="response-content-markdown"><p>Answer</p></div></div>
+    </main></body></html>`,
+  });
+  try {
+    const doc = fGrok.w.document;
+    const styleText = doc.getElementById('gxc-styles').textContent;
+    assert.match(styleText, /\.gxc-bar,\s*\.gxc-toast,\s*\.gxc-progress,\s*\.gxc-overlay,\s*\.gxc-bar\[data-theme="light"\]/, 'Grok CSS baseline must default to light');
+
+    const select = doc.querySelector('.gxc-select');
+    const copyBtn = doc.querySelector('.gxc-btn-primary');
+    select.value = 'html';
+    select.dispatchEvent(new fGrok.w.Event('change', { bubbles: true }));
+    copyBtn.click();
+    const html = await waitFor(() => fGrok.getClipboard());
+    assert.match(html, /:root \{ --bg:#fff;[\s\S]*@media \(prefers-color-scheme: dark\) \{ :root \{ --bg:#0a0a0a;/, 'Grok HTML auto theme must use light fallback with dark media-query override');
+    assert.equal(fGrok.errors.length, 0);
+  } finally {
+    fGrok.cleanup();
+  }
+});
+
+test('Grok Chat Copier removes all UI artifacts and ignores shortcuts on non-Grok X routes', async () => {
+  const f = await createFixture({
+    url: 'https://x.com/i/grok',
+    title: 'Grok / X',
+    scriptSrc: grokSrc,
+    html: `<!doctype html><html><head></head><body><main>
+      <div id="response-1" data-user-message-row=""><div data-message-bubble="" data-testid="user-message">Hi</div></div>
+      <div id="response-2"><div data-message-bubble="" data-testid="assistant-message">Hello</div></div>
+    </main></body></html>`,
+  });
+
+  try {
+    const doc = f.w.document;
+    assert.ok(doc.querySelector('.gxc-bar'));
+
+    // Create overlay, toast, and progress elements on /i/grok
+    doc.querySelector('.gxc-bar button[title="设置"]').click();
+    const toast = doc.createElement('div');
+    toast.className = 'gxc-toast info';
+    doc.body.appendChild(toast);
+    const progress = doc.createElement('div');
+    progress.className = 'gxc-progress';
+    doc.body.appendChild(progress);
+
+    assert.ok(doc.querySelector('.gxc-overlay'));
+    assert.ok(doc.querySelector('.gxc-toast'));
+    assert.ok(doc.querySelector('.gxc-progress'));
+
+    // Navigate to x.com/home -> all UI elements must unmount
+    f.w.history.pushState({}, '', '/home');
+    f.w.dispatchEvent(new f.w.PopStateEvent('popstate'));
+    await waitFor(() => !doc.querySelector('.gxc-bar'));
+    assert.equal(doc.querySelector('.gxc-bar'), null);
+    assert.equal(doc.querySelector('.gxc-overlay'), null);
+    assert.equal(doc.querySelector('.gxc-toast'), null);
+    assert.equal(doc.querySelector('.gxc-progress'), null);
+
+    // Ctrl+Shift+C and Ctrl+Shift+S must be ignored on x.com/home
+    doc.dispatchEvent(new f.w.KeyboardEvent('keydown', { key: 'C', ctrlKey: true, shiftKey: true, bubbles: true }));
+    doc.dispatchEvent(new f.w.KeyboardEvent('keydown', { key: 'S', ctrlKey: true, shiftKey: true, bubbles: true }));
+    await tick(40);
+    assert.equal(f.getClipboard(), '', 'Ctrl+Shift+C must be ignored on x.com/home');
+    assert.equal(f.downloads.length, 0, 'Ctrl+Shift+S must be ignored on x.com/home');
+    assert.equal(f.errors.length, 0);
+  } finally {
+    f.cleanup();
+  }
+
+  // Non-Grok host and twitter.com/home must not mount UI
+  for (const blockedUrl of ['https://twitter.com/home', 'https://example.com/i/grok']) {
+    const fBlocked = await createFixture({
+      url: blockedUrl,
+      scriptSrc: grokSrc,
+      html: `<!doctype html><html><head></head><body><main></main></body></html>`,
+    });
+    try {
+      await tick(50);
+      assert.equal(fBlocked.w.document.querySelector('.gxc-bar'), null, `Grok toolbar must not mount on ${blockedUrl}`);
+      assert.equal(fBlocked.errors.length, 0);
+    } finally {
+      fBlocked.cleanup();
     }
   }
 });

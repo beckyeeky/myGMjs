@@ -3,8 +3,8 @@
 > 一键导出 **Google Gemini** / **Grok** 对话为 Markdown / HTML / JSON / Text / PNG 的油猴脚本
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Gemini](https://img.shields.io/badge/Gemini-v3.4.0-blue.svg)](https://github.com/beckyeeky/myGMjs/tree/main/AI-Chat-Export)
-[![Grok](https://img.shields.io/badge/Grok-v1.4.0-orange.svg)](https://github.com/beckyeeky/myGMjs/tree/main/AI-Chat-Export)
+[![Gemini](https://img.shields.io/badge/Gemini-v3.5.0-blue.svg)](https://github.com/beckyeeky/myGMjs/tree/main/AI-Chat-Export)
+[![Grok](https://img.shields.io/badge/Grok-v1.5.0-orange.svg)](https://github.com/beckyeeky/myGMjs/tree/main/AI-Chat-Export)
 
 本地处理、无后端、不上传对话数据。UI 与功能对齐：顶部工具栏、格式切换、复制/下载、对话大纲与选择性导出、截图、预览、设置面板、快捷键。
 
