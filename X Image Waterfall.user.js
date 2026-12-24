@@ -5,11 +5,15 @@
 // @license      MIT
 // @version      0.11.0
 // @description  面向 Tampermonkey 的 X 图片瀑布流；同推文多图同行仿原生拼接，恢复按需 GraphQL Like，支持一键推送至 Telegram Bot，不拦截 X 启动请求。
+// @homepageURL  https://github.com/beckyeeky/myGMjs
+// @supportURL   https://github.com/beckyeeky/myGMjs/issues
 // @downloadURL  https://raw.githubusercontent.com/beckyeeky/myGMjs/main/X%20Image%20Waterfall.user.js
 // @updateURL    https://raw.githubusercontent.com/beckyeeky/myGMjs/main/X%20Image%20Waterfall.user.js
 // @require      https://raw.githubusercontent.com/beckyeeky/myGMjs/main/dist/x-like-adapter.js
 // @match        https://x.com/*
 // @match        https://twitter.com/*
+// @match        https://pro.x.com/*
+// @match        https://pro.twitter.com/*
 // @grant        GM_openInTab
 // @grant        GM_registerMenuCommand
 // @grant        GM_getValue
@@ -32,6 +36,8 @@
   const groups = new Map();
   const sentTweetIds = new Set();
   const likedTweetIds = new Set();
+  const collectedImages = new WeakSet();
+  const collectedImageSrc = new WeakMap();
   let rows = [];
   let opened = false, auto = false, autoTimer = null, mutationTimer = null, resizeTimer = null, autoBusy = false;
   let previousCount = 0, idleRounds = 0, photoSeq = 0, lastGridWidth = 0, tgReqSeq = 0, toastTimer = null;
@@ -235,14 +241,14 @@
   function statusInfo(href) {
     try {
       const url = new URL(href, location.href);
-      if (url.protocol !== 'https:' || !/^(?:www\.)?(?:x\.com|twitter\.com)$/.test(url.hostname)) return null;
+      if (url.protocol !== 'https:' || !/^(?:(?:www|pro)\.)?(?:x\.com|twitter\.com)$/.test(url.hostname)) return null;
       const match = url.pathname.match(/^\/(?:[^/]+|i\/web)\/status\/(\d{5,25})(?:\/photo\/(\d+))?\/?$/);
       return match ? {id: match[1], href: url.href, photo: !!match[2], photoIndex: match[2] ? Number(match[2]) : 0} : null;
     } catch (_) { return null; }
   }
   function inQuote(node, article) {
     for (let parent = node.parentElement; parent && parent !== article; parent = parent.parentElement) {
-      if (parent.matches('[role="link"], article')) return true;
+      if (parent.matches('[role="link"], article, [data-navigation-stop]')) return true;
     }
     return false;
   }
@@ -256,7 +262,15 @@
       if (main && main.id !== status.id) return null;
       main = status;
     }
-    return main;
+    if (main) return main;
+    // X new x-web frontend omits <time> and places the tweet permalink on an outer [data-href*="/status/"] wrapper.
+    const host = article.closest('[data-href*="/status/"]');
+    const navStop = article.closest('[data-navigation-stop]');
+    if (host && (!navStop || navStop.contains(host))) {
+      const status = statusInfo(host.getAttribute('data-href') || '');
+      if (status && !status.photo) return status;
+    }
+    return null;
   }
   function imageStatus(image, article) {
     if (image.closest('article') !== article) return null;
@@ -269,16 +283,14 @@
     }
     return inQuote(image, article) ? null : mainStatus(article);
   }
-  function currentArticle(id) {
+  function currentLikeButton(id) {
     for (const article of document.querySelectorAll('article')) {
-      if (mainStatus(article)?.id === id) return article;
+      if (mainStatus(article)?.id !== id) continue;
+      const button = [...article.querySelectorAll('[data-testid="like"], [data-engagement-action="like"]')].find(btn =>
+        btn.closest('article') === article && !inQuote(btn, article));
+      if (button) return button;
     }
     return null;
-  }
-  function currentLikeButton(id) {
-    const article = currentArticle(id);
-    return article && [...article.querySelectorAll('[data-testid="like"]')].find(button =>
-      button.closest('article') === article && !inQuote(button, article));
   }
   let lightboxOpen = false;
   let lightboxActivePhoto = null;
@@ -355,7 +367,7 @@
   function canonicalTweetUrl(href) {
     try {
       const url = new URL(href, location.href);
-      if (url.protocol !== 'https:' || !/^(?:www\.)?(?:x\.com|twitter\.com)$/.test(url.hostname)) return null;
+      if (url.protocol !== 'https:' || !/^(?:(?:www|pro)\.)?(?:x\.com|twitter\.com)$/.test(url.hostname)) return null;
       const match = url.pathname.match(/^\/(i\/web|[^/]+)\/status\/(\d{5,25})(?:\/photo\/\d+)?\/?$/);
       return match ? `https://x.com/${match[1]}/status/${match[2]}` : null;
     } catch (_) { return null; }
@@ -1066,53 +1078,61 @@
     mountNew();
   }
   function scan() {
+    if (items.size >= maxItems) return 0;
     let added = 0;
-    document.querySelectorAll('article').forEach(article => {
-      if (items.size >= maxItems) return;
-      article.querySelectorAll('img').forEach(image => {
+    for (const article of document.querySelectorAll('article')) {
+      if (items.size >= maxItems) break;
+      for (const image of article.querySelectorAll('img')) {
+        if (items.size >= maxItems) break;
         const src = image.currentSrc || image.src || '';
-        if (!/^https:\/\/pbs\.twimg\.com\/media\//.test(src)) return;
-        const source = imageStatus(image, article);
-        if (!source) return;
-        const href = source.href;
+        if (collectedImages.has(image) && collectedImageSrc.get(image) === src) continue;
+        if (!/^https:\/\/pbs\.twimg\.com\/media\//.test(src)) continue;
         const key = src.replace(/([?&])name=[^&]*/i, '');
-        if (items.size < maxItems && !items.has(key)) {
-          const ratio = detectImageRatio(image, article);
-          const origAttr = image.getAttribute('data-x-orig-image-url')
-            || image.closest('[data-x-orig-image-url]')?.getAttribute('data-x-orig-image-url')
-            || '';
-          const origSrc = origAttr && /^https:\/\//.test(origAttr) ? origAttr : origMediaURL(src);
-          const photo = {key, src: mediaURL(src), origSrc, href, id: source.id, photoIndex: source.photoIndex, seq: ++photoSeq, ratio, tileEl: null};
-          items.set(key, photo);
-          let group = groups.get(source.id);
-          if (group) {
-            group.photos.push(photo);
-            group.photos.sort((a, b) => (a.photoIndex || 99) - (b.photoIndex || 99) || a.seq - b.seq);
-            group.href = group.photos[0].href;
-            group.dirty = true;
-          } else {
-            group = {
-              id: source.id,
-              href,
-              activePhotoIdx: 0,
-              photos: [photo],
-              mounted: false,
-              dirty: false,
-              row: null,
-              cardEl: null,
-              stripEl: null,
-              prevBtn: null,
-              nextBtn: null,
-              badgeEl: null,
-              likeBtn: null,
-              tgBtn: null
-            };
-            groups.set(source.id, group);
-          }
-          added++;
+        if (items.has(key)) {
+          collectedImages.add(image);
+          collectedImageSrc.set(image, src);
+          continue;
         }
-      });
-    });
+        const source = imageStatus(image, article);
+        if (!source) continue;
+        const href = source.href;
+        const ratio = detectImageRatio(image, article);
+        const origAttr = image.getAttribute('data-x-orig-image-url')
+          || image.closest('[data-x-orig-image-url]')?.getAttribute('data-x-orig-image-url')
+          || '';
+        const origSrc = origAttr && /^https:\/\//.test(origAttr) ? origAttr : origMediaURL(src);
+        const photo = {key, src: mediaURL(src), origSrc, href, id: source.id, photoIndex: source.photoIndex, seq: ++photoSeq, ratio, tileEl: null};
+        items.set(key, photo);
+        collectedImages.add(image);
+        collectedImageSrc.set(image, src);
+        let group = groups.get(source.id);
+        if (group) {
+          group.photos.push(photo);
+          group.photos.sort((a, b) => (a.photoIndex || 99) - (b.photoIndex || 99) || a.seq - b.seq);
+          group.href = group.photos[0].href;
+          group.dirty = true;
+        } else {
+          group = {
+            id: source.id,
+            href,
+            activePhotoIdx: 0,
+            photos: [photo],
+            mounted: false,
+            dirty: false,
+            row: null,
+            cardEl: null,
+            stripEl: null,
+            prevBtn: null,
+            nextBtn: null,
+            badgeEl: null,
+            likeBtn: null,
+            tgBtn: null
+          };
+          groups.set(source.id, group);
+        }
+        added++;
+      }
+    }
     if (opened && added) {
       syncMountedGroups();
       mountNew();
@@ -1121,9 +1141,7 @@
     setCount();
     return added;
   }
-  let pageScrollY = 0;
   function lockBackground() {
-    pageScrollY = window.scrollY || window.pageYOffset || 0;
     document.documentElement.dataset.xWaterfallOpen = '1';
     document.documentElement.classList.add(ID + '-locked');
     document.body.classList.add(ID + '-locked');
@@ -1133,6 +1151,33 @@
     document.documentElement.classList.remove(ID + '-locked');
     document.body.classList.remove(ID + '-locked');
   }
+  const timelineRoot = document.body;
+  const timelineObserverOptions = {childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'srcset']};
+  const timelineObserver = new MutationObserver(records => {
+    if (!opened || items.size >= maxItems) return;
+    if (records.every(r => r.target === host || host.contains(r.target) || panel.contains(r.target))) return;
+    clearTimeout(mutationTimer);
+    mutationTimer = setTimeout(scan, 180);
+  });
+  // 捕获懒加载图片只更新 currentSrc/src 的情况，MutationObserver 不一定收到属性变化。
+  function onMediaLoad(event) {
+    if (!opened || items.size >= maxItems) return;
+    const image = event.target;
+    if (image !== host && image && image.tagName === 'IMG' && !host.contains(image) && !panel.contains(image) && /^https:\/\/pbs\.twimg\.com\/media\//.test(image.currentSrc || image.src || '')) {
+      clearTimeout(mutationTimer);
+      mutationTimer = setTimeout(scan, 60);
+    }
+  }
+  function connectObservers() {
+    timelineObserver.observe(timelineRoot, timelineObserverOptions);
+    document.addEventListener('load', onMediaLoad, true);
+  }
+  function disconnectObservers() {
+    timelineObserver.disconnect();
+    document.removeEventListener('load', onMediaLoad, true);
+    clearTimeout(mutationTimer);
+    mutationTimer = null;
+  }
   function openGallery(value) {
     const next = value ?? !opened;
     if (next === opened) return;
@@ -1140,8 +1185,8 @@
     host.classList.toggle('open', opened);
     panel.classList.toggle('open', opened);
     launch.style.display = opened ? 'none' : '';
-    if (opened) { lockBackground(); scan(); rebuildLayout(); setCount(); }
-    else { closeLightbox({restoreFocus: false}); stopAuto(); unlockBackground(); }
+    if (opened) { lockBackground(); connectObservers(); scan(); rebuildLayout(); setCount(); }
+    else { closeLightbox({restoreFocus: false}); disconnectObservers(); stopAuto(); unlockBackground(); }
   }
   function scrollTimeline() {
     const articles = document.querySelectorAll('article');
@@ -1181,6 +1226,7 @@
     if (!Number.isFinite(value)) return;
     maxItems = Math.max(50, Math.min(1000, Math.round(value)));
     GM_setValue('maxItems', maxItems); setCount();
+    if (opened) scan();
   });
   function isEditableTarget(event) {
     const target = (typeof event.composedPath === 'function' && event.composedPath()[0]) || event.target;
@@ -1223,19 +1269,5 @@
       if (opened && Math.abs(containerWidth() - lastGridWidth) >= 20) rebuildLayout();
     }, 100);
   });
-  const timelineRoot = document.body;
-  new MutationObserver(records => {
-    if (records.every(r => r.target === host || host.contains(r.target) || panel.contains(r.target))) return;
-    clearTimeout(mutationTimer);
-    mutationTimer = setTimeout(scan, 180);
-  }).observe(timelineRoot, {childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'srcset']});
-  // 捕获懒加载图片只更新 currentSrc/src 的情况，MutationObserver 不一定收到属性变化。
-  document.addEventListener('load', event => {
-    const image = event.target;
-    if (image !== host && image && image.tagName === 'IMG' && !host.contains(image) && !panel.contains(image) && /^https:\/\/pbs\.twimg\.com\/media\//.test(image.currentSrc || image.src || '')) {
-      clearTimeout(mutationTimer); mutationTimer = setTimeout(scan, 60);
-    }
-  }, true);
-  scan();
   }
 })();
