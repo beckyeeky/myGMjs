@@ -197,7 +197,7 @@ const adapterTests = [
   }
 ];
 
-async function setupWaterfallTg(html, {gmStore = {}, xhrHandler = null, innerWidth = null, adapter = null} = {}) {
+async function setupWaterfallTg(html, {gmStore = {}, xhrHandler = null, innerWidth = null, adapter = null, open = true, beforeEval = null} = {}) {
   const dom = new JSDOM(`<!doctype html><html><head></head><body>${html}</body></html>`, {
     url: 'https://x.com/home', runScripts: 'outside-only', pretendToBeVisual: true
   });
@@ -214,10 +214,13 @@ async function setupWaterfallTg(html, {gmStore = {}, xhrHandler = null, innerWid
     if (xhrHandler) xhrHandler(opts);
   };
   if (adapter) w.__X_IMAGE_WATERFALL_ACTION__ = {like: async id => { calls.push(id); return adapter(id); }};
+  if (beforeEval) beforeEval(w);
   const source = fs.readFileSync(path.join(root, 'X Image Waterfall.user.js'), 'utf8');
   w.eval(source);
   await tick();
-  (w.document.querySelector('#minis-x-waterfall-host')?.shadowRoot || w.document).querySelector('#minis-x-waterfall-button').click();
+  if (open) {
+    (w.document.querySelector('#minis-x-waterfall-host')?.shadowRoot || w.document).querySelector('#minis-x-waterfall-button').click();
+  }
   return {w, store, xhrCalls, calls, close: () => w.close()};
 }
 
@@ -506,6 +509,145 @@ const stitchTests = [
       assert.equal(e.w.document.documentElement.dataset.xWaterfallOpen, undefined);
       uiRoot(e).querySelector('#minis-x-waterfall-button').click();
       assert.equal(e.w.document.documentElement.dataset.xWaterfallOpen, '1');
+    }
+  },
+  {
+    name: 'closed gallery performs zero timeline scans on init or unrelated mutations and still merges late photos once opened',
+    html: article('bob', '22222', photo('bob', '22222', 'IMG1')),
+    opts: {
+      open: false,
+      innerWidth: 1200,
+      beforeEval(w) {
+        w.__perfStats = {articleQueries: 0, urlCalls: 0};
+        const origQsa = w.document.querySelectorAll.bind(w.document);
+        w.document.querySelectorAll = function(selector, ...rest) {
+          if (selector === 'article') w.__perfStats.articleQueries++;
+          return origQsa(selector, ...rest);
+        };
+        const OrigURL = w.URL;
+        w.URL = function(...args) {
+          w.__perfStats.urlCalls++;
+          return new OrigURL(...args);
+        };
+        w.URL.prototype = OrigURL.prototype;
+      }
+    },
+    async check(e) {
+      const stats = e.w.__perfStats;
+      const launch = uiRoot(e).querySelector('#minis-x-waterfall-button');
+      assert.equal(launch.textContent, '图片瀑布流');
+      assert.equal(stats.articleQueries, 0);
+      assert.equal(stats.urlCalls, 0);
+
+      const bobArticle = e.w.document.querySelector('#bob');
+      const noise = e.w.document.createElement('span');
+      noise.textContent = 'unrelated';
+      bobArticle.append(noise);
+      const existingImg = bobArticle.querySelector('img');
+      existingImg.dispatchEvent(new e.w.Event('load'));
+      await new Promise(resolve => setTimeout(resolve, 260));
+      assert.equal(stats.articleQueries, 0);
+      assert.equal(stats.urlCalls, 0);
+
+      launch.click();
+      assert.equal(stats.articleQueries, 1);
+      let imgs = [...uiRoot(e).querySelectorAll('.minis-x-waterfall-tile img')].map(img => new URL(img.src).pathname);
+      assert.deepEqual(imgs, ['/media/IMG1']);
+
+      const lateLink = e.w.document.createElement('a');
+      lateLink.href = '/bob/status/22222/photo/2';
+      lateLink.innerHTML = `<div data-testid="tweetPhoto">${media('IMG2')}</div>`;
+      bobArticle.append(lateLink);
+      await new Promise(resolve => setTimeout(resolve, 260));
+
+      imgs = [...uiRoot(e).querySelectorAll('.minis-x-waterfall-tile img')].map(img => new URL(img.src).pathname);
+      assert.deepEqual(imgs, ['/media/IMG1', '/media/IMG2']);
+
+      uiRoot(e).querySelector('#minis-x-waterfall-bar .close').click();
+      stats.articleQueries = 0;
+      stats.urlCalls = 0;
+      const noiseAfterClose = e.w.document.createElement('span');
+      noiseAfterClose.textContent = 'after-close';
+      bobArticle.append(noiseAfterClose);
+      existingImg.dispatchEvent(new e.w.Event('load'));
+      await new Promise(resolve => setTimeout(resolve, 260));
+      assert.equal(stats.articleQueries, 0);
+      assert.equal(stats.urlCalls, 0);
+    }
+  },
+  {
+    name: 'open-gallery rescans skip imageStatus() for already-collected images while still collecting recycled img src changes',
+    html: article('alice', '11111', media('A1')) + article('bob', '22222', media('B1')),
+    opts: {innerWidth: 1200},
+    async check(e) {
+      assert.equal(uiRoot(e).querySelectorAll('.minis-x-waterfall-tile').length, 2);
+      let articleQueries = 0, urlCalls = 0;
+      const origQsa = e.w.document.querySelectorAll.bind(e.w.document);
+      e.w.document.querySelectorAll = function(selector, ...rest) {
+        if (selector === 'article') articleQueries++;
+        return origQsa(selector, ...rest);
+      };
+      const OrigURL = e.w.URL;
+      e.w.URL = function(...args) {
+        urlCalls++;
+        return new OrigURL(...args);
+      };
+      e.w.URL.prototype = OrigURL.prototype;
+
+      const noise = e.w.document.createElement('span');
+      noise.textContent = 'unrelated-open';
+      e.w.document.querySelector('#alice').append(noise);
+      await new Promise(resolve => setTimeout(resolve, 260));
+      assert.equal(articleQueries, 1);
+      assert.equal(urlCalls, 0);
+
+      // Upgrading size query param on the same photo key must still skip imageStatus().
+      e.w.document.querySelector('#bob img').src = 'https://pbs.twimg.com/media/B1?format=jpg&name=large';
+      await new Promise(resolve => setTimeout(resolve, 260));
+      assert.equal(urlCalls, 0);
+      assert.equal(uiRoot(e).querySelectorAll('.minis-x-waterfall-tile').length, 2);
+
+      // Recycling an existing <img> node with a brand-new media src must still be collected.
+      e.w.document.querySelector('#alice img').src = 'https://pbs.twimg.com/media/A2?format=jpg&name=small';
+      await new Promise(resolve => setTimeout(resolve, 260));
+      assert.ok(urlCalls > 0);
+      assert.equal(uiRoot(e).querySelectorAll('.minis-x-waterfall-tile').length, 3);
+    }
+  },
+  {
+    name: 'scan stops immediately at maxItems and skips article queries on subsequent mutations and reopen',
+    html: Array.from({length: 30}, (_, i) => article(`u${i}`, String(100000 + i), media(`M${i}_1`) + media(`M${i}_2`))).join(''),
+    opts: {gmStore: {maxItems: 50}, innerWidth: 1200},
+    async check(e) {
+      assert.equal(uiRoot(e).querySelector('#minis-x-waterfall-count').textContent, '50/50 张');
+      assert.equal(uiRoot(e).querySelectorAll('.minis-x-waterfall-tile').length, 50);
+
+      let articleQueries = 0, urlCalls = 0;
+      const origQsa = e.w.document.querySelectorAll.bind(e.w.document);
+      e.w.document.querySelectorAll = function(selector, ...rest) {
+        if (selector === 'article') articleQueries++;
+        return origQsa(selector, ...rest);
+      };
+      const OrigURL = e.w.URL;
+      e.w.URL = function(...args) {
+        urlCalls++;
+        return new OrigURL(...args);
+      };
+      e.w.URL.prototype = OrigURL.prototype;
+
+      const extra = e.w.document.createElement('img');
+      extra.src = 'https://pbs.twimg.com/media/EXTRA?format=jpg&name=small';
+      e.w.document.querySelector('#u0').append(extra);
+      extra.dispatchEvent(new e.w.Event('load'));
+      await new Promise(resolve => setTimeout(resolve, 260));
+      assert.equal(articleQueries, 0);
+      assert.equal(urlCalls, 0);
+
+      uiRoot(e).querySelector('#minis-x-waterfall-bar .close').click();
+      uiRoot(e).querySelector('#minis-x-waterfall-button').click();
+      assert.equal(articleQueries, 0);
+      assert.equal(urlCalls, 0);
+      assert.equal(uiRoot(e).querySelectorAll('.minis-x-waterfall-tile').length, 50);
     }
   }
 ];
