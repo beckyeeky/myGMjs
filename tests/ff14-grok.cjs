@@ -127,7 +127,8 @@ test('FF14 default outputs are not retranslated on later mutations', async () =>
 });
 
 const url = 'https://x.com/i/api/2/grok/translation.json';
-function harness(fetchImpl, lang = 'ja') {
+const SETTINGS_KEY = 'x-grok-visible-translate-settings-v1';
+function harness(fetchImpl, lang = 'ja', storage) {
     function XHR() {}
     XHR.prototype.open = XHR.prototype.send = XHR.prototype.setRequestHeader = function () {};
     const calls = [];
@@ -135,11 +136,24 @@ function harness(fetchImpl, lang = 'ja') {
         calls.push({ input, init, receiver: this });
         return fetchImpl ? fetchImpl(input, init) : Promise.resolve({ ok: true });
     } };
-    vm.runInNewContext(grok, {
+    const context = {
         window: win, Request, XMLHttpRequest: XHR,
-        GM_getValue: () => lang, GM_registerMenuCommand() {},
         console: { log() {}, warn() {} }
-    });
+    };
+    if (baseline) {
+        context.GM_getValue = () => lang;
+        context.GM_registerMenuCommand = () => {};
+    } else if (storage !== null) {
+        context.localStorage = storage ?? {
+            getItem(key) {
+                return key === SETTINGS_KEY && lang != null
+                    ? JSON.stringify({ targetLang: lang })
+                    : null;
+            },
+            setItem() {}
+        };
+    }
+    vm.runInNewContext(grok, context);
     return { win, calls };
 }
 function request(body = '{"dst_lang":"en","text":"hello"}', extra = {}) {
@@ -237,4 +251,22 @@ test('Grok auto mode passes through translation requests untouched', async () =>
     assert.equal(h.calls.length, 1);
     assert.equal(h.calls[0].input, req);
     assert.equal(JSON.parse(await req.text()).dst_lang, 'en');
+});
+
+test('Grok missing, unavailable, throwing, or malformed localStorage falls back to auto', { skip: baseline }, async () => {
+    const cases = [
+        harness(undefined, null),
+        harness(undefined, undefined, null),
+        harness(undefined, undefined, { getItem: () => '', setItem() {} }),
+        harness(undefined, undefined, { getItem: () => '{invalid json', setItem() {} }),
+        harness(undefined, undefined, { getItem: () => '"ja"', setItem() {} }),
+        harness(undefined, undefined, { getItem: () => { throw new Error('storage blocked'); }, setItem() {} }),
+    ];
+    for (const h of cases) {
+        const req = request('{"dst_lang":"en","text":"hello"}');
+        await h.win.fetch(req);
+        assert.equal(h.calls.length, 1);
+        assert.equal(h.calls[0].input, req);
+        assert.equal(JSON.parse(await req.text()).dst_lang, 'en');
+    }
 });
