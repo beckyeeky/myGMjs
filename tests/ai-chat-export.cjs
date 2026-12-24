@@ -63,7 +63,7 @@ function installStrictTrustedTypes(w) {
   };
 }
 
-async function createFixture({ url, html, scriptSrc, title }) {
+async function createFixture({ url, html, scriptSrc, title, gmSetClipboard, clipboardWriteText }) {
   const dom = new JSDOM(html, { url, runScripts: 'outside-only' });
   const w = dom.window;
   if (title) w.document.title = title;
@@ -90,7 +90,17 @@ async function createFixture({ url, html, scriptSrc, title }) {
 
   w.GM_getValue = (k) => store.has(k) ? store.get(k) : undefined;
   w.GM_setValue = (k, v) => { store.set(k, v); };
-  w.GM_setClipboard = (text) => { clipboardText = text; };
+  if (gmSetClipboard === undefined) {
+    w.GM_setClipboard = (text) => { clipboardText = text; };
+  } else if (typeof gmSetClipboard === 'function') {
+    w.GM_setClipboard = gmSetClipboard;
+  }
+  if (clipboardWriteText !== undefined) {
+    Object.defineProperty(w.navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: clipboardWriteText },
+    });
+  }
 
   w.TurndownService = class {
     use() { return this; }
@@ -521,5 +531,115 @@ test('Gemini Chat Copier is disabled on /agent subpages (direct load and SPA nav
     assert.equal(f.errors.length, 0);
   } finally {
     f.cleanup();
+  }
+});
+
+test('Gemini and Grok fall back to navigator.clipboard.writeText and return false on failure without execCommand', async () => {
+  assert.doesNotMatch(geminiSrc, /execCommand/, 'gemini-chat-copier.user.js must not reference execCommand');
+  assert.doesNotMatch(grokSrc, /execCommand/, 'grok-chat-copier.user.js must not reference execCommand');
+
+  const configs = [
+    {
+      name: 'Gemini',
+      url: 'https://gemini.google.com/app/clipboard-fallback',
+      scriptSrc: geminiSrc,
+      prefix: 'gcc',
+      html: `<!doctype html><html><head></head><body><main><div class="conversation-container">
+        <user-query><div class="query-text">Prompt text</div></user-query>
+        <model-response><message-content><div class="markdown markdown-main-panel"><p>Answer text</p></div></message-content></model-response>
+      </div></main></body></html>`,
+    },
+    {
+      name: 'Grok',
+      url: 'https://grok.com/c/clipboard-fallback',
+      scriptSrc: grokSrc,
+      prefix: 'gxc',
+      html: `<!doctype html><html><head></head><body><main>
+        <div id="response-1" class="message-row items-end" data-message-author-role="user"><div class="message-bubble">Prompt text</div></div>
+        <div id="response-2" class="message-row items-start" data-message-author-role="assistant"><div class="response-content-markdown"><p>Answer text</p></div></div>
+      </main></body></html>`,
+    },
+  ];
+
+  const modes = [
+    { label: 'GM_setClipboard absent', gmSetClipboard: null },
+    { label: 'GM_setClipboard throws', gmSetClipboard: () => { throw new Error('GM clipboard blocked'); } },
+  ];
+
+  for (const cfg of configs) {
+    for (const mode of modes) {
+      // 1) navigator.clipboard.writeText fallback succeeds
+      {
+        let fallbackCopied = '';
+        const f = await createFixture({
+          url: cfg.url,
+          scriptSrc: cfg.scriptSrc,
+          html: cfg.html,
+          gmSetClipboard: mode.gmSetClipboard,
+          clipboardWriteText: async (text) => { fallbackCopied = text; },
+        });
+        try {
+          const doc = f.w.document;
+          const appendedTags = [];
+          const toasts = [];
+          const origAppend = doc.body.appendChild.bind(doc.body);
+          doc.body.appendChild = (node) => {
+            if (node?.tagName) appendedTags.push(node.tagName.toLowerCase());
+            if (node?.classList?.contains(`${cfg.prefix}-toast`)) {
+              toasts.push({ className: node.className, text: node.textContent });
+            }
+            return origAppend(node);
+          };
+
+          doc.querySelector(`.${cfg.prefix}-btn-primary`).click();
+          const copied = await waitFor(() => fallbackCopied);
+          assert.match(copied, /Prompt text/, `${cfg.name} (${mode.label}) should copy prompt via navigator.clipboard.writeText`);
+          assert.match(copied, /Answer text/, `${cfg.name} (${mode.label}) should copy answer via navigator.clipboard.writeText`);
+          assert.ok(toasts.some(t => t.className.includes('success')), `${cfg.name} (${mode.label}) should show success toast`);
+          assert.equal(appendedTags.includes('textarea'), false, `${cfg.name} (${mode.label}) must not append textarea`);
+          assert.equal(f.errors.length, 0);
+        } finally {
+          f.cleanup();
+        }
+      }
+
+      // 2) navigator.clipboard.writeText also fails -> returns false and shows error toast
+      {
+        let writeAttempted = false;
+        const f = await createFixture({
+          url: cfg.url,
+          scriptSrc: cfg.scriptSrc,
+          html: cfg.html,
+          gmSetClipboard: mode.gmSetClipboard,
+          clipboardWriteText: async () => {
+            writeAttempted = true;
+            throw new Error('Clipboard API denied');
+          },
+        });
+        try {
+          const doc = f.w.document;
+          const appendedTags = [];
+          const toasts = [];
+          const origAppend = doc.body.appendChild.bind(doc.body);
+          doc.body.appendChild = (node) => {
+            if (node?.tagName) appendedTags.push(node.tagName.toLowerCase());
+            if (node?.classList?.contains(`${cfg.prefix}-toast`)) {
+              toasts.push({ className: node.className, text: node.textContent });
+            }
+            return origAppend(node);
+          };
+
+          doc.querySelector(`.${cfg.prefix}-btn-primary`).click();
+          const errToast = await waitFor(() => toasts.find(t => t.className.includes('error')));
+          assert.equal(writeAttempted, true, `${cfg.name} (${mode.label}) should attempt navigator.clipboard.writeText`);
+          assert.ok(errToast, `${cfg.name} (${mode.label}) should show error toast when copyToClipboard returns false`);
+          assert.match(errToast.text, /复制失败/);
+          assert.equal(appendedTags.includes('textarea'), false, `${cfg.name} (${mode.label}) must not append textarea on failure`);
+          assert.equal(f.errors.length, 0);
+        } finally {
+          f.cleanup();
+        }
+      }
+    }
   }
 });

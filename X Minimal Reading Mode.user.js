@@ -2,7 +2,7 @@
 // @name         X Minimal Reading Mode (x–minimal)
 // @name:zh-CN   X 极简阅读模式 (x–minimal)
 // @namespace    https://github.com/beckyeeky/myGMjs
-// @version      1.0.4-mygmjs.4
+// @version      1.0.4-mygmjs.5
 // @description  Restyles X (Twitter) as one quiet column in dark or light with words in place of icons; conflict-safe Firefox/Tampermonkey fork of os6/x-minimal.
 // @description:zh-CN 将 X (Twitter) 重排为安静的单栏极简阅读视图（文字替代图标）；面向 Firefox + Tampermonkey 的 os6/x-minimal 防冲突适配版。
 // @author       Cody Collier (original); beckyeeky (userscript fork)
@@ -6635,13 +6635,6 @@ mark { background: none; color: inherit; text-decoration: underline; text-underl
       await navigator.clipboard.writeText(text);
       copied = true;
     } catch {
-      const ta = document.createElement("textarea");
-      ta.value = text;
-      ta.style.cssText = "position:fixed;opacity:0";
-      document.documentElement.append(ta);
-      ta.select();
-      copied = document.execCommand("copy");
-      ta.remove();
     }
     if (!copied) {
       const a = document.createElement("a");
