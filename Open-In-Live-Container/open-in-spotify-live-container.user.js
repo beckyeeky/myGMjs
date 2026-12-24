@@ -1,26 +1,33 @@
 // ==UserScript==
 // @name         Open in Spotify Live Container (Improved)
-// @version      1.1.0
+// @version      1.2.0
 // @author       aazz18 + nathandaven (improved by beckyeeky)
 // @match        *://*.spotify.com/*
 // @run-at       document-start
-// @downloadURL  https://github.com/beckyeeky/Open-In-Live-Container/raw/main/open-in-spotify-live-container.user.js
-// @updateURL    https://github.com/beckyeeky/Open-In-Live-Container/raw/main/open-in-spotify-live-container.user.js
-// @homepage     https://github.com/beckyeeky/Open-In-Live-Container
+// @downloadURL  https://raw.githubusercontent.com/beckyeeky/myGMjs/main/Open-In-Live-Container/open-in-spotify-live-container.user.js
+// @updateURL    https://raw.githubusercontent.com/beckyeeky/myGMjs/main/Open-In-Live-Container/open-in-spotify-live-container.user.js
+// @homepageURL  https://github.com/beckyeeky/myGMjs/tree/main/Open-In-Live-Container
+// @supportURL   https://github.com/beckyeeky/myGMjs/issues
 // ==/UserScript==
 
 /**
  * 改进内容 (v1.1.0):
- * 1. 使用 decodeURIComponent 替代已弃用的 unescape()
+ * 1. 使用 TextEncoder 替代已弃用的 unescape()
  * 2. 添加错误处理和 try-catch
  * 3. 添加 SPA 路由监听
  * 4. 优化路径构建
  */
 
-// 编码字符串为 base64 (修复: 使用标准 API)
+// 编码字符串为 base64 (标准 UTF-8 转二进制字符串，兼容非 ASCII 字符)
 function utf8_to_b64(str) {
   try {
-    return window.btoa(decodeURIComponent(encodeURIComponent(str)));
+    if (!str) return null;
+    const bytes = new TextEncoder().encode(str);
+    let binary = '';
+    for (let i = 0; i < bytes.length; i++) {
+      binary += String.fromCharCode(bytes[i]);
+    }
+    return window.btoa(binary);
   } catch (e) {
     console.error('[OpenInSpotify] Base64 encoding failed:', e);
     return null;
@@ -31,12 +38,18 @@ function openInSpotify() {
   try {
     // 排除 iframe
     if (window.self !== window.top) return;
-    
+
+    // 仅处理播放/内容子域，排除 accounts/support/artists 等页面
+    const host = window.location.hostname.toLowerCase();
+    if (host !== "open.spotify.com" && host !== "play.spotify.com") return;
+
     // 排除重定向页面
     if (window.location.pathname === "/redirect") return;
 
-    // 构建 spotify URI
-    const path = window.location.pathname.slice(1);
+    // 构建 spotify URI (去除 /intl-xx/ 语言前缀)
+    const path = window.location.pathname
+      .replace(/^\/intl-[a-z0-9-]+(?=\/|$)/i, "")
+      .replace(/^\//, "");
     const search = window.location.search;
     const hash = window.location.hash;
     

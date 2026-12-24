@@ -3,12 +3,15 @@
 // @namespace    https://github.com/beckyeeky/myGMjs
 // @author       beckyeeky
 // @license      MIT
+// @homepageURL  https://github.com/beckyeeky/myGMjs
+// @supportURL   https://github.com/beckyeeky/myGMjs/issues
 // @updateURL    https://raw.githubusercontent.com/beckyeeky/myGMjs/main/bilibili-comment-export-markdown-ios.user.js
 // @downloadURL  https://raw.githubusercontent.com/beckyeeky/myGMjs/main/bilibili-comment-export-markdown-ios.user.js
-// @version      1.1.1
+// @version      1.2.0
 // @description  导出当前 B 站视频全部评论及楼中楼为 Markdown；原生嵌入视频工具栏（移动端/无工具栏时自动回退悬浮按钮），针对 iPhone/iPad Safari 优化并优先调出系统分享/存储。
 // @match        https://www.bilibili.com/video/*
 // @match        https://www.bilibili.com/list/*
+// @match        https://m.bilibili.com/video/*
 // @grant        none
 // @run-at       document-idle
 // ==/UserScript==
@@ -42,7 +45,12 @@
     return (document.querySelector('h1')?.textContent || document.title || 'B站视频')
       .replace(/_哔哩哔哩_bilibili$/i, '').replace(/[\\/:*?"<>|]+/g, '_').trim().slice(0, 100) || 'B站视频';
   }
-  function bvid() { return location.pathname.match(/\/video\/(BV[\w]+)/i)?.[1]; }
+  function bvid() {
+    const fromPath = location.pathname.match(/\/video\/(BV[\w]+)/i)?.[1];
+    if (fromPath) return fromPath;
+    const fromQuery = new URLSearchParams(location.search).get('bvid');
+    return fromQuery && /^BV[\w]+$/i.test(fromQuery) ? fromQuery : undefined;
+  }
   function clean(v) { return String(v || '').replace(/\s+/g, ' ').trim(); }
   function esc(v) { return clean(v).replace(/([\\`*_{}\[\]<>])/g, '\\$1'); }
   function date(ts) { return ts ? new Date(ts * 1000).toLocaleString('zh-CN', { hour12: false }) : ''; }
@@ -70,21 +78,24 @@
   async function meta() {
     const state = window.__INITIAL_STATE__ || {};
     const bv = bvid();
-    const stateBv = state.bvid || state.videoData?.bvid;
-    const aid = state.aid || state.videoData?.aid || state.videoData?.stat?.aid;
+    const stateBv = state.bvid || state.videoData?.bvid || state.video?.viewInfo?.bvid || state.video?.bvid;
+    const aid = state.aid || state.videoData?.aid || state.videoData?.stat?.aid || state.video?.viewInfo?.aid || state.video?.avid;
     if (aid && (!bv || !stateBv || stateBv === bv)) return Number(aid);
     if (!bv) throw new Error('未识别到视频 BV 号');
     return Number((await api(`https://api.bilibili.com/x/web-interface/view?bvid=${encodeURIComponent(bv)}`)).aid);
   }
   async function mainReplies(oid) {
-    const out = []; let pn = 1;
+    const out = [], seen = new Set(); let next = 0;
     for (;;) {
       toast(`正在读取主评论：${out.length} 条…`);
-      const u = new URL('https://api.bilibili.com/x/v2/reply');
-      Object.entries({ type: 1, oid, pn, ps: 20, sort: 0, nohot: 1 }).forEach(([k,v]) => u.searchParams.set(k,v));
-      const a = (await api(u)).replies || [];
-      if (!a.length) break; out.push(...a);
-      if (a.length < 20) break; pn++; await sleep(DELAY);
+      const u = new URL('https://api.bilibili.com/x/v2/reply/main');
+      Object.entries({ type: 1, oid, mode: 2, next, ps: 20 }).forEach(([k,v]) => u.searchParams.set(k,v));
+      const d = await api(u);
+      const a = d.replies || [];
+      for (const x of a) if (x?.rpid && !seen.has(x.rpid)) { seen.add(x.rpid); out.push(x); }
+      const cursor = d.cursor || {};
+      if (cursor.is_end || !a.length || cursor.next == null || cursor.next === next) break;
+      next = cursor.next; await sleep(DELAY);
     }
     return out;
   }
@@ -104,7 +115,7 @@
     const user = esc(r.member?.uname || r.member?.name || '匿名用户');
     const text = esc(r.content?.message || '');
     const info = [date(r.ctime), r.like ? `👍 ${r.like}` : ''].filter(Boolean).join(' · ');
-    const target = clean(r.reply_control?.reply_control?.location || '');
+    const target = clean(r.reply_control?.location || '');
     return `${prefix}**${user}**${target ? ` → ${esc(target)}` : ''}${info ? `  \n${prefix}> ${info}` : ''}  \n${prefix}${text}`;
   }
   async function exportMarkdown() {
