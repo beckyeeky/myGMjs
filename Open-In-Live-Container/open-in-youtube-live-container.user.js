@@ -12,11 +12,12 @@
 // ==/UserScript==
 
 /**
- * 改进内容 (v1.1.0):
+ * 改进内容 (v1.1.0 – v1.2.0):
  * 1. 使用 TextEncoder 替代已弃用的 unescape()
  * 2. 添加错误处理和 try-catch
  * 3. 添加 SPA 路由监听
  * 4. 优化路径构建
+ * 5. v1.2.0: 支持 youtu.be 短链与 UTF-8 查询，跳过 Music/Studio/登录页
  */
 
 // 编码字符串为 base64 (标准 UTF-8 转二进制字符串，兼容非 ASCII 字符)

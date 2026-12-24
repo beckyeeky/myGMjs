@@ -18,13 +18,14 @@
 // THANKS TO https://gist.github.com/ryuya0124/e6e59ceba8f03bf40f3b5accedc52e44 for the original code.
 
 /**
- * 改进内容 (v1.1.0):
+ * 改进内容 (v1.1.0 – v1.1.2):
  * 1. 使用 TextEncoder 替代已弃用的 unescape()
  * 2. 添加 SPA 路由监听，解决 Twitter 页面切换不触发的问题
  * 3. 添加错误处理和 try-catch
  * 4. 修复正则匹配的 null 检查
  * 5. 使用 URLSearchParams 替代字符串替换
  * 6. 添加 @run-at document-start 优化加载时机
+ * 7. v1.1.2: 支持 /i/status、保留路径过滤及 UTF-8 搜索词
  */
 
 // 编码字符串为 base64 (标准 UTF-8 转二进制字符串，兼容非 ASCII 字符)

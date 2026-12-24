@@ -11,7 +11,7 @@
 | 平台 | 脚本 | 匹配域名 |
 |------|------|----------|
 | **Gemini** | [`gemini-chat-copier.user.js`](./gemini-chat-copier.user.js) | `gemini.google.com` |
-| **Grok** | [`grok-chat-copier.user.js`](./grok-chat-copier.user.js) | `grok.com` / `grok.x.ai` / `x.com/i/grok` |
+| **Grok** | [`grok-chat-copier.user.js`](./grok-chat-copier.user.js) | `grok.com` / `grok.x.ai` / `x.com/i/grok` / `twitter.com/i/grok` |
 
 ---
 
@@ -47,7 +47,7 @@
    [Markdown ▼] [📋 Copy] [💾 Save] [☰] [📷] [👁] [⚙️] [📌/▲]
    ```
 
-3. 选择导出格式，点击 **Copy** 或 **Save** 导出完整对话，点击大纲图标 **☰** 按关键字搜索、跳转并勾选部分轮次选择性导出；点击右侧固定/折叠按钮可在自动隐藏与手动折叠之间切换
+3. 选择导出格式，点击 **Copy** 或 **Save** 导出完整对话，点击大纲图标 **☰** 按关键字搜索、跳转并勾选部分轮次选择性导出；导出进行中可在顶部进度条点击「取消」或按 `Esc` 中断并恢复滚动位置；点击右侧按钮可在自动隐藏 → 固定展开 → 手动折叠 → 恢复自动隐藏之间可逆切换
 
 ---
 
@@ -65,18 +65,19 @@
 
 ### 核心特性
 
+- **统一导出任务控制与取消** — 复制、下载、大纲加载、截图与预览互斥保护；进度条内置「取消」按钮并支持按 `Esc` 中断任务与恢复滚动位置，SPA 路由切换时自动静默取消，所有弹窗支持 `Esc` 关闭并清理监听
 - **自动滚动加载** — 导出前自动向上滚动，尽量加载完整历史
 - **对话大纲与选择性导出** — 搜索过滤对话轮次、一键跳转定位原消息，勾选子集后复制/下载/预览（支持 MD / HTML / JSON / Text）
 - **LaTeX 公式保留** — 从 KaTeX `annotation` 提取原始公式 → `$...$` / `$$...$$`
 - **代码块语言标注** — 自动识别语言并写入围栏
 - **引用标记清理** — 可选清理 cite / 脚注残留
 - **思考过程导出** — 可选保留 Gemini Thinking / Grok Think Mode 推理过程（Markdown / HTML 折叠块、JSON `thinking` 字段、纯文本 `[Thinking]` 区块）
-- **YAML Front Matter** — Markdown 头部元数据
+- **YAML Front Matter 与平台元数据对齐** — Markdown / JSON / Text 统一包含 `platform` 字段（如 `platform: Gemini`）与明暗主题基线对齐
 - **预览** — 导出前确认内容
 - **设置持久化** — `GM_setValue` / `localStorage`
 - **黑白主题适配** — 自动检测页面主题/背景亮度并实时跟随切换，支持手动指定浅色/深色
-- **工具栏自动隐藏与折叠** — 默认贴顶收起为小把手、悬停展开；支持固定展开后一键手动折叠或常驻展开
-- **快捷键** — `Ctrl/Cmd + Shift + C` 复制，`Ctrl/Cmd + Shift + S` 下载
+- **工具栏自动隐藏、可逆固定与无障碍** — 默认贴顶显示 28px 高可读 `Export` 把手（支持悬停、点击及键盘焦点展开），支持自动隐藏 → 固定展开 → 手动折叠 → 恢复自动隐藏的完整循环；窄屏自动换行，全部控件配备 `aria-label` 与 `:focus-visible` 焦点样式
+- **快捷键** — `Ctrl/Cmd + Shift + C` 复制，`Ctrl/Cmd + Shift + S` 下载，`Esc` 关闭弹窗或取消运行中的导出任务
 
 ### 设置面板
 

@@ -1,24 +1,30 @@
 # Open-In-Live-Container (Improved)
 
-A userscript fork of [Open-In-Apollo](https://github.com/AnthonyGress/Open-In-Apollo) by Anthony Gress to support Apollo running within [Live Container](https://github.com/AnthonyGress/Open-In-Apollo). 
+A userscript fork of [Open-In-Apollo](https://github.com/AnthonyGress/Open-In-Apollo) by Anthony Gress to support Apollo running within [Live Container](https://github.com/khanhduytran0/LiveContainer). 
 
 This improved version fixes critical issues and adds SPA (Single Page Application) support for Twitter, YouTube, Instagram, Reddit, and Spotify.
 
-## ✨ Improvements (v1.1.0)
+## ✨ Improvements (v1.1.0 – v1.2.0)
 
 ### Bug Fixes
 - ✅ **Fixed deprecated API**: Replaced `unescape()` with `TextEncoder` (standard API)
 - ✅ **Fixed SPA navigation**: Added `MutationObserver` to detect URL changes in single-page apps
 - ✅ **Fixed potential crashes**: Added null checks for regex matches
 - ✅ **Fixed variable leak**: Added proper variable declarations
-- ✅ **Fixed Instagram meta tag fallback**: Graceful handling when meta tags are missing
+- ✅ **Fixed Instagram meta tag fallback**: Graceful handling when meta tags are missing and login/challenge walls are skipped
 
 ### Enhancements
 - ✅ **Error handling**: Added comprehensive try-catch blocks with console logging
 - ✅ **URL parsing**: Replaced fragile string manipulation with `URLSearchParams`
 - ✅ **Performance**: Added `@run-at document-start` for faster execution
-- ✅ **Debugging**: Added console logs for troubleshooting
-- ✅ **Reserved path filtering**: Better user profile detection (Twitter)
+- ✅ **Route coverage (v1.1.x–v1.2.0)**:
+  - **Twitter/X (`v1.1.2`)**: supports `/i/status`, reserved path filtering, and UTF-8 search queries
+  - **Apollo / Reddit (`v1.2.0`)**: supports modern Reddit subdomains, `/new/`, share links, and exclusions
+  - **YouTube (`v1.2.0`)**: supports `youtu.be` short links, UTF-8 queries, and skips Music / Studio / auth routes
+  - **Instagram (`v1.1.1`)**: reads meta tag with UTF-8 fallback and skips login walls
+  - **Spotify (`v1.2.0`)**: strips `/intl-xx/` locale prefix and ignores non-player subdomains
+  - **PixEz (`v1.0.4`)**: supports `/en/` prefixes, trailing slashes, and subpaths
+- ✅ **Offline regression tests**: covered by `tests/open-in-live-container.cjs` and `Open-In-Live-Container/tests/twitter.cjs`
 
 ## Supported Apps
 
