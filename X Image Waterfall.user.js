@@ -806,9 +806,7 @@
     setCount();
     return added;
   }
-  let pageScrollY = 0;
   function lockBackground() {
-    pageScrollY = window.scrollY || window.pageYOffset || 0;
     document.documentElement.dataset.xWaterfallOpen = '1';
     document.documentElement.classList.add(ID + '-locked');
     document.body.classList.add(ID + '-locked');
