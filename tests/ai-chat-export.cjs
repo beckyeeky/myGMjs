@@ -5,6 +5,7 @@ const path = require('node:path');
 const { JSDOM } = require('jsdom');
 
 const root = path.resolve(__dirname, '..');
+const coreSrc = fs.readFileSync(path.join(root, 'dist', 'ai-chat-export-core.js'), 'utf8');
 const geminiSrc = fs.readFileSync(path.join(root, 'AI-Chat-Export', 'gemini-chat-copier.user.js'), 'utf8');
 const grokSrc = fs.readFileSync(path.join(root, 'AI-Chat-Export', 'grok-chat-copier.user.js'), 'utf8');
 
@@ -112,6 +113,7 @@ async function createFixture({ url, html, scriptSrc, title }) {
   });
 
   const restoreTT = installStrictTrustedTypes(w);
+  w.eval(coreSrc);
   w.eval(scriptSrc);
   await tick(40);
 
@@ -521,5 +523,25 @@ test('Gemini Chat Copier is disabled on /agent subpages (direct load and SPA nav
     assert.equal(f.errors.length, 0);
   } finally {
     f.cleanup();
+  }
+});
+
+test('Shared core @require header and idempotency guard', async () => {
+  const coreUrlRe = /\/\/\s*@require\s+https:\/\/raw\.githubusercontent\.com\/beckyeeky\/myGMjs\/main\/dist\/ai-chat-export-core\.js\b/;
+  assert.match(geminiSrc, coreUrlRe, 'Gemini userscript must @require dist/ai-chat-export-core.js');
+  assert.match(grokSrc, coreUrlRe, 'Grok userscript must @require dist/ai-chat-export-core.js');
+
+  const dom = new JSDOM('<!doctype html><html><head></head><body></body></html>', {
+    url: 'https://gemini.google.com/app/idempotency',
+    runScripts: 'outside-only',
+  });
+  try {
+    dom.window.eval(coreSrc);
+    const firstRef = dom.window.__AI_CHAT_EXPORT_CORE__;
+    assert.equal(typeof firstRef?.mount, 'function');
+    dom.window.eval(coreSrc);
+    assert.strictEqual(dom.window.__AI_CHAT_EXPORT_CORE__, firstRef, 'Core factory must be idempotent');
+  } finally {
+    dom.window.close();
   }
 });

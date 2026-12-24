@@ -2,7 +2,7 @@
 // @name         Grok Chat Copier - 一键复制对话
 // @name:zh-CN   Grok 对话一键复制助手
 // @namespace    https://github.com/beckyeeky/AI-Chat-Export
-// @version      1.2.0
+// @version      1.2.1
 // @author       AI-Chat-Export
 // @description  Export Grok conversations as Markdown/HTML/JSON/TXT/PNG. Auto-scroll, LaTeX, code blocks, tables, settings, preview.
 // @description:zh-CN 一键导出 Grok 对话为 Markdown/HTML/JSON/TXT/截图，支持设置/预览/自动滚动
@@ -20,78 +20,48 @@
 // @require      https://cdn.jsdelivr.net/npm/turndown@7.2.0/dist/turndown.js
 // @require      https://cdn.jsdelivr.net/npm/turndown-plugin-gfm@1.0.2/dist/turndown-plugin-gfm.js
 // @require      https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js
+// @require      https://raw.githubusercontent.com/beckyeeky/myGMjs/main/dist/ai-chat-export-core.js
 // ==/UserScript==
 
 (function () {
   'use strict';
 
-  // ===============================================================
-  //  日志
-  // ===============================================================
-  const LOG = '🚀 [GrokCopier]';
-  const log = (...a) => console.log(LOG, ...a);
-  const warn = (...a) => console.warn(LOG, ...a);
+  const core = globalThis.__AI_CHAT_EXPORT_CORE__;
+  if (!core || typeof core.mount !== 'function') {
+    console.warn('🚀 [GrokCopier]', 'Shared core not loaded!');
+    return;
+  }
+
+  const { cleanNBSP, stripCites, cleanupMD } = core;
+
+  const normalizeText = (t) => cleanNBSP(t || '')
+    .replace(/\r\n/g, '\n')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 
   // ===============================================================
-  //  常量
+  //  Turndown 平台规则
   // ===============================================================
-  const SCROLL_INTERVAL = 120;
-  const SCROLL_SETTLE   = 450;
-  const MAX_SCROLL      = 100;
-  const STABLE_NEEDED   = 3;
-  const STORE_PREFIX    = 'gxc_';
-
-  // ===============================================================
-  //  设置存储 (GM_getValue / GM_setValue)
-  // ===============================================================
-  const DEFAULTS = {
-    exportFormat:    'md',           // md | html | json | txt
-    filenameFormat:  '{date}_{title}',
-    qLabel:          '## 🧑 Q:',
-    aLabel:          '## 🤖 A:',
-    yamlFrontMatter: true,
-    stripCitations:  true,
-    autoScroll:      true,
-    includeMeta:     true,
-    showPreview:     false,
-    theme:           'auto',         // auto | light | dark
-    toolbarMode:     'auto-hide',    // auto-hide | collapsible | always
-    toolbarCollapsed: false,
+  const extractCodeLangLabel = (node) => {
+    if (!node || !node.querySelector) return '';
+    const selectors = [
+      '.text-xs', '[class*="language"]', '[data-language]',
+      '.code-block-decoration span', '[class*="code-info"]'
+    ];
+    for (const sel of selectors) {
+      try {
+        const el = node.querySelector(sel);
+        const t = (el?.textContent || '').trim();
+        if (t && t.length <= 24 && /^[A-Za-z][\w+#.\- ]*$/.test(t) && !/copy|wrap|download|复制/i.test(t)) {
+          return t.replace(/\s+/g, '');
+        }
+      } catch { /* ignore invalid selectors */ }
+    }
+    return '';
   };
 
-  const getSetting = (key) => {
-    try {
-      const v = typeof GM_getValue !== 'undefined' ? GM_getValue(STORE_PREFIX + key) : localStorage.getItem(STORE_PREFIX + key);
-      if (v === undefined || v === null) return DEFAULTS[key];
-      return JSON.parse(v);
-    } catch { return DEFAULTS[key]; }
-  };
-  const setSetting = (key, val) => {
-    try {
-      const s = JSON.stringify(val);
-      if (typeof GM_setValue !== 'undefined') GM_setValue(STORE_PREFIX + key, s);
-      else localStorage.setItem(STORE_PREFIX + key, s);
-    } catch (e) { warn('setSetting failed:', e); }
-  };
-  const getAllSettings = () => {
-    const out = {};
-    for (const k of Object.keys(DEFAULTS)) out[k] = getSetting(k);
-    return out;
-  };
-
-  // ===============================================================
-  //  Turndown 初始化
-  // ===============================================================
-  let turndownService = null;
-
-  const initTurndown = () => {
-    if (typeof TurndownService === 'undefined') { warn('TurndownService not loaded!'); return null; }
-    const td = new TurndownService({
-      headingStyle: 'atx', codeBlockStyle: 'fenced', bulletListMarker: '-',
-      emDelimiter: '*', strongDelimiter: '**', linkStyle: 'inlined',
-    });
-    if (typeof TurndownPluginGfm !== 'undefined') td.use(TurndownPluginGfm);
-
+  const configureTurndown = (td) => {
     // 代码块
     td.addRule('grokCodeBlock', {
       filter: (n) => {
@@ -173,57 +143,7 @@
       filter: (n) => n.tagName === 'INPUT' || n.tagName === 'TEXTAREA' || n.tagName === 'SELECT',
       replacement: () => ''
     });
-
-    return td;
   };
-
-  const extractCodeLangLabel = (node) => {
-    if (!node || !node.querySelector) return '';
-    const selectors = [
-      '.text-xs', '[class*="language"]', '[data-language]',
-      '.code-block-decoration span', '[class*="code-info"]'
-    ];
-    for (const sel of selectors) {
-      try {
-        const el = node.querySelector(sel);
-        const t = (el?.textContent || '').trim();
-        if (t && t.length <= 24 && /^[A-Za-z][\w+#.\- ]*$/.test(t) && !/copy|wrap|download|复制/i.test(t)) {
-          return t.replace(/\s+/g, '');
-        }
-      } catch { /* ignore invalid selectors */ }
-    }
-    return '';
-  };
-
-  // ===============================================================
-  //  文本清理
-  // ===============================================================
-  const cleanNBSP = (t) => (t || '')
-    .replace(/[\u00A0\u2007\u202F\u2060]/g, ' ')
-    .replace(/\u00AD/g, '')
-    .replace(/\u200B/g, '')
-    .replace(/[\u200C\u200D]/g, '');
-
-  const stripCites = (t) => (t || '')
-    .replace(/\[cite_start\]/gi, '')
-    .replace(/\[cite:\s*[\d,\s]+\]/gi, '')
-    .replace(/【\d+†[^】]*】/g, '')
-    .replace(/\[\d+\](?=\s|$)/g, '')
-    .trim();
-
-  const cleanupMD = (md) => (md || '')
-    .replace(/\n{4,}/g, '\n\n\n')
-    .replace(/\n\n+(?=- |\d+\. )/g, '\n')
-    .replace(/\n{2,}```/g, '\n\n```')
-    .replace(/```\n{2,}/g, '```\n')
-    .replace(/[ \t]+$/gm, '')
-    .trim();
-
-  const normalizeText = (t) => cleanNBSP(t || '')
-    .replace(/\r\n/g, '\n')
-    .replace(/[ \t]+\n/g, '\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
 
   // ===============================================================
   //  DOM 查找 — Grok
@@ -337,7 +257,6 @@
     const closestStart = root.closest?.('.items-start, [class*="items-start"]');
 
     if (closestEnd && (!closestStart || closestEnd.contains(closestStart) || !closestStart.contains(closestEnd))) {
-      // 更靠近 items-end 倾向 user
       if (root.matches?.('.items-end, [class*="items-end"]') || root.querySelector?.('.message-bubble.bg-surface-l1, [class*="bg-surface"]')) {
         return 'user';
       }
@@ -366,7 +285,6 @@
     // 文本较短且无 markdown 结构 → 更像用户
     const text = (root.textContent || '').trim();
     if (text.length > 0 && text.length < 400 && !root.querySelector?.('pre, h1, h2, h3, ul, ol, table')) {
-      // 若前一条/布局像靠右
       const rect = root.getBoundingClientRect?.();
       const vw = window.innerWidth || 1200;
       if (rect && rect.left > vw * 0.35) return 'user';
@@ -376,15 +294,13 @@
   };
 
   /** 清理克隆节点中的 UI 元素 */
-  const prepareContentNode = (node) => {
+  const prepareContentNode = (node, warn) => {
     if (!node) return null;
     const clone = node.cloneNode(true);
     try {
       clone.querySelectorAll(NON_CONTENT_SEL).forEach(el => {
-        // 保留有实质内容的 img 外层里的东西时仍清理 button
         el.remove();
       });
-      // 清理建议回复 / 角落图标组
       clone.querySelectorAll('[class*="lucide-corner"], [class*="suggestion"]').forEach(el => el.remove());
     } catch (e) { warn('prepareContentNode cleanup:', e); }
     return clone;
@@ -409,30 +325,29 @@
     return root;
   };
 
-  const extractUserText = (root) => {
+  const extractUserText = (root, warn) => {
     const content = getContentNode(root);
-    const clone = prepareContentNode(content);
+    const clone = prepareContentNode(content, warn);
     if (!clone) return '';
-    // 用户消息优先纯文本，保留换行
     clone.querySelectorAll('br').forEach(b => b.replaceWith('\n'));
     return normalizeText(clone.innerText || clone.textContent || '');
   };
 
-  const extractAssistantHTML = (root) => {
+  const extractAssistantHTML = (root, warn) => {
     const content = getContentNode(root);
-    const clone = prepareContentNode(content);
+    const clone = prepareContentNode(content, warn);
     if (!clone) return '';
     return clone;
   };
 
-  const extractAssistantText = (root, td) => {
-    const clone = extractAssistantHTML(root);
+  const extractAssistantText = (root, td, getSetting, warn) => {
+    const clone = extractAssistantHTML(root, warn);
     if (!clone) return '';
     if (typeof clone === 'string') return clone;
     if (td) {
       try {
         let md = td.turndown(clone);
-        if (getSetting('stripCitations')) md = stripCites(md);
+        if (getSetting('stripCitations')) md = stripCites(md, [/\[\d+\](?=\s|$)/g]);
         return cleanupMD(md);
       } catch (e) { warn('Turndown failed:', e); }
     }
@@ -456,7 +371,6 @@
         }
         pendingUser = root;
       } else {
-        // assistant / message
         if (pendingUser) {
           turns.push({ userEl: pendingUser, modelEl: root });
           pendingUser = null;
@@ -480,19 +394,14 @@
     return turns;
   };
 
-  const extractAllTurns = () => {
-    const turns = findTurns();
-    return turns.map(t => ({
-      user: extractUserText(t.userEl),
-      model: extractAssistantText(t.modelEl, turndownService),
-      modelHTML: t.modelEl ? extractAssistantHTML(t.modelEl) : null,
+  const extractTurns = ({ turndownService, getSetting, warn }) =>
+    findTurns().map(t => ({
+      user: extractUserText(t.userEl, warn),
+      model: extractAssistantText(t.modelEl, turndownService, getSetting, warn),
+      modelHTML: t.modelEl ? extractAssistantHTML(t.modelEl, warn) : null,
     })).filter(t => t.user || t.model);
-  };
 
-  // ===============================================================
-  //  格式生成器
-  // ===============================================================
-  const getTitle = () => {
+  const getTitle = ({ turns, extractAllTurns } = {}) => {
     let title = (document.title || '').trim();
     title = title
       .replace(/\s*[-—–|]\s*Grok.*$/i, '')
@@ -512,1386 +421,123 @@
 
     // 用第一条用户消息兜底
     if (!title || /^grok$/i.test(title)) {
-      const firstUser = extractAllTurns().find(t => t.user)?.user || '';
+      const data = Array.isArray(turns) ? turns : (typeof extractAllTurns === 'function' ? extractAllTurns() : []);
+      const firstUser = data.find(t => t.user)?.user || '';
       if (firstUser) title = firstUser.slice(0, 60).replace(/\n/g, ' ');
     }
 
     return title || 'Grok Conversation';
   };
 
-  const getUrl = () => window.location.href;
-  const getTimestamp = () => new Date().toISOString().replace('T', ' ').substring(0, 19);
-  const getLocalTime = () => new Date().toLocaleString();
-
-  const sanitizeFilename = (n) => (n || 'grok-chat')
-    .replace(/[\\/:*?"<>|]/g, '_')
-    .replace(/\s+/g, '_')
-    .replace(/_+/g, '_')
-    .substring(0, 180);
-
-  const buildFilename = (ext) => {
-    const fmt = getSetting('filenameFormat');
-    const title = getTitle();
-    const now = new Date();
-    const date = now.toISOString().substring(0, 10);
-    const ts = now.toISOString().replace(/[:.]/g, '-').substring(0, 19);
-    const name = fmt.replace(/\{title\}/g, title).replace(/\{date\}/g, date).replace(/\{timestamp\}/g, ts);
-    return sanitizeFilename(name) + '.' + ext;
-  };
-
-  const genMarkdown = (data) => {
-    const S = getAllSettings();
-    const lines = [];
-    const title = getTitle();
-
-    if (S.yamlFrontMatter) {
-      lines.push('---');
-      lines.push(`title: "${title.replace(/"/g, '\\"')}"`);
-      lines.push(`source: ${getUrl()}`);
-      lines.push(`exported: ${getTimestamp()}`);
-      lines.push(`platform: Grok`);
-      lines.push(`messages: ${data.length}`);
-      lines.push('---');
-      lines.push('');
-    }
-
-    lines.push(`# ${title}`);
-    if (S.includeMeta) {
-      lines.push('');
-      lines.push(`> **导出时间**: ${getLocalTime()}  `);
-      lines.push(`> **来源**: ${getUrl()}  `);
-      lines.push(`> **平台**: Grok  `);
-      lines.push(`> **消息数**: ${data.length} 组对话`);
-    }
-    lines.push('');
-    lines.push('---');
-    lines.push('');
-
-    data.forEach(t => {
-      if (t.user) { lines.push(S.qLabel); lines.push(''); lines.push(t.user); lines.push(''); }
-      if (t.model) { lines.push(S.aLabel); lines.push(''); lines.push(t.model); lines.push(''); }
-      lines.push('---');
-      lines.push('');
-    });
-
-    return cleanupMD(lines.join('\n'));
-  };
-
-  const genHTML = (data) => {
-    const title = getTitle();
-    const S = getAllSettings();
-    const escapeHTML = (s) => (s || '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
-
-    let body = '';
-    data.forEach(t => {
-      if (t.user) {
-        body += `<div class="msg user"><div class="role">🧑 User</div><div class="content">${escapeHTML(t.user).replace(/\n/g, '<br>')}</div></div>\n`;
-      }
-      if (t.model) {
-        let html = '';
-        if (t.modelHTML && typeof t.modelHTML !== 'string') {
-          html = t.modelHTML.innerHTML;
-        } else {
-          html = escapeHTML(t.model).replace(/\n/g, '<br>');
-        }
-        body += `<div class="msg assistant"><div class="role">🤖 Grok</div><div class="content markdown-body">${html}</div></div>\n`;
-      }
-    });
-
-    const darkVars  = `:root { --bg:#0a0a0a; --fg:#e8e8e8; --user-bg:#1a1a2e; --ai-bg:#141414; --border:#2a2a2a; --accent:#f97316; }`;
-    const lightVars = `:root { --bg:#fff; --fg:#1a1a1a; --user-bg:#fff7ed; --ai-bg:#f8f9fa; --border:#e5e5e5; --accent:#ea580c; }`;
-    const themeCSS  = S.theme === 'light'
-      ? lightVars
-      : S.theme === 'dark'
-        ? darkVars
-        : `${darkVars}\n  @media (prefers-color-scheme: light) { ${lightVars} }`;
-
-    return `<!DOCTYPE html>
-<html lang="zh">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${escapeHTML(title)}</title>
-<style>
-  ${themeCSS}
-  * { box-sizing: border-box; }
-  body { font-family: Inter, system-ui, -apple-system, sans-serif; background:var(--bg); color:var(--fg); margin:0; padding:20px; line-height:1.65; }
-  .header { max-width:820px; margin:0 auto 24px; }
-  .header h1 { font-size:1.6em; margin:0 0 8px; }
-  .header .meta { font-size:0.85em; color:#888; }
-  .msg { max-width:820px; margin:0 auto 16px; border-radius:14px; padding:16px 20px; border:1px solid var(--border); }
-  .msg.user { background:var(--user-bg); }
-  .msg.assistant { background:var(--ai-bg); }
-  .msg .role { font-weight:600; font-size:0.85em; margin-bottom:8px; color:var(--accent); }
-  .msg .content { white-space:pre-wrap; word-wrap:break-word; }
-  .msg .content.markdown-body { white-space:normal; }
-  .markdown-body pre { background:#111; color:#e5e5e5; border-radius:10px; padding:12px 16px; overflow-x:auto; border:1px solid #333; }
-  .markdown-body code { background:rgba(249,115,22,0.12); padding:2px 6px; border-radius:4px; font-family:ui-monospace,monospace; }
-  .markdown-body table { border-collapse:collapse; width:100%; margin:12px 0; }
-  .markdown-body th, .markdown-body td { border:1px solid var(--border); padding:8px 12px; text-align:left; }
-  .markdown-body blockquote { border-left:3px solid var(--accent); margin:12px 0; padding:8px 16px; opacity:0.9; }
-</style>
-</head>
-<body>
-<div class="header">
-  <h1>${escapeHTML(title)}</h1>
-  ${S.includeMeta ? `<div class="meta">导出时间: ${getLocalTime()} · 来源: <a href="${getUrl()}">${escapeHTML(getUrl())}</a> · ${data.length} 组对话</div>` : ''}
-</div>
-${body}
-</body>
-</html>`;
-  };
-
-  const genJSON = (data) => {
-    const messages = [];
-    let idx = 0;
-    for (const t of data) {
-      if (t.user)  messages.push({ index: ++idx, role: 'user', content: t.user });
-      if (t.model) messages.push({ index: ++idx, role: 'assistant', content: t.model });
-    }
-    return JSON.stringify({
-      title: getTitle(),
-      url: getUrl(),
-      platform: 'Grok',
-      exportedAt: new Date().toISOString(),
-      messageCount: messages.length,
-      messages,
-    }, null, 2);
-  };
-
-  const genText = (data) => {
-    const S = getAllSettings();
-    const lines = [];
-    lines.push(getTitle());
-    if (S.includeMeta) {
-      lines.push(`导出时间: ${getLocalTime()}`);
-      lines.push(`来源: ${getUrl()}`);
-      lines.push('平台: Grok');
-    }
-    lines.push('='.repeat(50));
-    lines.push('');
-    data.forEach(t => {
-      if (t.user) { lines.push('User:'); lines.push(t.user); lines.push(''); }
-      if (t.model) { lines.push('Grok:'); lines.push(t.model); lines.push(''); }
-      lines.push('-'.repeat(50));
-      lines.push('');
-    });
-    return lines.join('\n').trim();
-  };
-
-  const generateContent = (data) => {
-    const fmt = getSetting('exportFormat');
-    switch (fmt) {
-      case 'html': return { content: genHTML(data),  ext: 'html', mime: 'text/html' };
-      case 'json': return { content: genJSON(data),  ext: 'json', mime: 'application/json' };
-      case 'txt':  return { content: genText(data),  ext: 'txt',  mime: 'text/plain' };
-      default:     return { content: genMarkdown(data), ext: 'md', mime: 'text/markdown' };
-    }
-  };
+  const getScreenshotTarget = () => document.querySelector('main') || document.body;
 
   // ===============================================================
-  //  截图 (PNG)
+  //  挂载共享核心
   // ===============================================================
-  const takeScreenshot = async () => {
-    if (typeof html2canvas === 'undefined') {
-      showToast('html2canvas 未加载，无法截图', 'error');
-      return;
-    }
-    busyCount++;
-    applyToolbarState();
-    showProgress('📷 正在截图...');
-    try {
-      let target = document.querySelector('main') || document.body;
-      const scrollEl = findScrollContainer();
-      const origOverflow = scrollEl ? scrollEl.style.overflow : '';
-      const origMaxH = scrollEl ? scrollEl.style.maxHeight : '';
-      if (scrollEl) {
-        scrollEl.style.overflow = 'visible';
-        scrollEl.style.maxHeight = 'none';
-      }
-      await sleep(300);
-
-      const canvas = await html2canvas(target, {
-        scale: window.devicePixelRatio || 1,
-        useCORS: true,
-        backgroundColor: resolveBackgroundColor(target),
-        scrollX: 0, scrollY: 0,
-      });
-
-      if (scrollEl) {
-        scrollEl.style.overflow = origOverflow;
-        scrollEl.style.maxHeight = origMaxH;
-      }
-
-      const dataUrl = canvas.toDataURL('image/png');
-      const filename = buildFilename('png');
-      const a = document.createElement('a');
-      a.href = dataUrl; a.download = filename;
-      document.body.appendChild(a); a.click(); document.body.removeChild(a);
-
-      hideProgress();
-      showToast(`✓ 截图已保存: ${filename}`, 'success', 3000);
-    } catch (e) {
-      hideProgress();
-      warn('Screenshot failed:', e);
-      showToast('截图失败: ' + (e.message || ''), 'error');
-    } finally {
-      busyCount = Math.max(0, busyCount - 1);
-      applyToolbarState();
-      if (!isPointerInside && !isFocusInside) scheduleAutoHide();
-    }
-  };
-
-  // ===============================================================
-  //  自动滚动（向上加载完整历史）
-  // ===============================================================
-  const autoScroll = async (container) => {
-    if (!container) return false;
-    let prevH = 0, stable = 0, round = 0;
-    const isWindowScroller =
-      container === document.scrollingElement ||
-      container === document.documentElement ||
-      container === document.body;
-
-    showProgress('⏳ 正在加载对话历史...');
-    while (round < MAX_SCROLL) {
-      if (isWindowScroller) {
-        window.scrollTo(0, 0);
-      } else {
-        container.scrollTop = 0;
-      }
-      await sleep(SCROLL_INTERVAL);
-      await sleep(SCROLL_SETTLE);
-
-      const h = isWindowScroller
-        ? (document.documentElement.scrollHeight || document.body.scrollHeight)
-        : container.scrollHeight;
-
-      if (h === prevH) {
-        stable++;
-        if (stable >= STABLE_NEEDED) break;
-      } else {
-        stable = 0;
-        prevH = h;
-      }
-      round++;
-      if (round % 5 === 0) showProgress(`⏳ 正在加载对话历史... (${round} 轮)`);
-    }
-    hideProgress();
-    return round < MAX_SCROLL;
-  };
-
-  // ===============================================================
-  //  工具函数
-  // ===============================================================
-  const sleep = (ms) => new Promise(r => setTimeout(r, ms));
-
-  const copyToClipboard = async (text) => {
-    if (typeof GM_setClipboard !== 'undefined') {
-      try { GM_setClipboard(text, 'text'); return true; } catch {}
-    }
-    try { await navigator.clipboard.writeText(text); return true; } catch {}
-    try {
-      const ta = document.createElement('textarea');
-      ta.value = text;
-      ta.style.cssText = 'position:fixed;opacity:0;';
-      document.body.appendChild(ta);
-      ta.select();
-      const ok = document.execCommand('copy');
-      document.body.removeChild(ta);
-      return ok;
-    } catch { return false; }
-  };
-
-  const downloadFile = (filename, content, mime) => {
-    const blob = new Blob([content], { type: (mime || 'text/plain') + ';charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url; a.download = filename;
-    document.body.appendChild(a); a.click(); document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-  };
-
-  // ===============================================================
-  //  UI: 主题检测与同步
-  // ===============================================================
-  const parseRgb = (colorStr) => {
-    if (!colorStr || typeof colorStr !== 'string') return null;
-    const s = colorStr.trim().toLowerCase();
-    if (!s || s === 'transparent') return null;
-    const m = s.match(/^rgba?\(\s*([\d.]+)\s*[,\s]\s*([\d.]+)\s*[,\s]\s*([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/);
-    if (!m) return null;
-    const r = Number(m[1]), g = Number(m[2]), b = Number(m[3]);
-    let a = 1;
-    if (m[4] !== undefined) {
-      a = m[4].endsWith('%') ? Number(m[4].slice(0, -1)) / 100 : Number(m[4]);
-    }
-    if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b) || !Number.isFinite(a) || a <= 0) return null;
-    return { r, g, b, a };
-  };
-
-  const detectPageTheme = () => {
-    const roots = [document.body, document.documentElement].filter(Boolean);
-    for (const root of roots) {
-      for (const attr of ['data-theme', 'data-color-scheme', 'data-color-mode']) {
-        const val = (root.getAttribute?.(attr) || '').trim().toLowerCase();
-        if (val === 'dark') return 'dark';
-        if (val === 'light') return 'light';
-      }
-    }
-    for (const root of roots) {
-      const cls = root.classList;
-      if (!cls) continue;
-      if (cls.contains('dark') || cls.contains('dark-theme') || cls.contains('theme-dark')) return 'dark';
-      if (cls.contains('light') || cls.contains('light-theme') || cls.contains('theme-light')) return 'light';
-    }
-    const bgCandidates = [
-      document.body,
-      document.documentElement,
-      document.querySelector('chat-app'),
-      document.querySelector('main'),
-    ].filter(Boolean);
-    for (const node of bgCandidates) {
-      try {
-        const rgb = parseRgb(getComputedStyle(node).backgroundColor);
-        if (rgb) {
-          const lum = (0.2126 * rgb.r + 0.7152 * rgb.g + 0.0722 * rgb.b) / 255;
-          return lum < 0.5 ? 'dark' : 'light';
-        }
-      } catch { /* ignore */ }
-    }
-    for (const node of [document.documentElement, document.body].filter(Boolean)) {
-      try {
-        const cs = (node.style?.colorScheme || getComputedStyle(node).colorScheme || '').trim().toLowerCase();
-        if (/^dark$/.test(cs)) return 'dark';
-        if (/^light$/.test(cs)) return 'light';
-      } catch { /* ignore */ }
-    }
-    try {
-      if (window.matchMedia?.('(prefers-color-scheme: dark)')?.matches) return 'dark';
-    } catch { /* ignore */ }
-    return 'light';
-  };
-
-  const resolveTheme = () => {
-    const mode = getSetting('theme');
-    return (mode === 'dark' || mode === 'light') ? mode : detectPageTheme();
-  };
-
-  const resolveBackgroundColor = (target) => {
-    for (const node of [target, document.body, document.documentElement].filter(Boolean)) {
-      try {
-        const bg = getComputedStyle(node).backgroundColor;
-        if (parseRgb(bg)) return bg;
-      } catch { /* ignore */ }
-    }
-    return resolveTheme() === 'dark' ? '#0a0a0a' : '#ffffff';
-  };
-
-  const applyTheme = () => {
-    if (typeof document === 'undefined') return;
-    const theme = resolveTheme();
-    document.querySelectorAll('.gxc-bar, .gxc-toast, .gxc-progress, .gxc-overlay').forEach(node => {
-      if (node.dataset.theme !== theme) node.dataset.theme = theme;
-    });
-  };
-
-  let themeWatcherStarted = false;
-  const startThemeWatcher = () => {
-    if (themeWatcherStarted) return;
-    themeWatcherStarted = true;
-    const onMutate = () => {
-      if (typeof document === 'undefined' || typeof window === 'undefined') return;
-      applyTheme();
-    };
-    const opts = { attributes: true, attributeFilter: ['class', 'style', 'data-theme', 'data-color-scheme', 'data-color-mode'] };
-    if (document.documentElement) new MutationObserver(onMutate).observe(document.documentElement, opts);
-    if (document.body) new MutationObserver(onMutate).observe(document.body, opts);
-    try {
-      const mq = window.matchMedia?.('(prefers-color-scheme: dark)');
-      mq?.addEventListener?.('change', onMutate);
-    } catch { /* ignore */ }
-  };
-
-  // ===============================================================
-  //  UI: 样式（与 Gemini 脚本布局一致，Grok 橙色强调）
-  // ===============================================================
-  const injectStyles = () => {
-    if (document.getElementById('gxc-styles')) return;
-    const css = `
-      .gxc-bar, .gxc-toast, .gxc-progress, .gxc-overlay,
-      .gxc-bar[data-theme="dark"], .gxc-toast[data-theme="dark"], .gxc-progress[data-theme="dark"], .gxc-overlay[data-theme="dark"] {
-        color-scheme: dark;
-        --gxc-bg: #141414;
-        --gxc-surface: #1a1a1a;
-        --gxc-surface-hover: #262626;
-        --gxc-fg: #f5f5f5;
-        --gxc-text: #e8e8e8;
-        --gxc-muted: #a3a3a3;
-        --gxc-border: #333333;
-        --gxc-divider: #2a2a2a;
-        --gxc-accent: #ea580c;
-        --gxc-accent-hover: #c2410c;
-        --gxc-accent-fg: #fb923c;
-        --gxc-accent-disabled: #9a3412;
-        --gxc-accent-ring: rgba(234,88,12,0.2);
-        --gxc-accent-shadow: rgba(234,88,12,0.4);
-        --gxc-spinner-track: rgba(234,88,12,0.25);
-        --gxc-progress-bg: rgba(20,20,20,0.94);
-        --gxc-overlay-bg: rgba(0,0,0,0.55);
-        --gxc-shadow: 0 2px 8px rgba(0,0,0,0.24), 0 1px 2px rgba(0,0,0,0.14);
-        --gxc-modal-shadow: 0 8px 32px rgba(0,0,0,0.45);
-        --gxc-toggle-bg: #404040;
-        --gxc-toggle-knob: #ffffff;
-        --gxc-preview-bg: #0a0a0a;
-        --gxc-var-bg: rgba(234,88,12,0.15);
-        --gxc-var-hover-bg: rgba(234,88,12,0.28);
-        --gxc-var-fg: #fb923c;
-        --gxc-toast-info: #ea580c;
-        --gxc-toast-success: #16a34a;
-        --gxc-toast-error: #dc2626;
-      }
-
-      .gxc-bar[data-theme="light"], .gxc-toast[data-theme="light"], .gxc-progress[data-theme="light"], .gxc-overlay[data-theme="light"] {
-        color-scheme: light;
-        --gxc-bg: #ffffff;
-        --gxc-surface: #ffffff;
-        --gxc-surface-hover: #fff7ed;
-        --gxc-fg: #1a1a1a;
-        --gxc-text: #1a1a1a;
-        --gxc-muted: #666666;
-        --gxc-border: #d4d4d4;
-        --gxc-divider: #e5e5e5;
-        --gxc-accent: #ea580c;
-        --gxc-accent-hover: #c2410c;
-        --gxc-accent-fg: #ea580c;
-        --gxc-accent-disabled: #fdba74;
-        --gxc-accent-ring: rgba(234,88,12,0.18);
-        --gxc-accent-shadow: rgba(234,88,12,0.3);
-        --gxc-spinner-track: rgba(234,88,12,0.2);
-        --gxc-progress-bg: rgba(255,255,255,0.95);
-        --gxc-overlay-bg: rgba(0,0,0,0.4);
-        --gxc-shadow: 0 2px 8px rgba(0,0,0,0.12), 0 1px 2px rgba(0,0,0,0.08);
-        --gxc-modal-shadow: 0 8px 32px rgba(0,0,0,0.2);
-        --gxc-toggle-bg: #d4d4d4;
-        --gxc-toggle-knob: #ffffff;
-        --gxc-preview-bg: #fafafa;
-        --gxc-var-bg: #ffedd5;
-        --gxc-var-hover-bg: #fed7aa;
-        --gxc-var-fg: #c2410c;
-        --gxc-toast-info: #ea580c;
-        --gxc-toast-success: #16a34a;
-        --gxc-toast-error: #dc2626;
-      }
-
-      .gxc-toast {
-        position: fixed; top: 72px; left: 50%; transform: translateX(-50%);
-        z-index: 2147483647; padding: 10px 24px; border-radius: 24px;
-        font: 500 14px/1.4 Inter, system-ui, -apple-system, sans-serif;
-        color: #fff; box-shadow: 0 4px 24px rgba(0,0,0,0.25);
-        animation: gxcSlideDown 0.35s cubic-bezier(0.16,1,0.3,1);
-        pointer-events: none; white-space: nowrap;
-      }
-      .gxc-toast.success { background: var(--gxc-toast-success); }
-      .gxc-toast.error { background: var(--gxc-toast-error); }
-      .gxc-toast.info { background: var(--gxc-toast-info); }
-
-      .gxc-bar {
-        position: fixed; top: 0; left: 50%; transform: translateX(-50%);
-        z-index: 2147483646; display: flex; flex-direction: column; align-items: center;
-        pointer-events: none;
-      }
-      .gxc-bar-panel {
-        display: flex; align-items: center; gap: 6px; padding: 10px 8px 6px;
-        pointer-events: auto;
-        transition: transform 0.22s cubic-bezier(0.16,1,0.3,1), opacity 0.18s ease, visibility 0.18s ease;
-        transform: translateY(0); opacity: 1; visibility: visible;
-      }
-      .gxc-bar[data-expanded="false"] .gxc-bar-panel {
-        transform: translateY(-120%); opacity: 0; visibility: hidden; pointer-events: none;
-      }
-      .gxc-handle {
-        position: absolute; top: 0; left: 50%; transform: translateX(-50%);
-        display: inline-flex; align-items: center; justify-content: center; gap: 5px;
-        pointer-events: auto; cursor: pointer; outline: none;
-        background: var(--gxc-surface); color: var(--gxc-muted);
-        border: 1px solid var(--gxc-border); box-shadow: var(--gxc-shadow);
-        font: 500 12px/1 Inter, system-ui, -apple-system, sans-serif;
-        white-space: nowrap;
-        transition: transform 0.2s cubic-bezier(0.16,1,0.3,1), opacity 0.18s ease, color 0.18s ease, background 0.18s ease, border-color 0.18s ease;
-      }
-      .gxc-bar[data-mode="auto-hide"] .gxc-handle {
-        top: 0; height: 20px; padding: 0 14px; border-top: none;
-        border-radius: 0 0 10px 10px; opacity: 0.62;
-      }
-      .gxc-bar[data-mode="auto-hide"] .gxc-handle:hover {
-        opacity: 1; color: var(--gxc-accent-fg); background: var(--gxc-surface-hover); border-color: var(--gxc-accent);
-      }
-      .gxc-bar[data-mode="auto-hide"] .gxc-handle-label { display: none; }
-      .gxc-bar[data-mode="collapsible"] .gxc-handle {
-        top: 8px; padding: 6px 12px; border-radius: 20px; opacity: 0.88;
-      }
-      .gxc-bar[data-mode="collapsible"] .gxc-handle:hover {
-        opacity: 1; color: var(--gxc-accent-fg); background: var(--gxc-surface-hover); border-color: var(--gxc-accent);
-      }
-      .gxc-bar[data-expanded="true"] .gxc-handle {
-        opacity: 0; pointer-events: none; visibility: hidden;
-        transform: translateX(-50%) translateY(-100%);
-      }
-      .gxc-btn {
-        display: inline-flex; align-items: center; gap: 6px;
-        padding: 8px 16px; border: none; border-radius: 24px;
-        font: 500 13px/1 Inter, system-ui, -apple-system, sans-serif;
-        cursor: pointer; transition: all 0.18s ease;
-        box-shadow: var(--gxc-shadow);
-        white-space: nowrap; outline: none;
-      }
-      .gxc-btn:active { transform: scale(0.97); }
-      .gxc-btn-primary { background: var(--gxc-accent); color: #fff; }
-      .gxc-btn-primary:hover { background: var(--gxc-accent-hover); box-shadow: 0 4px 14px var(--gxc-accent-shadow); }
-      .gxc-btn-primary:disabled { background: var(--gxc-accent-disabled); cursor: not-allowed; box-shadow: none; }
-      .gxc-btn-secondary { background: var(--gxc-surface); color: var(--gxc-accent-fg); border: 1px solid var(--gxc-border); }
-      .gxc-btn-secondary:hover { background: var(--gxc-surface-hover); border-color: var(--gxc-accent); }
-      .gxc-btn-secondary:disabled { opacity: 0.5; cursor: not-allowed; }
-      .gxc-btn-icon { background: var(--gxc-surface); color: var(--gxc-muted); border: 1px solid var(--gxc-border); padding: 8px 10px; }
-      .gxc-btn-icon:hover { background: var(--gxc-surface-hover); color: var(--gxc-accent-fg); }
-
-      .gxc-select {
-        padding: 7px 10px; border: 1px solid var(--gxc-border); border-radius: 24px;
-        font: 500 13px/1 Inter, system-ui, -apple-system, sans-serif;
-        background: var(--gxc-surface); color: var(--gxc-accent-fg); cursor: pointer; outline: none;
-        box-shadow: var(--gxc-shadow);
-      }
-      .gxc-select:focus { border-color: var(--gxc-accent); }
-      .gxc-select option { background: var(--gxc-bg); color: var(--gxc-text); }
-
-      .gxc-spinner {
-        display: inline-block; width: 15px; height: 15px;
-        border: 2px solid rgba(255,255,255,0.35); border-top-color: #fff;
-        border-radius: 50%; animation: gxcSpin 0.7s linear infinite;
-      }
-      .gxc-spinner.dark { border-color: var(--gxc-spinner-track); border-top-color: var(--gxc-accent); }
-
-      .gxc-progress {
-        position: fixed; top: 50px; left: 50%; transform: translateX(-50%);
-        z-index: 2147483646; font: 12px/1 Inter, system-ui, sans-serif;
-        color: var(--gxc-muted); background: var(--gxc-progress-bg); padding: 5px 16px;
-        border-radius: 12px; box-shadow: 0 1px 4px rgba(0,0,0,0.2);
-        border: 1px solid var(--gxc-divider);
-        pointer-events: none; animation: gxcPulse 1.5s ease-in-out infinite;
-      }
-
-      .gxc-overlay {
-        position: fixed; inset: 0; background: var(--gxc-overlay-bg);
-        z-index: 2147483646; display: flex; align-items: center; justify-content: center;
-        animation: gxcFadeIn 0.2s ease;
-      }
-      .gxc-modal {
-        background: var(--gxc-bg); border-radius: 16px; box-shadow: var(--gxc-modal-shadow);
-        max-width: 560px; width: 90vw; max-height: 85vh; overflow: hidden;
-        display: flex; flex-direction: column; animation: gxcModalIn 0.25s cubic-bezier(0.16,1,0.3,1);
-        border: 1px solid var(--gxc-divider); color: var(--gxc-text);
-      }
-      .gxc-modal-header {
-        padding: 20px 24px 16px; font: 600 18px/1.3 Inter, system-ui, sans-serif;
-        border-bottom: 1px solid var(--gxc-divider); display: flex; justify-content: space-between; align-items: center;
-      }
-      .gxc-modal-body { flex: 1; overflow-y: auto; padding: 20px 24px; }
-      .gxc-modal-footer { padding: 16px 24px; border-top: 1px solid var(--gxc-divider); display: flex; justify-content: flex-end; gap: 10px; }
-      .gxc-modal-close {
-        width: 32px; height: 32px; border: none; background: transparent; cursor: pointer;
-        border-radius: 50%; display: flex; align-items: center; justify-content: center; color: var(--gxc-muted);
-      }
-      .gxc-modal-close:hover { background: var(--gxc-surface-hover); color: var(--gxc-fg); }
-
-      .gxc-setting-row { margin-bottom: 18px; }
-      .gxc-setting-label { font: 500 14px/1.3 Inter, system-ui, sans-serif; color: var(--gxc-fg); margin-bottom: 4px; }
-      .gxc-setting-desc { font: 400 12px/1.4 Inter, system-ui, sans-serif; color: var(--gxc-muted); margin-bottom: 6px; }
-      .gxc-input {
-        width: 100%; padding: 8px 12px; border: 1px solid var(--gxc-border); border-radius: 8px;
-        font: 400 14px/1.4 Inter, system-ui, sans-serif; outline: none; box-sizing: border-box;
-        background: var(--gxc-surface); color: var(--gxc-text);
-      }
-      .gxc-input:focus { border-color: var(--gxc-accent); box-shadow: 0 0 0 2px var(--gxc-accent-ring); }
-
-      .gxc-radio-group { display: flex; gap: 16px; flex-wrap: wrap; }
-      .gxc-radio { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font: 400 14px/1 Inter, system-ui, sans-serif; color: var(--gxc-text); }
-      .gxc-radio input { cursor: pointer; accent-color: var(--gxc-accent); }
-
-      .gxc-toggle { position: relative; display: inline-block; width: 40px; height: 22px; }
-      .gxc-toggle input { opacity: 0; width: 0; height: 0; }
-      .gxc-toggle-slider {
-        position: absolute; cursor: pointer; inset: 0; background: var(--gxc-toggle-bg);
-        border-radius: 22px; transition: 0.2s;
-      }
-      .gxc-toggle-slider::before {
-        content: ''; position: absolute; height: 16px; width: 16px; left: 3px; bottom: 3px;
-        background: var(--gxc-toggle-knob); border-radius: 50%; transition: 0.2s;
-      }
-      .gxc-toggle input:checked + .gxc-toggle-slider { background: var(--gxc-accent); }
-      .gxc-toggle input:checked + .gxc-toggle-slider::before { transform: translateX(18px); }
-      .gxc-toggle-row { display: flex; justify-content: space-between; align-items: center; }
-
-      .gxc-preview {
-        background: var(--gxc-preview-bg); border: 1px solid var(--gxc-divider); border-radius: 8px;
-        padding: 16px; font: 400 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
-        white-space: pre-wrap; word-wrap: break-word; max-height: 50vh; overflow-y: auto; color: var(--gxc-text);
-      }
-
-      .gxc-vars { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
-      .gxc-var {
-        display: inline-block; padding: 2px 8px; background: var(--gxc-var-bg); color: var(--gxc-var-fg);
-        border-radius: 4px; font: 400 12px/1.4 monospace; cursor: pointer; user-select: all;
-      }
-      .gxc-var:hover { background: var(--gxc-var-hover-bg); }
-
-      @keyframes gxcSpin { to { transform: rotate(360deg); } }
-      @keyframes gxcSlideDown { from { opacity:0; transform: translateX(-50%) translateY(-10px); } to { opacity:1; transform: translateX(-50%) translateY(0); } }
-      @keyframes gxcPulse { 0%,100% { opacity:1; } 50% { opacity:0.5; } }
-      @keyframes gxcFadeIn { from { opacity: 0; } to { opacity: 1; } }
-      @keyframes gxcModalIn { from { opacity: 0; transform: scale(0.95) translateY(-10px); } to { opacity: 1; transform: scale(1) translateY(0); } }
-    `;
-    const style = document.createElement('style');
-    style.id = 'gxc-styles';
-    style.textContent = css;
-    (document.head || document.documentElement).appendChild(style);
-    setInterval(() => {
-      if (typeof document === 'undefined') return;
-      if (!style.isConnected) (document.head || document.documentElement).appendChild(style);
-      if (initialized && (!btnBar || !btnBar.isConnected) && document.body) {
-        btnBar = null; barPanel = null; handleBtn = null; toggleBtn = null;
-        copyBtn = null; dlBtn = null; formatSelect = null;
-        createButtonBar();
-      }
-      applyTheme();
-    }, 3000);
-  };
-
-  // ===============================================================
-  //  UI: Toast & Progress
-  // ===============================================================
-  let toastTimer = null;
-  const showToast = (msg, type = 'info', duration = 2600) => {
-    if (toastTimer) clearTimeout(toastTimer);
-    document.querySelector('.gxc-toast')?.remove();
-    const t = document.createElement('div');
-    t.className = `gxc-toast ${type}`;
-    t.dataset.theme = resolveTheme();
-    t.textContent = msg;
-    document.body.appendChild(t);
-    toastTimer = setTimeout(() => {
-      t.style.transition = 'opacity 0.3s';
-      t.style.opacity = '0';
-      setTimeout(() => t.remove(), 300);
-    }, duration);
-  };
-
-  let progressEl = null;
-  const showProgress = (text) => {
-    if (!progressEl) {
-      progressEl = document.createElement('div');
-      progressEl.className = 'gxc-progress';
-      document.body.appendChild(progressEl);
-    }
-    progressEl.dataset.theme = resolveTheme();
-    progressEl.textContent = text;
-    progressEl.style.display = 'block';
-  };
-  const hideProgress = () => { if (progressEl) progressEl.style.display = 'none'; };
-
-  // ===============================================================
-  //  UI: 图标 SVG & 纯 DOM 构建工具 (兼容 Trusted Types CSP)
-  // ===============================================================
-  const SVG_NS = 'http://www.w3.org/2000/svg';
-  const ICON_SPECS = {
-    copy: {
-      size: 16,
-      shapes: [
-        ['rect', { x: '9', y: '9', width: '13', height: '13', rx: '2' }],
-        ['path', { d: 'M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1' }],
-      ],
+  core.mount({
+    prefix: 'gxc',
+    platformName: 'Grok',
+    logPrefix: '🚀 [GrokCopier]',
+    version: '1.2.1',
+    defaultFilename: 'grok-chat',
+    includePlatformMeta: true,
+    darkFallbackBg: '#0a0a0a',
+    scrollInterval: 120,
+    scrollSettle: 450,
+    maxScroll: 100,
+    stableNeeded: 3,
+    postScrollDelay: 200,
+    settingsTitle: '⚙️ 导出设置 · Grok',
+    stripCitationsDesc: '移除引用脚注等残留符号',
+    emptyTurnsError: '未找到对话内容，请确保在 Grok 对话页面中，并尝试向下滚动一下再导出',
+    configureTurndown,
+    findScrollContainer,
+    extractTurns,
+    getTitle,
+    getScreenshotTarget,
+    exportHtml: {
+      defaultAuto: 'dark',
+      darkVars: ':root { --bg:#0a0a0a; --fg:#e8e8e8; --user-bg:#1a1a2e; --ai-bg:#141414; --border:#2a2a2a; --accent:#f97316; }',
+      lightVars: ':root { --bg:#fff; --fg:#1a1a1a; --user-bg:#fff7ed; --ai-bg:#f8f9fa; --border:#e5e5e5; --accent:#ea580c; }',
+      fontFamily: 'Inter, system-ui, -apple-system, sans-serif',
+      maxWidth: '820px',
+      lineHeight: '1.65',
+      metaColor: '#888',
+      msgRadius: '14px',
+      preStyle: 'background:#111; color:#e5e5e5; border-radius:10px; padding:12px 16px; overflow-x:auto; border:1px solid #333;',
+      codeStyle: 'background:rgba(249,115,22,0.12); padding:2px 6px; border-radius:4px; font-family:ui-monospace,monospace;',
+      blockquoteOpacity: '0.9',
     },
-    save: {
-      size: 16,
-      shapes: [
-        ['path', { d: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4' }],
-        ['polyline', { points: '7 10 12 15 17 10' }],
-        ['line', { x1: '12', y1: '15', x2: '12', y2: '3' }],
-      ],
+    theme: {
+      defaultTheme: 'dark',
+      fontFamily: 'Inter, system-ui, -apple-system, sans-serif',
+      monoFontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+      dark: {
+        bg: '#141414',
+        surface: '#1a1a1a',
+        'control-bg': '#1a1a1a',
+        'surface-hover': '#262626',
+        fg: '#f5f5f5',
+        text: '#e8e8e8',
+        muted: '#a3a3a3',
+        border: '#333333',
+        divider: '#2a2a2a',
+        accent: '#ea580c',
+        'accent-hover': '#c2410c',
+        'accent-fg': '#fb923c',
+        'accent-text': '#fb923c',
+        'primary-fg': '#ffffff',
+        'accent-disabled': '#9a3412',
+        'accent-ring': 'rgba(234,88,12,0.2)',
+        'accent-shadow': 'rgba(234,88,12,0.4)',
+        'spinner-track': 'rgba(234,88,12,0.25)',
+        'progress-bg': 'rgba(20,20,20,0.94)',
+        'overlay-bg': 'rgba(0,0,0,0.55)',
+        shadow: '0 2px 8px rgba(0,0,0,0.24), 0 1px 2px rgba(0,0,0,0.14)',
+        'modal-shadow': '0 8px 32px rgba(0,0,0,0.45)',
+        'toggle-bg': '#404040',
+        'toggle-knob': '#ffffff',
+        'preview-bg': '#0a0a0a',
+        'var-bg': 'rgba(234,88,12,0.15)',
+        'var-hover-bg': 'rgba(234,88,12,0.28)',
+        'var-fg': '#fb923c',
+        'toast-info': '#ea580c',
+        'toast-success': '#16a34a',
+        'toast-error': '#dc2626',
+      },
+      light: {
+        bg: '#ffffff',
+        surface: '#ffffff',
+        'control-bg': '#ffffff',
+        'surface-hover': '#fff7ed',
+        fg: '#1a1a1a',
+        text: '#1a1a1a',
+        muted: '#666666',
+        border: '#d4d4d4',
+        divider: '#e5e5e5',
+        accent: '#ea580c',
+        'accent-hover': '#c2410c',
+        'accent-fg': '#ea580c',
+        'accent-text': '#ea580c',
+        'primary-fg': '#ffffff',
+        'accent-disabled': '#fdba74',
+        'accent-ring': 'rgba(234,88,12,0.18)',
+        'accent-shadow': 'rgba(234,88,12,0.3)',
+        'spinner-track': 'rgba(234,88,12,0.2)',
+        'progress-bg': 'rgba(255,255,255,0.95)',
+        'overlay-bg': 'rgba(0,0,0,0.4)',
+        shadow: '0 2px 8px rgba(0,0,0,0.12), 0 1px 2px rgba(0,0,0,0.08)',
+        'modal-shadow': '0 8px 32px rgba(0,0,0,0.2)',
+        'toggle-bg': '#d4d4d4',
+        'toggle-knob': '#ffffff',
+        'preview-bg': '#fafafa',
+        'var-bg': '#ffedd5',
+        'var-hover-bg': '#fed7aa',
+        'var-fg': '#c2410c',
+        'toast-info': '#ea580c',
+        'toast-success': '#16a34a',
+        'toast-error': '#dc2626',
+      },
     },
-    camera: {
-      size: 16,
-      shapes: [
-        ['path', { d: 'M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z' }],
-        ['circle', { cx: '12', cy: '13', r: '4' }],
-      ],
-    },
-    gear: {
-      size: 16,
-      shapes: [
-        ['circle', { cx: '12', cy: '12', r: '3' }],
-        ['path', { d: 'M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z' }],
-      ],
-    },
-    eye: {
-      size: 16,
-      shapes: [
-        ['path', { d: 'M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z' }],
-        ['circle', { cx: '12', cy: '12', r: '3' }],
-      ],
-    },
-    close: {
-      size: 20,
-      shapes: [
-        ['line', { x1: '18', y1: '6', x2: '6', y2: '18' }],
-        ['line', { x1: '6', y1: '6', x2: '18', y2: '18' }],
-      ],
-    },
-    chevronDown: {
-      size: 14,
-      shapes: [
-        ['polyline', { points: '6 9 12 15 18 9' }],
-      ],
-    },
-    chevronUp: {
-      size: 16,
-      shapes: [
-        ['polyline', { points: '18 15 12 9 6 15' }],
-      ],
-    },
-    pin: {
-      size: 15,
-      shapes: [
-        ['line', { x1: '12', y1: '17', x2: '12', y2: '22' }],
-        ['path', { d: 'M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z' }],
-      ],
-    },
-  };
-
-  const createIcon = (name) => {
-    const spec = ICON_SPECS[name];
-    if (!spec) return document.createTextNode('');
-    const svg = document.createElementNS(SVG_NS, 'svg');
-    svg.setAttribute('width', String(spec.size));
-    svg.setAttribute('height', String(spec.size));
-    svg.setAttribute('viewBox', '0 0 24 24');
-    svg.setAttribute('fill', 'none');
-    svg.setAttribute('stroke', 'currentColor');
-    svg.setAttribute('stroke-width', '2');
-    svg.setAttribute('stroke-linecap', 'round');
-    svg.setAttribute('stroke-linejoin', 'round');
-    for (const [tag, attrs] of spec.shapes) {
-      const node = document.createElementNS(SVG_NS, tag);
-      for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
-      svg.appendChild(node);
-    }
-    return svg;
-  };
-
-  const el = (tag, props, ...children) => {
-    const node = document.createElement(tag);
-    if (props) {
-      for (const [k, v] of Object.entries(props)) {
-        if (v === undefined || v === null) continue;
-        if (k === 'className') node.className = v;
-        else if (k === 'id' || k === 'type' || k === 'name' || k === 'value' || k === 'checked' || k === 'title') node[k] = v;
-        else if (k === 'dataset' && typeof v === 'object') {
-          for (const [dk, dv] of Object.entries(v)) node.dataset[dk] = dv;
-        } else if (k === 'style') {
-          if (typeof v === 'string') node.style.cssText = v;
-          else if (typeof v === 'object') Object.assign(node.style, v);
-        } else {
-          node.setAttribute(k, String(v));
-        }
-      }
-    }
-    for (const child of children.flat()) {
-      if (child === undefined || child === null || child === false) continue;
-      node.appendChild(typeof child === 'string' || typeof child === 'number' ? document.createTextNode(String(child)) : child);
-    }
-    return node;
-  };
-
-  const setButtonContent = (btn, iconName, label) => {
-    if (!btn) return;
-    btn.textContent = '';
-    if (iconName) btn.appendChild(createIcon(iconName));
-    if (label) btn.appendChild(el('span', null, label));
-  };
-
-  // ===============================================================
-  //  UI: 按钮栏
-  // ===============================================================
-  let initialized = false;
-  let btnBar = null, barPanel = null, handleBtn = null, toggleBtn = null;
-  let copyBtn = null, dlBtn = null, formatSelect = null;
-  let hoverExpanded = false, isPointerInside = false, isFocusInside = false;
-  let busyCount = 0, hideTimer = null;
-
-  const clearHideTimer = () => {
-    if (hideTimer) {
-      clearTimeout(hideTimer);
-      hideTimer = null;
-    }
-  };
-
-  const scheduleAutoHide = () => {
-    clearHideTimer();
-    if (getSetting('toolbarMode') !== 'auto-hide') return;
-    hideTimer = setTimeout(() => {
-      hideTimer = null;
-      if (typeof document === 'undefined') return;
-      if (getSetting('toolbarMode') !== 'auto-hide') return;
-      if (isPointerInside || isFocusInside || busyCount > 0 || document.querySelector('.gxc-overlay')) return;
-      try {
-        if (barPanel?.matches?.(':hover') || handleBtn?.matches?.(':hover')) return;
-      } catch { /* ignore */ }
-      hoverExpanded = false;
-      applyToolbarState();
-    }, 260);
-  };
-
-  const applyToolbarState = () => {
-    if (!btnBar) return;
-    const rawMode = getSetting('toolbarMode');
-    const mode = (rawMode === 'auto-hide' || rawMode === 'collapsible' || rawMode === 'always') ? rawMode : 'auto-hide';
-    const collapsed = !!getSetting('toolbarCollapsed');
-    const hasOverlay = typeof document !== 'undefined' && !!document.querySelector('.gxc-overlay');
-    const expanded = mode === 'always'
-      ? true
-      : mode === 'collapsible'
-        ? !collapsed
-        : (hoverExpanded || isFocusInside || busyCount > 0 || hasOverlay);
-
-    btnBar.dataset.mode = mode;
-    btnBar.dataset.expanded = String(expanded);
-
-    if (handleBtn) {
-      handleBtn.setAttribute('aria-expanded', String(expanded));
-      handleBtn.title = mode === 'auto-hide' ? '悬停或点击展开导出工具栏' : '展开导出工具栏';
-    }
-    if (toggleBtn) {
-      if (mode === 'auto-hide') {
-        setButtonContent(toggleBtn, 'pin');
-        toggleBtn.title = '固定展开（退出自动隐藏）';
-        toggleBtn.setAttribute('aria-label', '固定展开');
-      } else {
-        setButtonContent(toggleBtn, 'chevronUp');
-        toggleBtn.title = '折叠工具栏';
-        toggleBtn.setAttribute('aria-label', '折叠工具栏');
-      }
-    }
-  };
-
-  const createButtonBar = () => {
-    if (!document.body || (btnBar && btnBar.isConnected)) return;
-    btnBar = document.createElement('div');
-    btnBar.className = 'gxc-bar';
-    btnBar.dataset.theme = resolveTheme();
-
-    handleBtn = document.createElement('button');
-    handleBtn.type = 'button';
-    handleBtn.className = 'gxc-handle';
-    handleBtn.appendChild(createIcon('chevronDown'));
-    handleBtn.appendChild(el('span', { className: 'gxc-handle-label' }, 'Export'));
-    handleBtn.addEventListener('click', () => {
-      const mode = getSetting('toolbarMode');
-      clearHideTimer();
-      if (mode === 'auto-hide') {
-        hoverExpanded = true;
-        applyToolbarState();
-      } else if (mode === 'collapsible') {
-        setSetting('toolbarCollapsed', false);
-        applyToolbarState();
-      }
-    });
-
-    barPanel = document.createElement('div');
-    barPanel.className = 'gxc-bar-panel';
-
-    formatSelect = document.createElement('select');
-    formatSelect.className = 'gxc-select';
-    formatSelect.title = '选择导出格式';
-    [
-      { v: 'md',   l: 'Markdown' },
-      { v: 'html', l: 'HTML' },
-      { v: 'json', l: 'JSON' },
-      { v: 'txt',  l: 'Text' },
-    ].forEach(f => {
-      const opt = document.createElement('option');
-      opt.value = f.v; opt.textContent = f.l;
-      if (f.v === getSetting('exportFormat')) opt.selected = true;
-      formatSelect.appendChild(opt);
-    });
-    formatSelect.addEventListener('change', () => {
-      setSetting('exportFormat', formatSelect.value);
-      log('Format changed to:', formatSelect.value);
-    });
-
-    copyBtn = document.createElement('button');
-    copyBtn.className = 'gxc-btn gxc-btn-primary';
-    setButtonContent(copyBtn, 'copy', 'Copy');
-    copyBtn.title = '一键复制对话 (Ctrl+Shift+C)';
-    copyBtn.addEventListener('click', handleCopy);
-
-    dlBtn = document.createElement('button');
-    dlBtn.className = 'gxc-btn gxc-btn-secondary';
-    setButtonContent(dlBtn, 'save', 'Save');
-    dlBtn.title = '下载对话文件';
-    dlBtn.addEventListener('click', handleDownload);
-
-    const ssBtn = document.createElement('button');
-    ssBtn.className = 'gxc-btn gxc-btn-icon';
-    setButtonContent(ssBtn, 'camera');
-    ssBtn.title = '截图保存为 PNG';
-    ssBtn.addEventListener('click', takeScreenshot);
-
-    const pvBtn = document.createElement('button');
-    pvBtn.className = 'gxc-btn gxc-btn-icon';
-    setButtonContent(pvBtn, 'eye');
-    pvBtn.title = '预览导出内容';
-    pvBtn.addEventListener('click', handlePreview);
-
-    const setBtn = document.createElement('button');
-    setBtn.className = 'gxc-btn gxc-btn-icon';
-    setButtonContent(setBtn, 'gear');
-    setBtn.title = '设置';
-    setBtn.addEventListener('click', openSettings);
-
-    toggleBtn = document.createElement('button');
-    toggleBtn.type = 'button';
-    toggleBtn.className = 'gxc-btn gxc-btn-icon gxc-btn-collapse';
-    toggleBtn.addEventListener('click', () => {
-      const mode = getSetting('toolbarMode');
-      clearHideTimer();
-      if (mode === 'auto-hide') {
-        setSetting('toolbarMode', 'collapsible');
-        setSetting('toolbarCollapsed', false);
-        hoverExpanded = false;
-        applyToolbarState();
-        showToast('📌 工具栏已固定展开', 'info', 1800);
-      } else {
-        if (mode === 'always') setSetting('toolbarMode', 'collapsible');
-        setSetting('toolbarCollapsed', true);
-        hoverExpanded = false;
-        isPointerInside = false;
-        isFocusInside = false;
-        applyToolbarState();
-      }
-    });
-
-    const onEnter = () => {
-      isPointerInside = true;
-      clearHideTimer();
-      if (getSetting('toolbarMode') === 'auto-hide') {
-        hoverExpanded = true;
-        applyToolbarState();
-      }
-    };
-    const onLeave = (e) => {
-      if (e.relatedTarget && btnBar && btnBar.contains(e.relatedTarget)) return;
-      isPointerInside = false;
-      scheduleAutoHide();
-    };
-
-    btnBar.addEventListener('mouseenter', onEnter);
-    btnBar.addEventListener('mouseleave', onLeave);
-    handleBtn.addEventListener('mouseenter', onEnter);
-    barPanel.addEventListener('mouseenter', onEnter);
-    barPanel.addEventListener('mouseleave', onLeave);
-
-    btnBar.addEventListener('focusin', () => {
-      isFocusInside = true;
-      clearHideTimer();
-      applyToolbarState();
-    });
-    btnBar.addEventListener('focusout', () => {
-      setTimeout(() => {
-        if (typeof document === 'undefined' || !btnBar) return;
-        if (btnBar.contains(document.activeElement)) return;
-        isFocusInside = false;
-        applyToolbarState();
-        if (!isPointerInside) scheduleAutoHide();
-      }, 0);
-    });
-
-    barPanel.appendChild(formatSelect);
-    barPanel.appendChild(copyBtn);
-    barPanel.appendChild(dlBtn);
-    barPanel.appendChild(ssBtn);
-    barPanel.appendChild(pvBtn);
-    barPanel.appendChild(setBtn);
-    barPanel.appendChild(toggleBtn);
-    btnBar.appendChild(handleBtn);
-    btnBar.appendChild(barPanel);
-    document.body.appendChild(btnBar);
-    applyToolbarState();
-  };
-
-  const setBtnLoading = (btn, loading, iconName, label) => {
-    if (!btn) return;
-    if (loading) {
-      btn.disabled = true;
-      const dark = btn.classList.contains('gxc-btn-secondary') || btn.classList.contains('gxc-btn-icon');
-      btn.textContent = '';
-      btn.appendChild(el('span', { className: `gxc-spinner${dark ? ' dark' : ''}` }));
-    } else {
-      btn.disabled = false;
-      setButtonContent(btn, iconName, label);
-    }
-  };
-
-  // ===============================================================
-  //  UI: 设置对话框
-  // ===============================================================
-  const openSettings = () => {
-    document.querySelector('.gxc-overlay')?.remove();
-    const S = getAllSettings();
-
-    const makeToggleRow = (id, labelText, descText, checked) =>
-      el('div', { className: 'gxc-setting-row gxc-toggle-row' },
-        el('div', null,
-          el('div', { className: 'gxc-setting-label' }, labelText),
-          el('div', { className: 'gxc-setting-desc' }, descText),
-        ),
-        el('label', { className: 'gxc-toggle' },
-          el('input', { type: 'checkbox', id, checked }),
-          el('span', { className: 'gxc-toggle-slider' }),
-        ),
-      );
-
-    const closeBtn = el('button', { className: 'gxc-modal-close' }, createIcon('close'));
-    const resetBtn = el('button', { className: 'gxc-btn gxc-btn-secondary', id: 'gxc-reset' }, '恢复默认');
-    const saveBtn  = el('button', { className: 'gxc-btn gxc-btn-primary', id: 'gxc-save' }, '保存设置');
-
-    const overlay = el('div', { className: 'gxc-overlay', dataset: { theme: resolveTheme() } },
-      el('div', { className: 'gxc-modal' },
-        el('div', { className: 'gxc-modal-header' },
-          el('span', null, '⚙️ 导出设置 · Grok'),
-          closeBtn,
-        ),
-        el('div', { className: 'gxc-modal-body' },
-          el('div', { className: 'gxc-setting-row' },
-            el('div', { className: 'gxc-setting-label' }, '主题模式'),
-            el('div', { className: 'gxc-radio-group', id: 'gxc-theme-group' },
-              [
-                { value: 'auto',  label: '自动 (跟随页面)' },
-                { value: 'light', label: '浅色' },
-                { value: 'dark',  label: '深色' },
-              ].map(t => el('label', { className: 'gxc-radio' },
-                el('input', { type: 'radio', name: 'gxc-theme', value: t.value, checked: S.theme === t.value }),
-                ' ' + t.label,
-              )),
-            ),
-          ),
-          el('div', { className: 'gxc-setting-row' },
-            el('div', { className: 'gxc-setting-label' }, '工具栏显示模式'),
-            el('div', { className: 'gxc-radio-group', id: 'gxc-toolbar-mode-group' },
-              [
-                { value: 'auto-hide',   label: '自动隐藏 (顶部悬停展开)' },
-                { value: 'collapsible', label: '手动折叠' },
-                { value: 'always',      label: '常驻展开' },
-              ].map(m => el('label', { className: 'gxc-radio' },
-                el('input', { type: 'radio', name: 'gxc-toolbar-mode', value: m.value, checked: S.toolbarMode === m.value }),
-                ' ' + m.label,
-              )),
-            ),
-          ),
-          el('div', { className: 'gxc-setting-row' },
-            el('div', { className: 'gxc-setting-label' }, '导出格式'),
-            el('div', { className: 'gxc-radio-group', id: 'gxc-fmt-group' },
-              [
-                { value: 'md',   label: 'Markdown' },
-                { value: 'html', label: 'HTML' },
-                { value: 'json', label: 'JSON' },
-                { value: 'txt',  label: 'Text' },
-              ].map(f => el('label', { className: 'gxc-radio' },
-                el('input', { type: 'radio', name: 'gxc-fmt', value: f.value, checked: S.exportFormat === f.value }),
-                ' ' + f.label,
-              )),
-            ),
-          ),
-          el('div', { className: 'gxc-setting-row' },
-            el('div', { className: 'gxc-setting-label' }, '文件名格式'),
-            el('div', { className: 'gxc-setting-desc' }, '可用变量: {title} {date} {timestamp}'),
-            el('input', { className: 'gxc-input', id: 'gxc-filename', value: S.filenameFormat }),
-            el('div', { className: 'gxc-vars' },
-              ['title', 'date', 'timestamp'].map(v =>
-                el('span', { className: 'gxc-var', dataset: { insert: v } }, `{${v}}`),
-              ),
-            ),
-          ),
-          el('div', { className: 'gxc-setting-row' },
-            el('div', { className: 'gxc-setting-label' }, 'Q 标签 (用户消息标题)'),
-            el('input', { className: 'gxc-input', id: 'gxc-qlabel', value: S.qLabel }),
-          ),
-          el('div', { className: 'gxc-setting-row' },
-            el('div', { className: 'gxc-setting-label' }, 'A 标签 (AI 回复标题)'),
-            el('input', { className: 'gxc-input', id: 'gxc-alabel', value: S.aLabel }),
-          ),
-          makeToggleRow('gxc-yaml', 'YAML Front Matter', '在 Markdown 文件头部添加元数据', S.yamlFrontMatter),
-          makeToggleRow('gxc-cite', '清理引用标记', '移除引用脚注等残留符号', S.stripCitations),
-          makeToggleRow('gxc-scroll', '自动滚动加载', '导出前自动滚动加载完整对话历史', S.autoScroll),
-          makeToggleRow('gxc-meta', '包含元数据', '在导出内容中包含导出时间、来源 URL、消息数', S.includeMeta),
-          makeToggleRow('gxc-preview', '导出前预览', '点击复制/下载时先弹出预览确认', S.showPreview),
-        ),
-        el('div', { className: 'gxc-modal-footer' }, resetBtn, saveBtn),
-      ),
-    );
-
-    document.body.appendChild(overlay);
-
-    const close = () => {
-      overlay.remove();
-      applyToolbarState();
-      if (!isPointerInside && !isFocusInside) scheduleAutoHide();
-    };
-    closeBtn.addEventListener('click', close);
-    overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
-
-    overlay.querySelectorAll('.gxc-var').forEach(v => {
-      v.addEventListener('click', () => {
-        const input = overlay.querySelector('#gxc-filename');
-        input.value += '{' + v.dataset.insert + '}';
-        input.focus();
-      });
-    });
-
-    resetBtn.addEventListener('click', () => {
-      for (const k of Object.keys(DEFAULTS)) setSetting(k, DEFAULTS[k]);
-      hoverExpanded = false;
-      close();
-      applyTheme();
-      applyToolbarState();
-      showToast('✓ 已恢复默认设置', 'success');
-      if (formatSelect) formatSelect.value = DEFAULTS.exportFormat;
-    });
-
-    saveBtn.addEventListener('click', () => {
-      const fmt = overlay.querySelector('input[name="gxc-fmt"]:checked')?.value || 'md';
-      const theme = overlay.querySelector('input[name="gxc-theme"]:checked')?.value || DEFAULTS.theme;
-      const toolbarMode = overlay.querySelector('input[name="gxc-toolbar-mode"]:checked')?.value || DEFAULTS.toolbarMode;
-      setSetting('theme', theme);
-      setSetting('toolbarMode', toolbarMode);
-      if (toolbarMode !== S.toolbarMode) setSetting('toolbarCollapsed', false);
-      setSetting('exportFormat', fmt);
-      setSetting('filenameFormat', overlay.querySelector('#gxc-filename').value || DEFAULTS.filenameFormat);
-      setSetting('qLabel', overlay.querySelector('#gxc-qlabel').value || DEFAULTS.qLabel);
-      setSetting('aLabel', overlay.querySelector('#gxc-alabel').value || DEFAULTS.aLabel);
-      setSetting('yamlFrontMatter', overlay.querySelector('#gxc-yaml').checked);
-      setSetting('stripCitations', overlay.querySelector('#gxc-cite').checked);
-      setSetting('autoScroll', overlay.querySelector('#gxc-scroll').checked);
-      setSetting('includeMeta', overlay.querySelector('#gxc-meta').checked);
-      setSetting('showPreview', overlay.querySelector('#gxc-preview').checked);
-      if (formatSelect) formatSelect.value = fmt;
-      hoverExpanded = false;
-      close();
-      applyTheme();
-      applyToolbarState();
-      if (toolbarMode === 'auto-hide' && !isPointerInside && !isFocusInside) scheduleAutoHide();
-      showToast('✓ 设置已保存', 'success');
-    });
-  };
-
-  // ===============================================================
-  //  UI: 预览对话框
-  // ===============================================================
-  const showPreviewModal = (content, ext) => {
-    document.querySelector('.gxc-overlay')?.remove();
-    const previewText = content.substring(0, 20000) + (content.length > 20000 ? '\n\n... (仅显示前 20000 字符)' : '');
-    const closeBtn = el('button', { className: 'gxc-modal-close' }, createIcon('close'));
-    const dlPvBtn  = el('button', { className: 'gxc-btn gxc-btn-secondary', id: 'gxc-pv-dl' }, createIcon('save'), ` 下载 .${ext}`);
-    const cpPvBtn  = el('button', { className: 'gxc-btn gxc-btn-primary', id: 'gxc-pv-copy' }, createIcon('copy'), ' 复制全部');
-
-    const overlay = el('div', { className: 'gxc-overlay', dataset: { theme: resolveTheme() } },
-      el('div', { className: 'gxc-modal', style: { maxWidth: '720px' } },
-        el('div', { className: 'gxc-modal-header' },
-          el('span', null, '👁 预览导出内容'),
-          closeBtn,
-        ),
-        el('div', { className: 'gxc-modal-body' },
-          el('div', { className: 'gxc-preview' }, previewText),
-        ),
-        el('div', { className: 'gxc-modal-footer' }, dlPvBtn, cpPvBtn),
-      ),
-    );
-    document.body.appendChild(overlay);
-
-    const close = () => {
-      overlay.remove();
-      applyToolbarState();
-      if (!isPointerInside && !isFocusInside) scheduleAutoHide();
-    };
-    closeBtn.addEventListener('click', close);
-    overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
-
-    cpPvBtn.addEventListener('click', async () => {
-      const ok = await copyToClipboard(content);
-      if (ok) { showToast('✓ 已复制到剪贴板', 'success'); close(); }
-      else showToast('复制失败', 'error');
-    });
-    dlPvBtn.addEventListener('click', () => {
-      downloadFile(buildFilename(ext), content);
-      showToast(`✓ 已下载 .${ext} 文件`, 'success');
-      close();
-    });
-  };
-
-  // ===============================================================
-  //  核心: 导出流程
-  // ===============================================================
-  const exportConversation = async () => {
-    if (getSetting('autoScroll')) {
-      const sc = findScrollContainer();
-      if (sc) {
-        log('Scroll container:', sc.tagName, sc.className?.slice?.(0, 80) || '');
-        await autoScroll(sc);
-        await sleep(200);
-      }
-    }
-
-    const data = extractAllTurns();
-    log(`Extracted ${data.length} turns`);
-    if (data.length === 0) {
-      throw new Error('未找到对话内容，请确保在 Grok 对话页面中，并尝试向下滚动一下再导出');
-    }
-
-    const result = generateContent(data);
-    if (!result.content || result.content.length < 10) {
-      throw new Error('提取的内容为空');
-    }
-    return { ...result, turnCount: data.length };
-  };
-
-  // ===============================================================
-  //  事件处理
-  // ===============================================================
-  const handleCopy = async () => {
-    busyCount++;
-    applyToolbarState();
-    setBtnLoading(copyBtn, true);
-    try {
-      const { content, ext, turnCount } = await exportConversation();
-      if (getSetting('showPreview')) {
-        setBtnLoading(copyBtn, false, 'copy', 'Copy');
-        showPreviewModal(content, ext);
-        return;
-      }
-      showProgress('📋 正在复制...');
-      const ok = await copyToClipboard(content);
-      hideProgress();
-      if (ok) showToast(`✓ 已复制 ${turnCount} 组对话 (${(content.length / 1000).toFixed(1)}k 字符)`, 'success', 3000);
-      else showToast('复制失败，请重试', 'error');
-    } catch (err) {
-      hideProgress();
-      warn('Export failed:', err);
-      showToast(err.message || '导出失败', 'error');
-    } finally {
-      busyCount = Math.max(0, busyCount - 1);
-      setBtnLoading(copyBtn, false, 'copy', 'Copy');
-      applyToolbarState();
-      if (!isPointerInside && !isFocusInside) scheduleAutoHide();
-    }
-  };
-
-  const handleDownload = async () => {
-    busyCount++;
-    applyToolbarState();
-    setBtnLoading(dlBtn, true);
-    try {
-      const { content, ext, mime, turnCount } = await exportConversation();
-      if (getSetting('showPreview')) {
-        setBtnLoading(dlBtn, false, 'save', 'Save');
-        showPreviewModal(content, ext);
-        return;
-      }
-      const filename = buildFilename(ext);
-      downloadFile(filename, content, mime);
-      showToast(`✓ 已下载: ${filename} (${turnCount} 组对话)`, 'success', 3500);
-    } catch (err) {
-      warn('Download failed:', err);
-      showToast(err.message || '下载失败', 'error');
-    } finally {
-      busyCount = Math.max(0, busyCount - 1);
-      setBtnLoading(dlBtn, false, 'save', 'Save');
-      applyToolbarState();
-      if (!isPointerInside && !isFocusInside) scheduleAutoHide();
-    }
-  };
-
-  const handlePreview = async () => {
-    showToast('⏳ 正在生成预览...', 'info', 1500);
-    try {
-      const { content, ext } = await exportConversation();
-      showPreviewModal(content, ext);
-    } catch (err) {
-      showToast(err.message || '预览失败', 'error');
-    }
-  };
-
-  // ===============================================================
-  //  键盘快捷键
-  // ===============================================================
-  const onKeyDown = (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'C' || e.key === 'c')) {
-      const a = document.activeElement;
-      if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable)) return;
-      e.preventDefault();
-      handleCopy();
-    }
-    if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'S' || e.key === 's')) {
-      const a = document.activeElement;
-      if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable)) return;
-      e.preventDefault();
-      handleDownload();
-    }
-  };
-
-  // ===============================================================
-  //  初始化
-  // ===============================================================
-  const init = () => {
-    if (initialized) return;
-    initialized = true;
-    log('Initializing v1.2.0...');
-    injectStyles();
-    turndownService = initTurndown();
-    if (!turndownService) warn('Fallback mode (no Turndown)');
-    else log('Turndown ready ✓');
-    if (typeof html2canvas !== 'undefined') log('html2canvas ready ✓');
-    else warn('html2canvas not loaded — screenshot disabled');
-    createButtonBar();
-    startThemeWatcher();
-    applyTheme();
-    document.addEventListener('keydown', onKeyDown);
-    log('Ready ✓ — Ctrl+Shift+C=Copy, Ctrl+Shift+S=Save');
-  };
-
-  if (document.readyState === 'complete' || document.readyState === 'interactive') {
-    setTimeout(init, 500);
-  } else {
-    window.addEventListener('load', () => setTimeout(init, 500));
-  }
-
-  // SPA 路由变化后重建按钮栏
-  let lastUrl = location.href;
-  new MutationObserver(() => {
-    if (typeof document === 'undefined' || typeof window === 'undefined' || typeof location === 'undefined') return;
-    if (location.href !== lastUrl) {
-      lastUrl = location.href;
-      setTimeout(() => {
-        if (!btnBar || !btnBar.isConnected) {
-          btnBar = null; barPanel = null; handleBtn = null; toggleBtn = null;
-          copyBtn = null; dlBtn = null; formatSelect = null;
-          createButtonBar();
-        }
-        applyTheme();
-      }, 1500);
-    }
-  }).observe(document.documentElement, { childList: true, subtree: true });
-
+  });
 })();
