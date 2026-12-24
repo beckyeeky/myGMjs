@@ -2,7 +2,7 @@
 // @name         Grok Chat Copier - 一键复制对话
 // @name:zh-CN   Grok 对话一键复制助手
 // @namespace    https://github.com/beckyeeky/AI-Chat-Export
-// @version      1.2.0
+// @version      1.2.1
 // @author       AI-Chat-Export
 // @description  Export Grok conversations as Markdown/HTML/JSON/TXT/PNG. Auto-scroll, LaTeX, code blocks, tables, settings, preview.
 // @description:zh-CN 一键导出 Grok 对话为 Markdown/HTML/JSON/TXT/截图，支持设置/预览/自动滚动
@@ -425,8 +425,14 @@
     return clone;
   };
 
-  const extractAssistantText = (root, td) => {
-    const clone = extractAssistantHTML(root);
+  const hasAssistantContent = (node) => {
+    if (!node) return false;
+    if (typeof node === 'string') return node.trim().length > 0;
+    return normalizeText(node.innerText || node.textContent || '').length > 0
+      || Boolean(node.querySelector('img, svg, table, pre, video, audio, iframe, canvas'));
+  };
+
+  const assistantNodeToMarkdown = (clone, td) => {
     if (!clone) return '';
     if (typeof clone === 'string') return clone;
     if (td) {
@@ -438,6 +444,8 @@
     }
     return normalizeText(clone.innerText || clone.textContent || '');
   };
+
+  const extractAssistantText = (root, td) => assistantNodeToMarkdown(extractAssistantHTML(root), td);
 
   /** 配对 user / assistant turns */
   const findTurns = () => {
@@ -480,19 +488,32 @@
     return turns;
   };
 
-  const extractAllTurns = () => {
+  const extractAllTurns = (exportFormat = getSetting('exportFormat')) => {
+    const wantHTML = exportFormat === 'html';
     const turns = findTurns();
-    return turns.map(t => ({
-      user: extractUserText(t.userEl),
-      model: extractAssistantText(t.modelEl, turndownService),
-      modelHTML: t.modelEl ? extractAssistantHTML(t.modelEl) : null,
-    })).filter(t => t.user || t.model);
+    const results = [];
+    for (const t of turns) {
+      const user = extractUserText(t.userEl);
+      if (wantHTML) {
+        const modelHTML = t.modelEl ? extractAssistantHTML(t.modelEl) : null;
+        if (user || hasAssistantContent(modelHTML)) {
+          results.push({ user, model: '', modelHTML });
+        }
+      } else {
+        const modelNode = t.modelEl ? extractAssistantHTML(t.modelEl) : '';
+        const model = modelNode ? assistantNodeToMarkdown(modelNode, turndownService) : '';
+        if (user || model) {
+          results.push({ user, model });
+        }
+      }
+    }
+    return results;
   };
 
   // ===============================================================
   //  格式生成器
   // ===============================================================
-  const getTitle = () => {
+  const getTitle = (turns) => {
     let title = (document.title || '').trim();
     title = title
       .replace(/\s*[-—–|]\s*Grok.*$/i, '')
@@ -512,7 +533,16 @@
 
     // 用第一条用户消息兜底
     if (!title || /^grok$/i.test(title)) {
-      const firstUser = extractAllTurns().find(t => t.user)?.user || '';
+      let firstUser = '';
+      if (Array.isArray(turns)) {
+        firstUser = turns.find(t => t.user)?.user || '';
+      } else {
+        for (const t of findTurns()) {
+          if (!t.userEl) continue;
+          const u = extractUserText(t.userEl);
+          if (u) { firstUser = u; break; }
+        }
+      }
       if (firstUser) title = firstUser.slice(0, 60).replace(/\n/g, ' ');
     }
 
@@ -529,9 +559,9 @@
     .replace(/_+/g, '_')
     .substring(0, 180);
 
-  const buildFilename = (ext) => {
+  const buildFilename = (ext, resolvedTitle) => {
     const fmt = getSetting('filenameFormat');
-    const title = getTitle();
+    const title = resolvedTitle || getTitle();
     const now = new Date();
     const date = now.toISOString().substring(0, 10);
     const ts = now.toISOString().replace(/[:.]/g, '-').substring(0, 19);
@@ -539,10 +569,10 @@
     return sanitizeFilename(name) + '.' + ext;
   };
 
-  const genMarkdown = (data) => {
+  const genMarkdown = (data, resolvedTitle) => {
     const S = getAllSettings();
     const lines = [];
-    const title = getTitle();
+    const title = resolvedTitle || getTitle(data);
 
     if (S.yamlFrontMatter) {
       lines.push('---');
@@ -577,8 +607,8 @@
     return cleanupMD(lines.join('\n'));
   };
 
-  const genHTML = (data) => {
-    const title = getTitle();
+  const genHTML = (data, resolvedTitle) => {
+    const title = resolvedTitle || getTitle(data);
     const S = getAllSettings();
     const escapeHTML = (s) => (s || '')
       .replace(/&/g, '&amp;')
@@ -591,12 +621,13 @@
       if (t.user) {
         body += `<div class="msg user"><div class="role">🧑 User</div><div class="content">${escapeHTML(t.user).replace(/\n/g, '<br>')}</div></div>\n`;
       }
-      if (t.model) {
+      if (hasAssistantContent(t.modelHTML) || t.model) {
         let html = '';
         if (t.modelHTML && typeof t.modelHTML !== 'string') {
           html = t.modelHTML.innerHTML;
         } else {
-          html = escapeHTML(t.model).replace(/\n/g, '<br>');
+          const fallbackText = typeof t.modelHTML === 'string' && t.modelHTML ? t.modelHTML : t.model;
+          html = escapeHTML(fallbackText).replace(/\n/g, '<br>');
         }
         body += `<div class="msg assistant"><div class="role">🤖 Grok</div><div class="content markdown-body">${html}</div></div>\n`;
       }
@@ -646,7 +677,7 @@ ${body}
 </html>`;
   };
 
-  const genJSON = (data) => {
+  const genJSON = (data, resolvedTitle) => {
     const messages = [];
     let idx = 0;
     for (const t of data) {
@@ -654,7 +685,7 @@ ${body}
       if (t.model) messages.push({ index: ++idx, role: 'assistant', content: t.model });
     }
     return JSON.stringify({
-      title: getTitle(),
+      title: resolvedTitle || getTitle(data),
       url: getUrl(),
       platform: 'Grok',
       exportedAt: new Date().toISOString(),
@@ -663,10 +694,10 @@ ${body}
     }, null, 2);
   };
 
-  const genText = (data) => {
+  const genText = (data, resolvedTitle) => {
     const S = getAllSettings();
     const lines = [];
-    lines.push(getTitle());
+    lines.push(resolvedTitle || getTitle(data));
     if (S.includeMeta) {
       lines.push(`导出时间: ${getLocalTime()}`);
       lines.push(`来源: ${getUrl()}`);
@@ -683,13 +714,13 @@ ${body}
     return lines.join('\n').trim();
   };
 
-  const generateContent = (data) => {
-    const fmt = getSetting('exportFormat');
-    switch (fmt) {
-      case 'html': return { content: genHTML(data),  ext: 'html', mime: 'text/html' };
-      case 'json': return { content: genJSON(data),  ext: 'json', mime: 'application/json' };
-      case 'txt':  return { content: genText(data),  ext: 'txt',  mime: 'text/plain' };
-      default:     return { content: genMarkdown(data), ext: 'md', mime: 'text/markdown' };
+  const generateContent = (data, resolvedTitle, exportFormat = getSetting('exportFormat')) => {
+    const title = resolvedTitle || getTitle(data);
+    switch (exportFormat) {
+      case 'html': return { content: genHTML(data, title),  ext: 'html', mime: 'text/html' };
+      case 'json': return { content: genJSON(data, title),  ext: 'json', mime: 'application/json' };
+      case 'txt':  return { content: genText(data, title),  ext: 'txt',  mime: 'text/plain' };
+      default:     return { content: genMarkdown(data, title), ext: 'md', mime: 'text/markdown' };
     }
   };
 
@@ -1700,7 +1731,7 @@ ${body}
   // ===============================================================
   //  UI: 预览对话框
   // ===============================================================
-  const showPreviewModal = (content, ext) => {
+  const showPreviewModal = (content, ext, title) => {
     document.querySelector('.gxc-overlay')?.remove();
     const previewText = content.substring(0, 20000) + (content.length > 20000 ? '\n\n... (仅显示前 20000 字符)' : '');
     const closeBtn = el('button', { className: 'gxc-modal-close' }, createIcon('close'));
@@ -1735,7 +1766,7 @@ ${body}
       else showToast('复制失败', 'error');
     });
     dlPvBtn.addEventListener('click', () => {
-      downloadFile(buildFilename(ext), content);
+      downloadFile(buildFilename(ext, title), content);
       showToast(`✓ 已下载 .${ext} 文件`, 'success');
       close();
     });
@@ -1754,17 +1785,19 @@ ${body}
       }
     }
 
-    const data = extractAllTurns();
+    const exportFormat = getSetting('exportFormat');
+    const data = extractAllTurns(exportFormat);
     log(`Extracted ${data.length} turns`);
     if (data.length === 0) {
       throw new Error('未找到对话内容，请确保在 Grok 对话页面中，并尝试向下滚动一下再导出');
     }
 
-    const result = generateContent(data);
+    const title = getTitle(data);
+    const result = generateContent(data, title, exportFormat);
     if (!result.content || result.content.length < 10) {
       throw new Error('提取的内容为空');
     }
-    return { ...result, turnCount: data.length };
+    return { ...result, title, turnCount: data.length };
   };
 
   // ===============================================================
@@ -1775,10 +1808,10 @@ ${body}
     applyToolbarState();
     setBtnLoading(copyBtn, true);
     try {
-      const { content, ext, turnCount } = await exportConversation();
+      const { content, ext, title, turnCount } = await exportConversation();
       if (getSetting('showPreview')) {
         setBtnLoading(copyBtn, false, 'copy', 'Copy');
-        showPreviewModal(content, ext);
+        showPreviewModal(content, ext, title);
         return;
       }
       showProgress('📋 正在复制...');
@@ -1803,13 +1836,13 @@ ${body}
     applyToolbarState();
     setBtnLoading(dlBtn, true);
     try {
-      const { content, ext, mime, turnCount } = await exportConversation();
+      const { content, ext, mime, title, turnCount } = await exportConversation();
       if (getSetting('showPreview')) {
         setBtnLoading(dlBtn, false, 'save', 'Save');
-        showPreviewModal(content, ext);
+        showPreviewModal(content, ext, title);
         return;
       }
-      const filename = buildFilename(ext);
+      const filename = buildFilename(ext, title);
       downloadFile(filename, content, mime);
       showToast(`✓ 已下载: ${filename} (${turnCount} 组对话)`, 'success', 3500);
     } catch (err) {
@@ -1826,8 +1859,8 @@ ${body}
   const handlePreview = async () => {
     showToast('⏳ 正在生成预览...', 'info', 1500);
     try {
-      const { content, ext } = await exportConversation();
-      showPreviewModal(content, ext);
+      const { content, ext, title } = await exportConversation();
+      showPreviewModal(content, ext, title);
     } catch (err) {
       showToast(err.message || '预览失败', 'error');
     }
@@ -1857,7 +1890,7 @@ ${body}
   const init = () => {
     if (initialized) return;
     initialized = true;
-    log('Initializing v1.2.0...');
+    log('Initializing v1.2.1...');
     injectStyles();
     turndownService = initTurndown();
     if (!turndownService) warn('Fallback mode (no Turndown)');

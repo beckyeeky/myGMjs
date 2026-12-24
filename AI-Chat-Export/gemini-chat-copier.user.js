@@ -2,7 +2,7 @@
 // @name         Gemini Chat Copier - 一键复制对话
 // @name:zh-CN   Gemini 对话一键复制助手
 // @namespace    https://github.com/beckyeeky/AI-Chat-Export
-// @version      3.2.0
+// @version      3.2.1
 // @author       AI-Chat-Export
 // @description  Export Gemini conversations as Markdown/HTML/JSON/TXT/PNG. Auto-scroll, LaTeX, code blocks, tables, settings, preview.
 // @description:zh-CN 一键导出 Gemini 对话为 Markdown/HTML/JSON/TXT/截图，支持设置/预览/自动滚动
@@ -227,12 +227,21 @@
     return clone;
   };
 
-  const extractModelText = (el, td) => {
-    const clone = extractModelHTML(el);
+  const hasModelContent = (node) => {
+    if (!node) return false;
+    if (typeof node === 'string') return node.trim().length > 0;
+    return cleanNBSP(node.textContent || '').trim().length > 0
+      || Boolean(node.querySelector('img, svg, table, pre, video, audio, iframe, canvas'));
+  };
+
+  const modelNodeToMarkdown = (clone, td) => {
+    if (!clone) return '';
     if (typeof clone === 'string') return clone;
     if (td) { try { let md = td.turndown(clone); if (getSetting('stripCitations')) md = stripCites(md); return md; } catch (e) { warn('Turndown failed:', e); } }
     return cleanNBSP(clone.textContent || '').trim();
   };
+
+  const extractModelText = (el, td) => modelNodeToMarkdown(extractModelHTML(el), td);
 
   // ================================================================
   //  格式生成器
@@ -255,13 +264,26 @@
   const sanitizeFilename = (n) => (n || 'gemini-chat').replace(/[\\/:*?"<>|]/g, '_').replace(/\s+/g, '_').replace(/_+/g, '_').substring(0, 180);
 
   /** 提取所有对话内容 (原始数据) */
-  const extractAllTurns = () => {
+  const extractAllTurns = (exportFormat = getSetting('exportFormat')) => {
+    const wantHTML = exportFormat === 'html';
     const turns = findTurns();
-    return turns.map(t => ({
-      user: extractUserText(t.userEl),
-      model: extractModelText(t.modelEl, turndownService),
-      modelHTML: t.modelEl ? extractModelHTML(t.modelEl) : null,
-    })).filter(t => t.user || t.model);
+    const results = [];
+    for (const t of turns) {
+      const user = extractUserText(t.userEl);
+      if (wantHTML) {
+        const modelHTML = t.modelEl ? extractModelHTML(t.modelEl) : null;
+        if (user || hasModelContent(modelHTML)) {
+          results.push({ user, model: '', modelHTML });
+        }
+      } else {
+        const modelNode = t.modelEl ? extractModelHTML(t.modelEl) : '';
+        const model = modelNode ? modelNodeToMarkdown(modelNode, turndownService) : '';
+        if (user || model) {
+          results.push({ user, model });
+        }
+      }
+    }
+    return results;
   };
 
   /** 生成 Markdown */
@@ -311,13 +333,14 @@
     let body = '';
     data.forEach(t => {
       if (t.user) body += `<div class="msg user"><div class="role">🧑 User</div><div class="content">${escapeHTML(t.user).replace(/\n/g, '<br>')}</div></div>\n`;
-      if (t.model) {
+      if (hasModelContent(t.modelHTML) || t.model) {
         // 使用原始 HTML (已清理)
         let html = '';
         if (t.modelHTML && typeof t.modelHTML !== 'string') {
           html = t.modelHTML.innerHTML;
         } else {
-          html = escapeHTML(t.model).replace(/\n/g, '<br>');
+          const fallbackText = typeof t.modelHTML === 'string' && t.modelHTML ? t.modelHTML : t.model;
+          html = escapeHTML(fallbackText).replace(/\n/g, '<br>');
         }
         body += `<div class="msg assistant"><div class="role">🤖 Gemini</div><div class="content markdown-body">${html}</div></div>\n`;
       }
@@ -402,9 +425,8 @@ ${body}
   };
 
   /** 根据设置生成内容 */
-  const generateContent = (data) => {
-    const fmt = getSetting('exportFormat');
-    switch (fmt) {
+  const generateContent = (data, exportFormat = getSetting('exportFormat')) => {
+    switch (exportFormat) {
       case 'html':  return { content: genHTML(data),  ext: 'html', mime: 'text/html' };
       case 'json':  return { content: genJSON(data),  ext: 'json', mime: 'application/json' };
       case 'txt':   return { content: genText(data),  ext: 'txt',  mime: 'text/plain' };
@@ -1450,11 +1472,12 @@ ${body}
       if (sc) { log('Scroll container:', sc.tagName, sc.className); await autoScroll(sc); }
     }
     // 2. 提取
-    const data = extractAllTurns();
+    const exportFormat = getSetting('exportFormat');
+    const data = extractAllTurns(exportFormat);
     log(`Extracted ${data.length} turns`);
     if (data.length === 0) throw new Error('未找到对话内容，请确保在 Gemini 对话页面中');
     // 3. 生成
-    const result = generateContent(data);
+    const result = generateContent(data, exportFormat);
     if (!result.content || result.content.length < 10) throw new Error('提取的内容为空');
     return { ...result, turnCount: data.length };
   };
@@ -1606,7 +1629,7 @@ ${body}
   const init = () => {
     if (initialized) return;
     initialized = true;
-    log('Initializing v3.2.0...');
+    log('Initializing v3.2.1...');
     turndownService = initTurndown();
     if (!turndownService) warn('Fallback mode (no Turndown)');
     else log('Turndown ready ✓');
