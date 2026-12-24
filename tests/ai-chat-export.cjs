@@ -64,26 +64,36 @@ function installStrictTrustedTypes(w) {
   };
 }
 
-async function createFixture({ url, html, scriptSrc, title }) {
-  const dom = new JSDOM(html, { url, runScripts: 'outside-only' });
+async function createFixture({ url, html, scriptSrc, title, gmSetClipboard, clipboardWriteText, evaluateTurndownRules = false, beforeEval, pretendToBeVisual = true }) {
+  const dom = new JSDOM(html, { url, runScripts: 'outside-only', pretendToBeVisual });
   const w = dom.window;
   if (title) w.document.title = title;
 
   // Keep jsdom fast while preserving timer IDs and cleanup.
   const nativeSetTimeout = w.setTimeout.bind(w);
   const nativeSetInterval = w.setInterval.bind(w);
+  const nativeClearInterval = w.clearInterval.bind(w);
   const intervals = new Set();
+  const activeIntervals = new Set();
   w.setTimeout = (fn, ms, ...args) => nativeSetTimeout(fn, Math.min(Number(ms) || 0, 10), ...args);
   w.setInterval = (fn, ms, ...args) => {
     const id = nativeSetInterval(fn, Math.min(Number(ms) || 0, 40), ...args);
     intervals.add(id);
+    activeIntervals.add(id);
     return id;
+  };
+  w.clearInterval = (id) => {
+    activeIntervals.delete(id);
+    return nativeClearInterval(id);
   };
 
   const store = new Map();
   let clipboardText = '';
   const logs = [];
   const errors = [];
+  const downloads = [];
+  const blobs = new Map();
+  let blobSeq = 0;
 
   w.console.log = (...args) => logs.push(args.join(' '));
   w.console.warn = (...args) => logs.push(args.join(' '));
@@ -91,15 +101,55 @@ async function createFixture({ url, html, scriptSrc, title }) {
 
   w.GM_getValue = (k) => store.has(k) ? store.get(k) : undefined;
   w.GM_setValue = (k, v) => { store.set(k, v); };
-  w.GM_setClipboard = (text) => { clipboardText = text; };
+  if (gmSetClipboard === undefined) {
+    w.GM_setClipboard = (text) => { clipboardText = text; };
+  } else if (typeof gmSetClipboard === 'function') {
+    w.GM_setClipboard = gmSetClipboard;
+  }
+  if (clipboardWriteText !== undefined) {
+    Object.defineProperty(w.navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: clipboardWriteText },
+    });
+  }
 
+  const NativeBlob = w.Blob;
+  w.Blob = function (parts = [], opts) {
+    const b = new NativeBlob(parts, opts);
+    b._text = parts.map(p => String(p)).join("");
+    return b;
+  };
+  w.URL.createObjectURL = (blob) => {
+    const id = `blob:mock-${++blobSeq}`;
+    blobs.set(id, blob);
+    return id;
+  };
+  w.URL.revokeObjectURL = () => {};
+  w.HTMLAnchorElement.prototype.click = function () {
+    const blob = blobs.get(this.href) || null;
+    downloads.push({ filename: this.download, href: this.href, text: blob ? blob._text : "" });
+  };
+
+  const turndownRules = [];
   w.TurndownService = class {
     use() { return this; }
-    addRule() { return this; }
+    addRule(name, rule) { turndownRules.push({ name, rule }); return this; }
     turndown(node) {
       assert.equal(typeof node, 'object');
       assert.ok(node && node.nodeType, 'TurndownService.turndown must receive a DOM node');
-      return (node.textContent || '').trim();
+      if (!evaluateTurndownRules) return (node.textContent || '').trim();
+      const render = (n) => {
+        if (n.nodeType === 3) return n.nodeValue || '';
+        if (n.nodeType !== 1) return '';
+        for (const { rule } of turndownRules) {
+          const matched = typeof rule.filter === 'function'
+            ? rule.filter(n)
+            : (typeof rule.filter === 'string' && n.tagName.toLowerCase() === rule.filter.toLowerCase());
+          if (matched) return rule.replacement(n.textContent || '', n);
+        }
+        return Array.from(n.childNodes).map(render).join('');
+      };
+      return render(node).trim();
     }
   };
   w.TurndownPluginGfm = {};
@@ -113,6 +163,7 @@ async function createFixture({ url, html, scriptSrc, title }) {
   });
 
   const restoreTT = installStrictTrustedTypes(w);
+  if (beforeEval) beforeEval(w);
   w.eval(coreSrc);
   w.eval(scriptSrc);
   await tick(40);
@@ -123,7 +174,10 @@ async function createFixture({ url, html, scriptSrc, title }) {
     store,
     logs,
     errors,
+    activeIntervals,
+    downloads,
     getClipboard: () => clipboardText,
+    clearClipboard: () => { clipboardText = ''; },
     cleanup() {
       for (const id of intervals) w.clearInterval(id);
       restoreTT();
@@ -523,6 +577,905 @@ test('Gemini Chat Copier is disabled on /agent subpages (direct load and SPA nav
     assert.equal(f.errors.length, 0);
   } finally {
     f.cleanup();
+  }
+});
+
+test('Gemini Chat Copier extracts luminous aria-hidden query-text-line prompts and registers turndownPluginGfm.gfm', async () => {
+  const f = await createFixture({
+    url: 'https://gemini.google.com/app/luminous-prompt',
+    title: 'Techno Religion - Google Gemini',
+    scriptSrc: geminiSrc,
+    html: `<!doctype html><html><head></head><body>
+      <main>
+        <div class="conversation-container message-actions-hover-boundary turn-content-visibility ng-star-inserted" id="c1a66593d2fe4113">
+          <user-query>
+            <span class="user-query-container">
+              <user-query-content class="user-query-container enable-luminous-prompt-bubble">
+                <div class="user-query-container">
+                  <div class="query-content ng-star-inserted" id="user-query-content-0">
+                    <div class="query-bubble-anchor ng-star-inserted">
+                      <span class="user-query-bubble-with-background ng-star-inserted">
+                        <span class="horizontal-container ng-star-inserted">
+                          <div class="query-text gds-body-l" dir="ltr">
+                            <h5 class="cdk-visually-hidden screen-reader-user-query-label">你说 你觉得ai有没有可能变成一种类似宗教体系的存在\n一种技术宗教</h5>
+                            <p dir="auto" class="query-text-line ng-star-inserted" aria-hidden="true"><span class="ng-star-inserted">你觉得ai有没有可能变成一种类似宗教体系的存在</span></p>
+                            <p dir="auto" class="query-text-line ng-star-inserted" aria-hidden="true"><span class="ng-star-inserted">一种技术宗教</span></p>
+                          </div>
+                        </span>
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </user-query-content>
+            </span>
+          </user-query>
+          <model-response>
+            <response-container>
+              <div class="response-content">
+                <model-response-content>
+                  <structured-content-container>
+                    <div class="container">
+                      <message-content>
+                        <div class="markdown markdown-main-panel md-content" id="model-response-message-contentr_c1a66593d2fe4113">
+                          <p>不仅有可能，而且在社会学结构上，AI 已经具备了演变为“技术宗教”的几乎全部前置条件。</p>
+                        </div>
+                      </message-content>
+                    </div>
+                  </structured-content-container>
+                </model-response-content>
+              </div>
+            </response-container>
+          </model-response>
+        </div>
+        <div class="conversation-container" id="fallback-aria-hidden">
+          <user-query>
+            <div class="query-text">
+              <h5 class="cdk-visually-hidden screen-reader-user-query-label">你说 第一段 第二段</h5>
+              <div aria-hidden="true"><p>第一段</p><p>第二段</p></div>
+            </div>
+          </user-query>
+          <model-response>
+            <message-content>
+              <div class="markdown markdown-main-panel"><p>Fallback answer</p></div>
+            </message-content>
+          </model-response>
+        </div>
+      </main>
+    </body></html>`,
+  });
+
+  try {
+    const doc = f.w.document;
+    const copyBtn = doc.querySelector('.gcc-btn-primary');
+    copyBtn.click();
+    const copied = await waitFor(() => f.getClipboard());
+
+    assert.match(copied, /## 🧑 Q:\n\n你觉得ai有没有可能变成一种类似宗教体系的存在\n一种技术宗教/);
+    assert.doesNotMatch(copied, /你说\s+你觉得/);
+    assert.match(copied, /## 🤖 A:\n\n不仅有可能，而且在社会学结构上/);
+    assert.match(copied, /## 🧑 Q:\n\n第一段\n第二段/);
+    assert.match(copied, /## 🤖 A:\n\nFallback answer/);
+    assert.equal(f.errors.length, 0);
+  } finally {
+    f.cleanup();
+  }
+
+  // Verify turndownPluginGfm.gfm is passed to td.use when available (and plain {} is ignored)
+  const usedPlugins = [];
+  const gfmFn = function gfmPlugin() {};
+  const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'https://gemini.google.com/app/gfm', runScripts: 'outside-only' });
+  const w = dom.window;
+  w.GM_getValue = () => undefined;
+  w.GM_setValue = () => {};
+  w.GM_setClipboard = () => {};
+  w.TurndownService = class {
+    use(plugin) {
+      assert.equal(typeof plugin, 'function', 'td.use must only receive a plugin function');
+      usedPlugins.push(plugin);
+      return this;
+    }
+    addRule() { return this; }
+    turndown(n) { return (n.textContent || '').trim(); }
+  };
+  w.turndownPluginGfm = { gfm: gfmFn };
+  w.TurndownPluginGfm = {};
+  w.html2canvas = async () => ({ toDataURL: () => '' });
+  const nativeSetTimeout = w.setTimeout.bind(w);
+  const nativeSetInterval = w.setInterval.bind(w);
+  const intervals = new Set();
+  w.setTimeout = (fn, ms, ...args) => nativeSetTimeout(fn, Math.min(Number(ms) || 0, 10), ...args);
+  w.setInterval = (fn, ms, ...args) => {
+    const id = nativeSetInterval(fn, Math.min(Number(ms) || 0, 40), ...args);
+    intervals.add(id);
+    return id;
+  };
+  try {
+    w.eval(coreSrc);
+    w.eval(geminiSrc);
+    await tick(40);
+    assert.deepEqual(usedPlugins, [gfmFn], 'turndownPluginGfm.gfm should be registered with TurndownService');
+  } finally {
+    for (const id of intervals) w.clearInterval(id);
+    w.close();
+  }
+});
+
+test('Gemini Chat Copier v3.3.0 supports /u/*/app, /gem/*, /share/*, query-text-line, model-thoughts filtering, code-block & math-block', async () => {
+  for (const pat of [
+    /\/\/\s*@match\s+https:\/\/gemini\.google\.com\/u\/\*\/app\b/,
+    /\/\/\s*@match\s+https:\/\/gemini\.google\.com\/u\/\*\/app\/\*/,
+    /\/\/\s*@match\s+https:\/\/gemini\.google\.com\/gem\/\*/,
+    /\/\/\s*@match\s+https:\/\/gemini\.google\.com\/u\/\*\/gem\/\*/,
+    /\/\/\s*@match\s+https:\/\/gemini\.google\.com\/share\/\*/,
+    /\/\/\s*@match\s+https:\/\/gemini\.google\.com\/u\/\*\/share\/\*/,
+  ]) {
+    assert.match(geminiSrc, pat);
+  }
+
+  const f = await createFixture({
+    url: 'https://gemini.google.com/u/1/gem/abc123/chat456',
+    title: 'Google Gemini',
+    scriptSrc: geminiSrc,
+    evaluateTurndownRules: true,
+    html: `<!doctype html><html><head></head><body>
+      <div class="conversation-title">Quantum Notes</div>
+      <main>
+        <div class="conversation-container">
+          <user-query>
+            <div class="query-text">
+              <p class="query-text-line">First paragraph</p>
+              <p class="query-text-line">Second paragraph</p>
+            </div>
+          </user-query>
+          <model-response>
+            <model-thoughts><div class="markdown"><p>Hidden chain of thought</p></div></model-thoughts>
+            <message-content>
+              <div class="markdown markdown-main-panel">
+                <p>Result: <span class="math-inline" data-math="E=mc^2">E=mc2</span></p>
+                <div class="math-block" data-math="\\int_0^1 x\\,dx = \\frac{1}{2}">integral</div>
+                <code-block>
+                  <div class="code-block-decoration"><span>c++</span><button>Copy code</button></div>
+                  <pre><code>int main() { return 0; }</code></pre>
+                </code-block>
+                <model-response-disclaimers>Disclaimer text</model-response-disclaimers>
+              </div>
+            </message-content>
+          </model-response>
+        </div>
+      </main>
+    </body></html>`,
+  });
+
+  try {
+    const doc = f.w.document;
+    const copyBtn = doc.querySelector('.gcc-btn-primary');
+    copyBtn.click();
+    const copied = await waitFor(() => f.getClipboard());
+
+    assert.match(copied, /title: "Quantum Notes"/);
+    assert.match(copied, /First paragraph\nSecond paragraph/);
+    assert.doesNotMatch(copied, /Hidden chain of thought/);
+    assert.doesNotMatch(copied, /Disclaimer text/);
+    assert.match(copied, /\$E=mc\^2\$/);
+    assert.match(copied, /\$\$\\int_0\^1 x\\,dx = \\frac\{1\}\{2\}\$\$/);
+    assert.match(copied, /```c\+\+\nint main\(\) \{ return 0; \}\n```/);
+    assert.equal(f.errors.length, 0);
+  } finally {
+    f.cleanup();
+  }
+});
+
+test('Gemini and Grok fall back to navigator.clipboard.writeText and return false on failure without execCommand', async () => {
+  assert.doesNotMatch(coreSrc, /execCommand/, 'dist/ai-chat-export-core.js must not reference execCommand');
+  assert.doesNotMatch(geminiSrc, /execCommand/, 'gemini-chat-copier.user.js must not reference execCommand');
+  assert.doesNotMatch(grokSrc, /execCommand/, 'grok-chat-copier.user.js must not reference execCommand');
+
+  const configs = [
+    {
+      name: 'Gemini',
+      url: 'https://gemini.google.com/app/clipboard-fallback',
+      scriptSrc: geminiSrc,
+      prefix: 'gcc',
+      html: `<!doctype html><html><head></head><body><main><div class="conversation-container">
+        <user-query><div class="query-text">Prompt text</div></user-query>
+        <model-response><message-content><div class="markdown markdown-main-panel"><p>Answer text</p></div></message-content></model-response>
+      </div></main></body></html>`,
+    },
+    {
+      name: 'Grok',
+      url: 'https://grok.com/c/clipboard-fallback',
+      scriptSrc: grokSrc,
+      prefix: 'gxc',
+      html: `<!doctype html><html><head></head><body><main>
+        <div id="response-1" class="message-row items-end" data-message-author-role="user"><div class="message-bubble">Prompt text</div></div>
+        <div id="response-2" class="message-row items-start" data-message-author-role="assistant"><div class="response-content-markdown"><p>Answer text</p></div></div>
+      </main></body></html>`,
+    },
+  ];
+
+  const modes = [
+    { label: 'GM_setClipboard absent', gmSetClipboard: null },
+    { label: 'GM_setClipboard throws', gmSetClipboard: () => { throw new Error('GM clipboard blocked'); } },
+  ];
+
+  for (const cfg of configs) {
+    for (const mode of modes) {
+      // 1) navigator.clipboard.writeText fallback succeeds
+      {
+        let fallbackCopied = '';
+        const f = await createFixture({
+          url: cfg.url,
+          scriptSrc: cfg.scriptSrc,
+          html: cfg.html,
+          gmSetClipboard: mode.gmSetClipboard,
+          clipboardWriteText: async (text) => { fallbackCopied = text; },
+        });
+        try {
+          const doc = f.w.document;
+          const appendedTags = [];
+          const toasts = [];
+          const origAppend = doc.body.appendChild.bind(doc.body);
+          doc.body.appendChild = (node) => {
+            if (node?.tagName) appendedTags.push(node.tagName.toLowerCase());
+            if (node?.classList?.contains(`${cfg.prefix}-toast`)) {
+              toasts.push({ className: node.className, text: node.textContent });
+            }
+            return origAppend(node);
+          };
+
+          doc.querySelector(`.${cfg.prefix}-btn-primary`).click();
+          const copied = await waitFor(() => fallbackCopied);
+          assert.match(copied, /Prompt text/, `${cfg.name} (${mode.label}) should copy prompt via navigator.clipboard.writeText`);
+          assert.match(copied, /Answer text/, `${cfg.name} (${mode.label}) should copy answer via navigator.clipboard.writeText`);
+          assert.ok(toasts.some(t => t.className.includes('success')), `${cfg.name} (${mode.label}) should show success toast`);
+          assert.equal(appendedTags.includes('textarea'), false, `${cfg.name} (${mode.label}) must not append textarea`);
+          assert.equal(f.errors.length, 0);
+        } finally {
+          f.cleanup();
+        }
+      }
+
+      // 2) navigator.clipboard.writeText also fails -> returns false and shows error toast
+      {
+        let writeAttempted = false;
+        const f = await createFixture({
+          url: cfg.url,
+          scriptSrc: cfg.scriptSrc,
+          html: cfg.html,
+          gmSetClipboard: mode.gmSetClipboard,
+          clipboardWriteText: async () => {
+            writeAttempted = true;
+            throw new Error('Clipboard API denied');
+          },
+        });
+        try {
+          const doc = f.w.document;
+          const appendedTags = [];
+          const toasts = [];
+          const origAppend = doc.body.appendChild.bind(doc.body);
+          doc.body.appendChild = (node) => {
+            if (node?.tagName) appendedTags.push(node.tagName.toLowerCase());
+            if (node?.classList?.contains(`${cfg.prefix}-toast`)) {
+              toasts.push({ className: node.className, text: node.textContent });
+            }
+            return origAppend(node);
+          };
+
+          doc.querySelector(`.${cfg.prefix}-btn-primary`).click();
+          const errToast = await waitFor(() => toasts.find(t => t.className.includes('error')));
+          assert.equal(writeAttempted, true, `${cfg.name} (${mode.label}) should attempt navigator.clipboard.writeText`);
+          assert.ok(errToast, `${cfg.name} (${mode.label}) should show error toast when copyToClipboard returns false`);
+          assert.match(errToast.text, /复制失败/);
+          assert.equal(appendedTags.includes('textarea'), false, `${cfg.name} (${mode.label}) must not append textarea on failure`);
+          assert.equal(f.errors.length, 0);
+        } finally {
+          f.cleanup();
+        }
+      }
+    }
+  }
+});
+
+test('Grok Chat Copier v1.3.0 supports live StyleX DOM, data-no-copy/data-copy-skip stripping, code-card, and data-desktop-ui theme', async () => {
+  const f = await createFixture({
+    url: 'https://grok.com/c/stylex-chat',
+    title: 'StyleX Chat - Grok',
+    scriptSrc: grokSrc,
+    evaluateTurndownRules: true,
+    html: `<!doctype html><html data-desktop-ui="dark"><head></head><body>
+      <main>
+        <div id="response-hidden" hidden>
+          <div data-message-bubble="" data-testid="user-message">Should be skipped</div>
+        </div>
+        <div id="response-u1" data-user-message-row="" class="grok-78zum5 grok-dt5ytf">
+          <div role="article" data-testid="user-message" data-message-bubble="" class="grok-bubble">
+            <h2 id="turn-heading-u1" data-no-copy="true">You</h2>
+            <div>Explain quicksort</div>
+          </div>
+          <div data-testid="user-message-actions"><button>Edit</button></div>
+        </div>
+        <div id="response-a1" class="grok-78zum5 grok-dt5ytf">
+          <div role="article" data-testid="assistant-message" data-message-bubble="" class="grok-bubble">
+            <h2 id="turn-heading-a1" data-no-copy="true">Grok</h2>
+            <p>Quicksort is fast.<a data-copy-skip="" data-no-copy="" href="https://example.com">example.com</a></p>
+            <div data-markdown-code="" data-code-card="" dir="ltr">
+              <div><span>python</span><div><button>Copy code</button></div></div>
+              <pre><code>def qs(a): return a</code></pre>
+            </div>
+            <div data-streamdown="code-block" data-language="bash">
+              <div data-streamdown="code-block-header"><span>bash</span></div>
+              <pre><code>echo hi</code></pre>
+            </div>
+          </div>
+          <div data-testid="response-footer-actions"><button>Regenerate</button></div>
+        </div>
+      </main>
+    </body></html>`,
+  });
+
+  try {
+    const doc = f.w.document;
+    const bar = doc.querySelector('.gxc-bar');
+    assert.ok(bar);
+    assert.equal(bar.dataset.theme, 'dark', 'data-desktop-ui="dark" should be detected');
+    assert.equal(bar.getAttribute('data-rx-ignore'), '1', 'toolbar should opt out of X Minimal Reading Mode');
+
+    const copyBtn = bar.querySelector('.gxc-btn-primary');
+    copyBtn.click();
+    const copied = await waitFor(() => f.getClipboard());
+
+    assert.doesNotMatch(copied, /Should be skipped/);
+    assert.match(copied, /## 🧑 Q:\n\nExplain quicksort/);
+    assert.match(copied, /## 🤖 A:\n\nQuicksort is fast\./);
+    assert.doesNotMatch(copied, /\bYou\b/);
+    assert.doesNotMatch(copied, /example\.com/);
+    assert.doesNotMatch(copied, /Regenerate/);
+    assert.match(copied, /```python\ndef qs\(a\): return a\n```/);
+    assert.match(copied, /```bash\necho hi\n```/);
+    assert.equal(f.errors.length, 0);
+  } finally {
+    f.cleanup();
+  }
+});
+
+test('Grok Chat Copier unmounts on x.com SPA navigation away from /i/grok and remounts on return', async () => {
+  const f = await createFixture({
+    url: 'https://x.com/i/grok?conversation=999',
+    title: 'Grok / X',
+    scriptSrc: grokSrc,
+    html: `<!doctype html><html><head></head><body><main>
+      <div id="response-1" data-user-message-row=""><div data-message-bubble="" data-testid="user-message">Hi</div></div>
+      <div id="response-2"><div data-message-bubble="" data-testid="assistant-message">Hello from X Grok</div></div>
+    </main></body></html>`,
+  });
+
+  try {
+    const doc = f.w.document;
+    assert.ok(doc.querySelector('.gxc-bar'), 'toolbar should mount on x.com/i/grok');
+
+    // Open settings modal then navigate away to /home
+    doc.querySelector('.gxc-bar button[title="设置"]').click();
+    const overlay = doc.querySelector('.gxc-overlay');
+    assert.ok(overlay);
+    assert.equal(overlay.getAttribute('data-rx-ignore'), '1');
+
+    f.w.history.pushState({}, '', '/home');
+    f.w.dispatchEvent(new f.w.PopStateEvent('popstate'));
+    await waitFor(() => !doc.querySelector('.gxc-bar'));
+    assert.equal(doc.querySelector('.gxc-bar'), null, 'toolbar must unmount on x.com/home');
+    assert.equal(doc.querySelector('.gxc-overlay'), null, 'overlay must close on x.com/home');
+
+    // Keep-alive must NOT remount on /home
+    await tick(60);
+    assert.equal(doc.querySelector('.gxc-bar'), null);
+
+    // Navigating back to /i/grok remounts cleanly
+    f.w.history.pushState({}, '', '/i/grok');
+    f.w.dispatchEvent(new f.w.PopStateEvent('popstate'));
+    const remounted = await waitFor(() => doc.querySelector('.gxc-bar'));
+    assert.ok(remounted, 'toolbar should remount when returning to /i/grok');
+    assert.equal(f.errors.length, 0);
+  } finally {
+    f.cleanup();
+  }
+});
+
+function instrumentExtraction(w) {
+  const stats = {
+    deepClones: 0,
+    clonedNodes: [],
+    turndownCalls: 0,
+    reset() {
+      this.deepClones = 0;
+      this.clonedNodes.length = 0;
+      this.turndownCalls = 0;
+    },
+  };
+
+  const origCloneNode = w.Node.prototype.cloneNode;
+  w.Node.prototype.cloneNode = function (deep) {
+    if (deep) {
+      stats.deepClones++;
+      stats.clonedNodes.push(this);
+    }
+    return origCloneNode.call(this, deep);
+  };
+
+  const origTurndown = w.TurndownService.prototype.turndown;
+  w.TurndownService.prototype.turndown = function (node) {
+    stats.turndownCalls++;
+    return origTurndown.call(this, node);
+  };
+
+  return stats;
+}
+
+test('Gemini Chat Copier uses single-clone format-aware extraction for Markdown, HTML, JSON, and TXT', async () => {
+  const turnsHtml = Array.from({ length: 4 }, (_, i) => `
+    <div class="conversation-container">
+      <user-query>
+        <div class="query-text">Prompt ${i + 1}<br>Line B</div>
+      </user-query>
+      <model-response>
+        ${i === 3
+          ? `<div class="plain-fallback">Plain fallback ${i + 1}<span class="visually-hidden">secret</span></div>`
+          : `<message-content>
+              <div class="markdown markdown-main-panel">
+                <p>Answer ${i + 1} [cite: ${i + 1}]</p>
+                <div class="action-bar"><button>Copy</button></div>
+              </div>
+            </message-content>`}
+      </model-response>
+    </div>
+  `).join('');
+
+  const f = await createFixture({
+    url: 'https://gemini.google.com/app/single-clone-test',
+    title: 'Perf Test - Google Gemini',
+    scriptSrc: geminiSrc,
+    html: `<!doctype html><html><head></head><body><main>${turnsHtml}</main></body></html>`,
+  });
+
+  try {
+    const doc = f.w.document;
+    const stats = instrumentExtraction(f.w);
+    const select = doc.querySelector('.gcc-select');
+    const copyBtn = doc.querySelector('.gcc-btn-primary');
+    const dlBtn = doc.querySelector('button[title="下载对话文件"]');
+
+    // 1. Markdown download: 4 user + 4 model = 8 deep clones, 3 turndown calls (4th turn is plain-text fallback)
+    stats.reset();
+    dlBtn.click();
+    const mdDl = await waitFor(() => f.downloads[0]);
+    const mdText = mdDl.text;
+    assert.equal(stats.deepClones, 8, 'Gemini MD should clone each user and model turn once (8 total)');
+    assert.equal(stats.turndownCalls, 3, 'Gemini MD should call turndown once per markdown panel');
+    assert.match(mdText, /Prompt 1\nLine B/);
+    assert.match(mdText, /Answer 1/);
+    assert.doesNotMatch(mdText, /\[cite: 1\]/, 'stripCitations must remain active');
+    assert.match(mdText, /Plain fallback 4/);
+    assert.doesNotMatch(mdText, /secret/);
+
+    // 2. HTML download: 4 user + 4 model = 8 deep clones, 0 turndown calls, preserves both HTML and plain fallback
+    select.value = 'html';
+    select.dispatchEvent(new f.w.Event('change', { bubbles: true }));
+    stats.reset();
+    dlBtn.click();
+    const htmlDl = await waitFor(() => f.downloads[1]);
+    const htmlText = htmlDl.text;
+    assert.equal(stats.deepClones, 8, 'Gemini HTML should clone each user and model turn once (8 total)');
+    assert.equal(stats.turndownCalls, 0, 'Gemini HTML export must skip Turndown completely');
+    assert.match(htmlText, /<p>Answer 1 \[cite: 1\]<\/p>/);
+    assert.doesNotMatch(htmlText, /action-bar/);
+    assert.match(htmlText, /Plain fallback 4/);
+    assert.doesNotMatch(htmlText, /secret/);
+
+    // 3. JSON copy: 8 deep clones, 3 turndown calls
+    select.value = 'json';
+    select.dispatchEvent(new f.w.Event('change', { bubbles: true }));
+    f.clearClipboard();
+    stats.reset();
+    copyBtn.click();
+    const jsonText = await waitFor(() => f.getClipboard());
+    assert.equal(stats.deepClones, 8, 'Gemini JSON should clone each turn once');
+    assert.equal(stats.turndownCalls, 3);
+    const parsed = JSON.parse(jsonText);
+    assert.equal(parsed.messageCount, 8);
+    assert.equal(parsed.messages[7].content, 'Plain fallback 4');
+
+    // 4. TXT copy: 8 deep clones, 3 turndown calls
+    select.value = 'txt';
+    select.dispatchEvent(new f.w.Event('change', { bubbles: true }));
+    f.clearClipboard();
+    stats.reset();
+    copyBtn.click();
+    const txtText = await waitFor(() => f.getClipboard());
+    assert.equal(stats.deepClones, 8, 'Gemini TXT should clone each turn once');
+    assert.equal(stats.turndownCalls, 3);
+    assert.match(txtText, /Answer 2/);
+    assert.match(txtText, /Plain fallback 4/);
+
+    assert.equal(f.errors.length, 0);
+  } finally {
+    f.cleanup();
+  }
+});
+
+test('Grok Chat Copier uses single-clone extraction and single-pass fallback title resolution', async () => {
+  const turnsHtml = Array.from({ length: 4 }, (_, i) => `
+    <div id="response-${i * 2 + 1}" class="message-row items-end" data-message-author-role="user">
+      <div class="message-bubble">First topic ${i + 1}<br>Detail line</div>
+    </div>
+    <div id="response-${i * 2 + 2}" class="message-row items-start" data-message-author-role="assistant">
+      <div class="response-content-markdown"><p>Grok reply ${i + 1} [cite: ${i + 1}]</p><button>Copy</button></div>
+    </div>
+  `).join('');
+
+  const f = await createFixture({
+    url: 'https://grok.com/c/fallback-title-test',
+    title: 'Grok',
+    scriptSrc: grokSrc,
+    html: `<!doctype html><html><head></head><body><main>${turnsHtml}</main></body></html>`,
+  });
+
+  try {
+    const doc = f.w.document;
+    const stats = instrumentExtraction(f.w);
+    const select = doc.querySelector('.gxc-select');
+    const dlBtn = doc.querySelector('button[title="下载对话文件"]');
+    const previewBtn = doc.querySelector('button[title="预览导出内容"]');
+    const shotBtn = doc.querySelector('button[title="截图保存为 PNG"]');
+
+    // 1. Markdown download on generic "Grok" title: 4 user + 4 assistant = 8 clones, 4 turndown calls
+    stats.reset();
+    dlBtn.click();
+    const mdDl = await waitFor(() => f.downloads[0]);
+    const mdText = mdDl.text;
+    assert.equal(stats.deepClones, 8, 'Grok MD fallback download must clone each turn once (8 total, not 36)');
+    assert.equal(stats.turndownCalls, 4, 'Grok MD fallback download must run turndown once per assistant turn');
+    assert.match(mdDl.filename, /First_topic_1_Detail_line\.md$/);
+    assert.match(mdText, /# First topic 1 Detail line/);
+    assert.match(mdText, /First topic 1\nDetail line/);
+    assert.match(mdText, /Grok reply 1/);
+    assert.doesNotMatch(mdText, /\[cite: 1\]/);
+
+    // 2. HTML download on generic "Grok" title: 8 clones, 0 turndown calls
+    select.value = 'html';
+    select.dispatchEvent(new f.w.Event('change', { bubbles: true }));
+    stats.reset();
+    dlBtn.click();
+    const htmlDl = await waitFor(() => f.downloads[1]);
+    const htmlText = htmlDl.text;
+    assert.equal(stats.deepClones, 8, 'Grok HTML fallback download must clone each turn once');
+    assert.equal(stats.turndownCalls, 0, 'Grok HTML fallback download must execute 0 turndown calls');
+    assert.match(htmlDl.filename, /First_topic_1_Detail_line\.html$/);
+    assert.match(htmlText, /<title>First topic 1 Detail line<\/title>/);
+    assert.match(htmlText, /<p>Grok reply 1 \[cite: 1\]<\/p>/);
+    assert.doesNotMatch(htmlText, /<button>/);
+
+    // 3. Preview modal download reuses resolved title without re-extracting
+    stats.reset();
+    previewBtn.click();
+    const pvDlBtn = await waitFor(() => doc.querySelector('#gxc-pv-dl'));
+    assert.equal(stats.deepClones, 8, 'Grok preview should clone each turn once');
+    assert.equal(stats.turndownCalls, 0, 'Grok HTML preview should execute 0 turndown calls');
+    pvDlBtn.click();
+    const pvDl = await waitFor(() => f.downloads[2]);
+    assert.equal(stats.deepClones, 8, 'Clicking download in preview modal must reuse resolved title with 0 extra clones');
+    assert.match(pvDl.filename, /First_topic_1_Detail_line\.html$/);
+
+    // 4. PNG screenshot on generic "Grok" title: 0 assistant clones, 1 user clone, 0 turndown calls
+    stats.reset();
+    shotBtn.click();
+    const pngDl = await waitFor(() => f.downloads[3]);
+    assert.match(pngDl.filename, /First_topic_1_Detail_line\.png$/);
+    assert.equal(stats.turndownCalls, 0, 'Grok PNG screenshot must execute 0 turndown calls');
+    assert.equal(stats.deepClones, 1, 'Grok PNG screenshot fallback title should clone only the first user node');
+    assert.equal(
+      stats.clonedNodes.some(n => n.closest?.('[data-message-author-role="assistant"]')),
+      false,
+      'Grok PNG screenshot must execute 0 assistant clones',
+    );
+
+    assert.equal(f.errors.length, 0);
+  } finally {
+    f.cleanup();
+  }
+});
+
+test('Gemini and Grok avoid whole-document MutationObserver and fire 0 streaming route callbacks', async () => {
+  // Shared core injectStyles() must guard disabled route / existing stylesheet before defining CSS literal
+  const injectStylesMatch = coreSrc.match(/const injectStyles = \(\) => \{\s*([^\n]+)/);
+  assert.ok(injectStylesMatch, 'core injectStyles definition should be present');
+  assert.equal(
+    injectStylesMatch[1].trim(),
+    'if (isDisabledRoute() || document.getElementById(styleId)) return;',
+    'core injectStyles must return on the first line before defining the CSS string',
+  );
+
+  // Neither core nor userscripts should attach a whole-document subtree MutationObserver
+  assert.doesNotMatch(coreSrc, /\.observe\(document\.documentElement,\s*\{[^}]*childList\s*:\s*true[^}]*subtree\s*:\s*true/);
+  assert.doesNotMatch(geminiSrc, /\.observe\(document\.documentElement,\s*\{[^}]*childList\s*:\s*true[^}]*subtree\s*:\s*true/);
+  assert.doesNotMatch(grokSrc, /\.observe\(document\.documentElement,\s*\{[^}]*childList\s*:\s*true[^}]*subtree\s*:\s*true/);
+
+  const configs = [
+    {
+      name: 'Gemini',
+      url: 'https://gemini.google.com/app/stream-test',
+      scriptSrc: geminiSrc,
+      streamTarget: '.markdown-main-panel',
+      html: `<!doctype html><html><head></head><body><main><div class="conversation-container">
+        <user-query><div class="query-text">Stream me</div></user-query>
+        <model-response><message-content><div class="markdown markdown-main-panel"></div></message-content></model-response>
+      </div></main></body></html>`,
+    },
+    {
+      name: 'Grok',
+      url: 'https://grok.com/c/stream-test',
+      scriptSrc: grokSrc,
+      streamTarget: '.response-content-markdown',
+      html: `<!doctype html><html><head></head><body><main>
+        <div id="response-1" class="message-row items-end" data-message-author-role="user"><div class="message-bubble">Stream me</div></div>
+        <div id="response-2" class="message-row items-start" data-message-author-role="assistant"><div class="response-content-markdown"></div></div>
+      </main></body></html>`,
+    },
+  ];
+
+  for (const cfg of configs) {
+    let wholeDocSubtreeObservers = 0;
+    let observerCallbacks = 0;
+    const f = await createFixture({
+      url: cfg.url,
+      scriptSrc: cfg.scriptSrc,
+      html: cfg.html,
+      beforeEval(w) {
+        const NativeMO = w.MutationObserver;
+        w.MutationObserver = class InstrumentedMutationObserver extends NativeMO {
+          constructor(cb) {
+            super((...args) => {
+              observerCallbacks++;
+              return cb(...args);
+            });
+          }
+          observe(target, opts = {}) {
+            if (target === w.document.documentElement && (opts.childList || opts.subtree)) {
+              wholeDocSubtreeObservers++;
+            }
+            return super.observe(target, opts);
+          }
+        };
+      },
+    });
+
+    try {
+      assert.equal(wholeDocSubtreeObservers, 0, `${cfg.name} must not attach childList/subtree observer on documentElement`);
+      observerCallbacks = 0;
+      const container = f.w.document.querySelector(cfg.streamTarget);
+      assert.ok(container);
+      for (let i = 0; i < 200; i++) {
+        const span = f.w.document.createElement('span');
+        span.textContent = `tok${i} `;
+        container.appendChild(span);
+      }
+      await tick(30);
+      assert.equal(observerCallbacks, 0, `${cfg.name} must fire 0 observer callbacks during 200 streamed token appends`);
+      assert.equal(f.errors.length, 0);
+    } finally {
+      f.cleanup();
+    }
+  }
+});
+
+test('Gemini and Grok pause keep-alive in hidden tabs and resume with immediate sync on visibilitychange', async () => {
+  const configs = [
+    {
+      name: 'Gemini',
+      url: 'https://gemini.google.com/app/vis-test',
+      scriptSrc: geminiSrc,
+      barSel: '.gcc-bar',
+      styleId: 'gcc-styles',
+      setDark: (doc) => { doc.body.className = 'dark-theme'; },
+      html: `<!doctype html><html><head></head><body class="light-theme"><main><div class="conversation-container">
+        <user-query><div class="query-text">Q</div></user-query>
+        <model-response><message-content><div class="markdown markdown-main-panel"><p>A</p></div></message-content></model-response>
+      </div></main></body></html>`,
+    },
+    {
+      name: 'Grok',
+      url: 'https://grok.com/c/vis-test',
+      scriptSrc: grokSrc,
+      barSel: '.gxc-bar',
+      styleId: 'gxc-styles',
+      setDark: (doc) => { doc.documentElement.className = 'dark'; },
+      html: `<!doctype html><html class="light"><head></head><body style="background-color: rgb(255, 255, 255);"><main>
+        <div id="response-1" class="message-row items-end" data-message-author-role="user"><div class="message-bubble">Q</div></div>
+        <div id="response-2" class="message-row items-start" data-message-author-role="assistant"><div class="response-content-markdown"><p>A</p></div></div>
+      </main></body></html>`,
+    },
+  ];
+
+  for (const cfg of configs) {
+    let isHidden = false;
+    let computedStyleCalls = 0;
+    const f = await createFixture({
+      url: cfg.url,
+      scriptSrc: cfg.scriptSrc,
+      html: cfg.html,
+      beforeEval(w) {
+        Object.defineProperty(w.document, 'hidden', {
+          configurable: true,
+          get: () => isHidden,
+        });
+        const origGCS = w.getComputedStyle.bind(w);
+        w.getComputedStyle = (...args) => {
+          computedStyleCalls++;
+          return origGCS(...args);
+        };
+      },
+    });
+
+    try {
+      const doc = f.w.document;
+      assert.equal(f.activeIntervals.size, 1, `${cfg.name} should have 1 active keep-alive interval while visible`);
+
+      // Visible keep-alive ticks should NOT unconditionally run applyTheme() / getComputedStyle()
+      computedStyleCalls = 0;
+      await tick(140);
+      assert.equal(computedStyleCalls, 0, `${cfg.name} visible keep-alive ticks should not call getComputedStyle()`);
+
+      // Hide tab -> interval cleared immediately, 0 wakeups and 0 getComputedStyle/injectStyles calls
+      isHidden = true;
+      doc.dispatchEvent(new f.w.Event('visibilitychange'));
+      assert.equal(f.activeIntervals.size, 0, `${cfg.name} keep-alive interval must be cleared when hidden`);
+
+      computedStyleCalls = 0;
+      doc.querySelector(cfg.barSel)?.remove();
+      doc.getElementById(cfg.styleId)?.remove();
+      await tick(200);
+      assert.equal(computedStyleCalls, 0, `${cfg.name} must run 0 getComputedStyle() calls while hidden`);
+      assert.equal(doc.querySelector(cfg.barSel), null, `${cfg.name} must not remount toolbar while hidden`);
+      assert.equal(doc.getElementById(cfg.styleId), null, `${cfg.name} must not inject styles while hidden`);
+      assert.equal(f.activeIntervals.size, 0, `${cfg.name} keep-alive must stay cleared while hidden`);
+
+      // Return to visible -> immediate route/style/toolbar/theme sync and keep-alive restart
+      cfg.setDark(doc);
+      isHidden = false;
+      doc.dispatchEvent(new f.w.Event('visibilitychange'));
+      const restoredBar = doc.querySelector(cfg.barSel);
+      assert.ok(restoredBar, `${cfg.name} toolbar must be restored immediately on returning visible`);
+      assert.ok(doc.getElementById(cfg.styleId), `${cfg.name} styles must be restored immediately on returning visible`);
+      assert.equal(restoredBar.dataset.theme, 'dark', `${cfg.name} theme must sync immediately on returning visible`);
+      assert.equal(f.activeIntervals.size, 1, `${cfg.name} keep-alive interval must restart on returning visible`);
+      assert.equal(f.errors.length, 0);
+    } finally {
+      f.cleanup();
+    }
+
+    // Starting in a hidden tab must not start the keep-alive interval until visibilitychange reveals it
+    let startHidden = true;
+    const fHidden = await createFixture({
+      url: cfg.url,
+      scriptSrc: cfg.scriptSrc,
+      html: cfg.html,
+      pretendToBeVisual: false,
+      beforeEval(w) {
+        Object.defineProperty(w.document, 'hidden', {
+          configurable: true,
+          get: () => startHidden,
+        });
+      },
+    });
+    try {
+      assert.equal(fHidden.activeIntervals.size, 0, `${cfg.name} must not start keep-alive when initialized hidden`);
+      startHidden = false;
+      fHidden.w.document.dispatchEvent(new fHidden.w.Event('visibilitychange'));
+      assert.equal(fHidden.activeIntervals.size, 1, `${cfg.name} must start keep-alive once hidden tab becomes visible`);
+      assert.equal(fHidden.errors.length, 0);
+    } finally {
+      fHidden.cleanup();
+    }
+  }
+});
+
+test('Gemini and Grok detect pushState/replaceState navigation without popstate and handle read-only history safely', async () => {
+  // 1. Gemini pushState/replaceState without manual popstate
+  const fGemini = await createFixture({
+    url: 'https://gemini.google.com/app/history-test',
+    title: 'Gemini History Test',
+    scriptSrc: geminiSrc,
+    html: `<!doctype html><html><head></head><body><main><div class="conversation-container">
+      <user-query><div class="query-text">Hi</div></user-query>
+      <model-response><message-content><div class="markdown markdown-main-panel"><p>Hello</p></div></message-content></model-response>
+    </div></main></body></html>`,
+  });
+  try {
+    const doc = fGemini.w.document;
+    assert.ok(doc.querySelector('.gcc-bar'));
+    doc.querySelector('.gcc-bar button[title="设置"]').click();
+    assert.ok(doc.querySelector('.gcc-overlay'));
+
+    fGemini.w.history.pushState({}, '', '/agent');
+    assert.equal(doc.querySelector('.gcc-bar'), null, 'pushState to /agent must unmount toolbar without popstate');
+    assert.equal(doc.querySelector('.gcc-overlay'), null, 'pushState to /agent must close overlay without popstate');
+
+    fGemini.w.history.replaceState({}, '', '/app/history-test');
+    assert.ok(doc.querySelector('.gcc-bar'), 'replaceState back to /app must remount toolbar without popstate');
+    assert.equal(fGemini.errors.length, 0);
+  } finally {
+    fGemini.cleanup();
+  }
+
+  // 2. Grok pushState/replaceState without manual popstate
+  const fGrok = await createFixture({
+    url: 'https://grok.com/c/history-1',
+    title: 'Grok History Test',
+    scriptSrc: grokSrc,
+    html: `<!doctype html><html><head></head><body><main>
+      <div id="response-1" class="message-row items-end" data-message-author-role="user"><div class="message-bubble">Hi</div></div>
+      <div id="response-2" class="message-row items-start" data-message-author-role="assistant"><div class="response-content-markdown"><p>Hello</p></div></div>
+    </main></body></html>`,
+  });
+  try {
+    const doc = fGrok.w.document;
+    const bar = doc.querySelector('.gxc-bar');
+    assert.ok(bar);
+    bar.remove();
+    assert.equal(doc.querySelector('.gxc-bar'), null);
+
+    fGrok.w.history.pushState({}, '', '/c/history-2');
+    assert.ok(doc.querySelector('.gxc-bar'), 'Grok pushState must restore detached toolbar immediately without popstate');
+    assert.equal(fGrok.errors.length, 0);
+  } finally {
+    fGrok.cleanup();
+  }
+
+  // 3. Read-only history.pushState / replaceState fails safely without breaking init
+  for (const [url, scriptSrc, barSel] of [
+    ['https://gemini.google.com/app/ro-history', geminiSrc, '.gcc-bar'],
+    ['https://grok.com/c/ro-history', grokSrc, '.gxc-bar'],
+  ]) {
+    const fRO = await createFixture({
+      url,
+      scriptSrc,
+      html: `<!doctype html><html><head></head><body><main></main></body></html>`,
+      beforeEval(w) {
+        for (const m of ['pushState', 'replaceState']) {
+          const orig = w.history[m].bind(w.history);
+          Object.defineProperty(w.history, m, { value: orig, writable: false, configurable: false });
+        }
+      },
+    });
+    try {
+      assert.equal(fRO.errors.length, 0, 'read-only history must not cause init errors');
+      assert.ok(fRO.w.document.querySelector(barSel), 'toolbar must still mount with read-only history');
+    } finally {
+      fRO.cleanup();
+    }
+  }
+
+  // 4. unsafeWindow history is hooked when unsafeWindow is present
+  const fUW = await createFixture({
+    url: 'https://gemini.google.com/app/uw-test',
+    scriptSrc: geminiSrc,
+    html: `<!doctype html><html><head></head><body><main></main></body></html>`,
+    beforeEval(w) {
+      w.unsafeWindow = {
+        addEventListener: w.addEventListener.bind(w),
+        history: {
+          pushState: (...args) => w.history.pushState(...args),
+          replaceState: (...args) => w.history.replaceState(...args),
+        },
+      };
+    },
+  });
+  try {
+    const doc = fUW.w.document;
+    assert.ok(doc.querySelector('.gcc-bar'));
+    fUW.w.unsafeWindow.history.pushState({}, '', '/agent');
+    assert.equal(doc.querySelector('.gcc-bar'), null, 'unsafeWindow.history.pushState must trigger route unmount');
+    assert.equal(fUW.errors.length, 0);
+  } finally {
+    fUW.cleanup();
   }
 });
 

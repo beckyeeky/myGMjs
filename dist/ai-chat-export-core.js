@@ -217,6 +217,19 @@
     const stripCitationsDesc = adapter.stripCitationsDesc || '移除 [cite_start] 等引用残留';
     const emptyTurnsError = adapter.emptyTurnsError || `未找到对话内容，请确保在 ${platformName} 对话页面中`;
     const isDisabledRoute = typeof adapter.isDisabledRoute === 'function' ? adapter.isDisabledRoute : () => false;
+    const uiAttributes = adapter.uiAttributes && typeof adapter.uiAttributes === 'object' ? adapter.uiAttributes : null;
+    const applyUiAttributes = (node) => {
+      if (!uiAttributes || !node) return;
+      for (const [k, v] of Object.entries(uiAttributes)) node.setAttribute(k, String(v));
+    };
+    const hasModelContent = typeof adapter.hasModelContent === 'function'
+      ? adapter.hasModelContent
+      : (node) => {
+          if (!node) return false;
+          if (typeof node === 'string') return node.trim().length > 0;
+          return cleanNBSP(node.textContent || '').trim().length > 0
+            || Boolean(node.querySelector('img, svg, table, pre, video, audio, iframe, canvas'));
+        };
 
     const log = (...a) => console.log(logPrefix, ...a);
     const warn = (...a) => console.warn(logPrefix, ...a);
@@ -257,7 +270,13 @@
         headingStyle: 'atx', codeBlockStyle: 'fenced', bulletListMarker: '-',
         emDelimiter: '*', strongDelimiter: '**', linkStyle: 'inlined',
       });
-      if (typeof TurndownPluginGfm !== 'undefined') td.use(TurndownPluginGfm);
+      const gfmPlugin =
+        (typeof turndownPluginGfm !== 'undefined' && turndownPluginGfm && turndownPluginGfm.gfm) ||
+        (typeof TurndownPluginGfm !== 'undefined' && (
+          (TurndownPluginGfm && TurndownPluginGfm.gfm) ||
+          (typeof TurndownPluginGfm === 'function' ? TurndownPluginGfm : null)
+        ));
+      if (gfmPlugin) td.use(gfmPlugin);
       if (typeof adapter.configureTurndown === 'function') {
         adapter.configureTurndown(td);
       }
@@ -271,8 +290,8 @@
     const getTimestamp = () => new Date().toISOString().replace('T', ' ').substring(0, 19);
     const getLocalTime = () => new Date().toLocaleString();
 
-    const extractAllTurns = () =>
-      adapter.extractTurns({ turndownService, getSetting, warn, cleanNBSP, stripCites, cleanupMD });
+    const extractAllTurns = (exportFormat = getSetting('exportFormat')) =>
+      adapter.extractTurns({ turndownService, getSetting, warn, cleanNBSP, stripCites, cleanupMD, exportFormat });
 
     const getTitle = (turns) => adapter.getTitle({ turns, extractAllTurns });
 
@@ -282,9 +301,9 @@
       .replace(/_+/g, '_')
       .substring(0, 180);
 
-    const buildFilename = (ext) => {
+    const buildFilename = (ext, resolvedTitle) => {
       const fmt = getSetting('filenameFormat');
-      const title = getTitle();
+      const title = resolvedTitle || getTitle();
       const now = new Date();
       const date = now.toISOString().substring(0, 10);
       const ts = now.toISOString().replace(/[:.]/g, '-').substring(0, 19);
@@ -292,10 +311,10 @@
       return sanitizeFilename(name) + '.' + ext;
     };
 
-    const genMarkdown = (data) => {
+    const genMarkdown = (data, resolvedTitle) => {
       const S = getAllSettings();
       const lines = [];
-      const title = getTitle(data);
+      const title = resolvedTitle || getTitle(data);
 
       if (S.yamlFrontMatter) {
         lines.push('---');
@@ -330,8 +349,8 @@
       return cleanupMD(lines.join('\n'));
     };
 
-    const genHTML = (data) => {
-      const title = getTitle(data);
+    const genHTML = (data, resolvedTitle) => {
+      const title = resolvedTitle || getTitle(data);
       const S = getAllSettings();
       const cfg = adapter.exportHtml || {};
 
@@ -340,12 +359,13 @@
         if (t.user) {
           body += `<div class="msg user"><div class="role">🧑 User</div><div class="content">${escapeHTML(t.user).replace(/\n/g, '<br>')}</div></div>\n`;
         }
-        if (t.model) {
+        if (hasModelContent(t.modelHTML) || t.model) {
           let html = '';
           if (t.modelHTML && typeof t.modelHTML !== 'string') {
             html = t.modelHTML.innerHTML;
           } else {
-            html = escapeHTML(t.model).replace(/\n/g, '<br>');
+            const fallbackText = typeof t.modelHTML === 'string' && t.modelHTML ? t.modelHTML : t.model;
+            html = escapeHTML(fallbackText).replace(/\n/g, '<br>');
           }
           body += `<div class="msg assistant"><div class="role">🤖 ${platformName}</div><div class="content markdown-body">${html}</div></div>\n`;
         }
@@ -407,7 +427,7 @@ ${body}
 </html>`;
     };
 
-    const genJSON = (data) => {
+    const genJSON = (data, resolvedTitle) => {
       const messages = [];
       let idx = 0;
       for (const t of data) {
@@ -415,7 +435,7 @@ ${body}
         if (t.model) messages.push({ index: ++idx, role: 'assistant', content: t.model });
       }
       const payload = {
-        title: getTitle(data),
+        title: resolvedTitle || getTitle(data),
         url: getUrl(),
       };
       if (includePlatformMeta) payload.platform = platformName;
@@ -425,10 +445,10 @@ ${body}
       return JSON.stringify(payload, null, 2);
     };
 
-    const genText = (data) => {
+    const genText = (data, resolvedTitle) => {
       const S = getAllSettings();
       const lines = [];
-      lines.push(getTitle(data));
+      lines.push(resolvedTitle || getTitle(data));
       if (S.includeMeta) {
         lines.push(`导出时间: ${getLocalTime()}`);
         lines.push(`来源: ${getUrl()}`);
@@ -445,13 +465,13 @@ ${body}
       return lines.join('\n').trim();
     };
 
-    const generateContent = (data) => {
-      const fmt = getSetting('exportFormat');
-      switch (fmt) {
-        case 'html': return { content: genHTML(data), ext: 'html', mime: 'text/html' };
-        case 'json': return { content: genJSON(data), ext: 'json', mime: 'application/json' };
-        case 'txt':  return { content: genText(data), ext: 'txt', mime: 'text/plain' };
-        default:     return { content: genMarkdown(data), ext: 'md', mime: 'text/markdown' };
+    const generateContent = (data, resolvedTitle, exportFormat = getSetting('exportFormat')) => {
+      const title = resolvedTitle || getTitle(data);
+      switch (exportFormat) {
+        case 'html': return { content: genHTML(data, title), ext: 'html', mime: 'text/html' };
+        case 'json': return { content: genJSON(data, title), ext: 'json', mime: 'application/json' };
+        case 'txt':  return { content: genText(data, title), ext: 'txt', mime: 'text/plain' };
+        default:     return { content: genMarkdown(data, title), ext: 'md', mime: 'text/markdown' };
       }
     };
 
@@ -548,16 +568,7 @@ ${body}
     const copyToClipboard = async (text) => {
       if (typeof GM_setClipboard !== 'undefined') { try { GM_setClipboard(text, 'text'); return true; } catch {} }
       try { await navigator.clipboard.writeText(text); return true; } catch {}
-      try {
-        const ta = document.createElement('textarea');
-        ta.value = text;
-        ta.style.cssText = 'position:fixed;opacity:0;';
-        document.body.appendChild(ta);
-        ta.select();
-        const ok = document.execCommand('copy');
-        document.body.removeChild(ta);
-        return ok;
-      } catch { return false; }
+      return false;
     };
 
     const downloadFile = (filename, content, mime) => {
@@ -575,7 +586,7 @@ ${body}
     const detectPageTheme = () => {
       const roots = [document.body, document.documentElement].filter(Boolean);
       for (const root of roots) {
-        for (const attr of ['data-theme', 'data-color-scheme', 'data-color-mode']) {
+        for (const attr of ['data-theme', 'data-color-scheme', 'data-color-mode', 'data-desktop-ui']) {
           const val = (root.getAttribute?.(attr) || '').trim().toLowerCase();
           if (val === 'dark') return 'dark';
           if (val === 'light') return 'light';
@@ -646,7 +657,7 @@ ${body}
         if (typeof document === 'undefined' || typeof window === 'undefined') return;
         applyTheme();
       };
-      const opts = { attributes: true, attributeFilter: ['class', 'style', 'data-theme', 'data-color-scheme', 'data-color-mode'] };
+      const opts = { attributes: true, attributeFilter: ['class', 'style', 'data-theme', 'data-color-scheme', 'data-color-mode', 'data-desktop-ui'] };
       if (document.documentElement) new MutationObserver(onMutate).observe(document.documentElement, opts);
       if (document.body) new MutationObserver(onMutate).observe(document.body, opts);
       try {
@@ -658,8 +669,13 @@ ${body}
     // ----------------------------------------------------------------
     //  UI: 样式 (统一前置幂等守卫)
     // ----------------------------------------------------------------
+    let styleEl = null;
     const injectStyles = () => {
       if (isDisabledRoute() || document.getElementById(styleId)) return;
+      if (styleEl) {
+        if (!styleEl.isConnected) (document.head || document.documentElement).appendChild(styleEl);
+        return;
+      }
 
       const theme = adapter.theme || {};
       const defaultTheme = theme.defaultTheme === 'dark' ? 'dark' : 'light';
@@ -853,10 +869,10 @@ ${formatPaletteVars(p, altTokens)}
       @keyframes ${p}FadeIn { from { opacity: 0; } to { opacity: 1; } }
       @keyframes ${p}ModalIn { from { opacity: 0; transform: scale(0.95) translateY(-10px); } to { opacity: 1; transform: scale(1) translateY(0); } }
     `;
-      const style = document.createElement('style');
-      style.id = styleId;
-      style.textContent = css;
-      (document.head || document.documentElement).appendChild(style);
+      styleEl = document.createElement('style');
+      styleEl.id = styleId;
+      styleEl.textContent = css;
+      (document.head || document.documentElement).appendChild(styleEl);
     };
 
     // ----------------------------------------------------------------
@@ -870,6 +886,7 @@ ${formatPaletteVars(p, altTokens)}
       t.className = `${p}-toast ${type}`;
       t.textContent = msg;
       t.dataset.theme = resolveTheme();
+      applyUiAttributes(t);
       document.body.appendChild(t);
       toastTimer = setTimeout(() => {
         t.style.transition = 'opacity 0.3s';
@@ -883,6 +900,7 @@ ${formatPaletteVars(p, altTokens)}
       if (!progressEl) {
         progressEl = document.createElement('div');
         progressEl.className = `${p}-progress`;
+        applyUiAttributes(progressEl);
         document.body.appendChild(progressEl);
       }
       progressEl.dataset.theme = resolveTheme();
@@ -898,7 +916,8 @@ ${formatPaletteVars(p, altTokens)}
     let btnBar = null, barPanel = null, handleBtn = null, toggleBtn = null;
     let copyBtn = null, dlBtn = null, formatSelect = null;
     let hoverExpanded = false, isPointerInside = false, isFocusInside = false;
-    let busyCount = 0, hideTimer = null, keepAliveStarted = false;
+    let busyCount = 0, hideTimer = null;
+    let keepAliveTimer = null, visibilityListenerAdded = false, routeHooksInstalled = false;
 
     const clearHideTimer = () => {
       if (hideTimer) {
@@ -979,6 +998,7 @@ ${formatPaletteVars(p, altTokens)}
       btnBar = document.createElement('div');
       btnBar.className = `${p}-bar`;
       btnBar.dataset.theme = resolveTheme();
+      applyUiAttributes(btnBar);
 
       handleBtn = document.createElement('button');
       handleBtn.type = 'button';
@@ -1155,7 +1175,7 @@ ${formatPaletteVars(p, altTokens)}
       const resetBtn = el('button', { className: `${p}-btn ${p}-btn-secondary`, id: `${p}-reset` }, '恢复默认');
       const saveBtn  = el('button', { className: `${p}-btn ${p}-btn-primary`, id: `${p}-save` }, '保存设置');
 
-      const overlay = el('div', { className: `${p}-overlay`, dataset: { theme: resolveTheme() } },
+      const overlay = el('div', { className: `${p}-overlay`, ...(uiAttributes || {}), dataset: { theme: resolveTheme() } },
         el('div', { className: `${p}-modal` },
           el('div', { className: `${p}-modal-header` },
             el('span', null, settingsTitle),
@@ -1287,14 +1307,14 @@ ${formatPaletteVars(p, altTokens)}
     // ----------------------------------------------------------------
     //  UI: 预览对话框
     // ----------------------------------------------------------------
-    const showPreviewModal = (content, ext, onCopy, onDownload) => {
+    const showPreviewModal = (content, ext, title, onCopy, onDownload) => {
       document.querySelector(`.${p}-overlay`)?.remove();
       const previewText = content.substring(0, 20000) + (content.length > 20000 ? '\n\n... (仅显示前 20000 字符)' : '');
       const closeBtn = el('button', { className: `${p}-modal-close` }, createIcon('close'));
       const dlPvBtn  = el('button', { className: `${p}-btn ${p}-btn-secondary`, id: `${p}-pv-dl` }, createIcon('save'), ` 下载 .${ext}`);
       const cpPvBtn  = el('button', { className: `${p}-btn ${p}-btn-primary`, id: `${p}-pv-copy` }, createIcon('copy'), ' 复制全部');
 
-      const overlay = el('div', { className: `${p}-overlay`, dataset: { theme: resolveTheme() } },
+      const overlay = el('div', { className: `${p}-overlay`, ...(uiAttributes || {}), dataset: { theme: resolveTheme() } },
         el('div', { className: `${p}-modal`, style: { maxWidth: '720px' } },
           el('div', { className: `${p}-modal-header` },
             el('span', null, '👁 预览导出内容'),
@@ -1322,7 +1342,7 @@ ${formatPaletteVars(p, altTokens)}
         else showToast('复制失败', 'error');
       });
       dlPvBtn.addEventListener('click', () => {
-        downloadFile(buildFilename(ext), content);
+        downloadFile(buildFilename(ext, title), content);
         showToast(`✓ 已下载 .${ext} 文件`, 'success');
         close();
         if (onDownload) onDownload();
@@ -1341,12 +1361,14 @@ ${formatPaletteVars(p, altTokens)}
           if (postScrollDelay > 0) await sleep(postScrollDelay);
         }
       }
-      const data = extractAllTurns();
+      const exportFormat = getSetting('exportFormat');
+      const data = extractAllTurns(exportFormat);
       log(`Extracted ${data.length} turns`);
       if (data.length === 0) throw new Error(emptyTurnsError);
-      const result = generateContent(data);
+      const title = getTitle(data);
+      const result = generateContent(data, title, exportFormat);
       if (!result.content || result.content.length < 10) throw new Error('提取的内容为空');
-      return { ...result, turnCount: data.length };
+      return { ...result, title, turnCount: data.length };
     };
 
     // ----------------------------------------------------------------
@@ -1358,11 +1380,11 @@ ${formatPaletteVars(p, altTokens)}
       applyToolbarState();
       setBtnLoading(copyBtn, true);
       try {
-        const { content, ext, turnCount } = await exportConversation();
+        const { content, ext, title, turnCount } = await exportConversation();
 
         if (getSetting('showPreview')) {
           setBtnLoading(copyBtn, false, 'copy', 'Copy');
-          showPreviewModal(content, ext, null, null);
+          showPreviewModal(content, ext, title, null, null);
           return;
         }
 
@@ -1389,15 +1411,15 @@ ${formatPaletteVars(p, altTokens)}
       applyToolbarState();
       setBtnLoading(dlBtn, true);
       try {
-        const { content, ext, mime, turnCount } = await exportConversation();
+        const { content, ext, mime, title, turnCount } = await exportConversation();
 
         if (getSetting('showPreview')) {
           setBtnLoading(dlBtn, false, 'save', 'Save');
-          showPreviewModal(content, ext, null, null);
+          showPreviewModal(content, ext, title, null, null);
           return;
         }
 
-        const filename = buildFilename(ext);
+        const filename = buildFilename(ext, title);
         downloadFile(filename, content, mime);
         showToast(`✓ 已下载: ${filename} (${turnCount} 组对话)`, 'success', 3500);
       } catch (err) {
@@ -1415,8 +1437,8 @@ ${formatPaletteVars(p, altTokens)}
       if (isDisabledRoute()) return;
       showToast('⏳ 正在生成预览...', 'info', 1500);
       try {
-        const { content, ext } = await exportConversation();
-        showPreviewModal(content, ext, null, null);
+        const { content, ext, title } = await exportConversation();
+        showPreviewModal(content, ext, title, null, null);
       } catch (err) {
         showToast(err.message || '预览失败', 'error');
       }
@@ -1468,31 +1490,94 @@ ${formatPaletteVars(p, altTokens)}
       if (location.href === lastUrl) return;
       lastUrl = location.href;
       syncRouteState();
-      if (!isDisabledRoute()) {
-        setTimeout(() => { syncRouteState(); }, 1500);
+      if (!isDisabledRoute() && !document.hidden) {
+        setTimeout(() => {
+          if (typeof document === 'undefined' || document.hidden) return;
+          syncRouteState();
+        }, 1500);
       }
     };
 
+    const stopKeepAlive = () => {
+      if (keepAliveTimer !== null) {
+        clearInterval(keepAliveTimer);
+        keepAliveTimer = null;
+      }
+    };
+
+    const keepAliveTick = () => {
+      if (typeof document === 'undefined' || typeof location === 'undefined') return;
+      if (document.hidden) {
+        stopKeepAlive();
+        return;
+      }
+      lastUrl = location.href;
+      if (isDisabledRoute()) {
+        unmountUI();
+        return;
+      }
+      if (initialized) {
+        injectStyles();
+        if ((!btnBar || !btnBar.isConnected) && document.body) {
+          btnBar = null; barPanel = null; handleBtn = null; toggleBtn = null;
+          copyBtn = null; dlBtn = null; formatSelect = null;
+          createButtonBar();
+        }
+      }
+    };
+
+    const ensureKeepAlive = () => {
+      if (typeof document === 'undefined' || document.hidden || keepAliveTimer !== null) return;
+      keepAliveTimer = setInterval(keepAliveTick, 3000);
+    };
+
+    const onVisibilityChange = () => {
+      if (typeof document === 'undefined' || typeof location === 'undefined') return;
+      if (document.hidden) {
+        stopKeepAlive();
+        return;
+      }
+      lastUrl = location.href;
+      syncRouteState();
+      ensureKeepAlive();
+    };
+
     const startKeepAlive = () => {
-      if (keepAliveStarted) return;
-      keepAliveStarted = true;
-      setInterval(() => {
-        if (typeof document === 'undefined' || typeof location === 'undefined') return;
-        lastUrl = location.href;
-        if (isDisabledRoute()) {
-          unmountUI();
-          return;
+      if (!visibilityListenerAdded) {
+        visibilityListenerAdded = true;
+        document.addEventListener('visibilitychange', onVisibilityChange);
+      }
+      ensureKeepAlive();
+    };
+
+    const installRouteHooks = () => {
+      if (routeHooksInstalled) return;
+      routeHooksInstalled = true;
+      const pageWin = (typeof unsafeWindow !== 'undefined' && unsafeWindow) ? unsafeWindow : window;
+      pageWin.addEventListener('popstate', onRouteChange);
+      pageWin.addEventListener('hashchange', onRouteChange);
+      if (pageWin !== window) {
+        window.addEventListener('popstate', onRouteChange);
+        window.addEventListener('hashchange', onRouteChange);
+      }
+      const wrapKey = `__${p}HistoryWrapped`;
+      try {
+        const hist = pageWin.history;
+        if (!hist) return;
+        for (const method of ['pushState', 'replaceState']) {
+          try {
+            const orig = hist[method];
+            if (typeof orig !== 'function' || orig[wrapKey]) continue;
+            const wrapped = function (...args) {
+              const res = orig.apply(this, args);
+              try { onRouteChange(); } catch { /* ignore */ }
+              return res;
+            };
+            wrapped[wrapKey] = true;
+            hist[method] = wrapped;
+          } catch { /* read-only history method */ }
         }
-        if (initialized) {
-          injectStyles();
-          if ((!btnBar || !btnBar.isConnected) && document.body) {
-            btnBar = null; barPanel = null; handleBtn = null; toggleBtn = null;
-            copyBtn = null; dlBtn = null; formatSelect = null;
-            createButtonBar();
-          }
-          applyTheme();
-        }
-      }, 3000);
+      } catch { /* read-only history in restricted host environments */ }
     };
 
     const init = () => {
@@ -1507,8 +1592,7 @@ ${formatPaletteVars(p, altTokens)}
       startThemeWatcher();
       startKeepAlive();
       document.addEventListener('keydown', onKeyDown);
-      window.addEventListener('popstate', onRouteChange);
-      window.addEventListener('hashchange', onRouteChange);
+      installRouteHooks();
       if (syncRouteState()) {
         log('Ready ✓ — Ctrl+Shift+C=Copy, Ctrl+Shift+S=Save');
       } else {
@@ -1521,11 +1605,6 @@ ${formatPaletteVars(p, altTokens)}
     } else {
       window.addEventListener('load', () => setTimeout(init, 500));
     }
-
-    new MutationObserver(() => {
-      if (typeof document === 'undefined' || typeof window === 'undefined' || typeof location === 'undefined') return;
-      onRouteChange();
-    }).observe(document.documentElement, { childList: true, subtree: true });
   };
 
   globalThis[CORE_KEY] = {

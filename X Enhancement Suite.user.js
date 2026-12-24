@@ -2,14 +2,17 @@
 // @name         X Enhancement Suite
 // @name:zh-CN   X (Twitter) 综合增强套件
 // @namespace    https://github.com/beckyeeky/myGMjs
-// @version      1.2.4
+// @version      1.2.5
 // @description  Unified, conflict-free X/Twitter enhancements: layout controls, media filter patch, right-side hover preview, tweet screenshot button, and Jingyu Telegram Bot button (individually toggleable).
 // @author       beckyeeky (incorporating X Preview by @pueka_3 and Telegram Bot button by jingyu)
 // @license      MIT
+// @homepageURL  https://github.com/beckyeeky/myGMjs
+// @supportURL   https://github.com/beckyeeky/myGMjs/issues
 // @updateURL    https://raw.githubusercontent.com/beckyeeky/myGMjs/main/X%20Enhancement%20Suite.user.js
 // @downloadURL  https://raw.githubusercontent.com/beckyeeky/myGMjs/main/X%20Enhancement%20Suite.user.js
 // @match        https://x.com/*
 // @match        https://twitter.com/*
+// @match        https://pro.x.com/*
 // @match        https://pro.twitter.com/*
 // @grant        GM_getValue
 // @grant        GM_setValue
@@ -805,6 +808,13 @@
         if (handleMatch) handle = `@${handleMatch[1]}`;
       }
       if (!handle) {
+        const hostDataHref = tweetContainer.closest?.('[data-href*="/status/"]')?.getAttribute('data-href') || '';
+        const hostMatch = /\/([^/]+)\/status\/\d+/.exec(hostDataHref);
+        if (hostMatch && hostMatch[1] && hostMatch[1] !== 'i') {
+          handle = `@${hostMatch[1]}`;
+        }
+      }
+      if (!handle) {
         for (const anchor of tweetContainer.querySelectorAll('a[href*="/status/"]')) {
           const match = /\/([^/]+)\/status\/\d+/.exec(anchor.getAttribute('href') || '');
           if (match && match[1] && match[1] !== 'i') {
@@ -1517,17 +1527,34 @@
     await Promise.all(tasks);
   }
 
+  function findOuterPhotoContainers(root) {
+    const ownerArticle = root.matches?.('article') ? root : root.closest?.('article');
+    const isOuter = (el) => {
+      if (ownerArticle && el.closest('article') && el.closest('article') !== ownerArticle) return false;
+      const quoteCard = el.closest('div[role="link"]');
+      return !quoteCard || !root.contains(quoteCard);
+    };
+    const classic = Array.from(root.querySelectorAll('[data-testid="tweetPhoto"]')).filter(isOuter);
+    if (classic.length) return classic;
+    // X new x-web frontend omits data-testid="tweetPhoto"
+    return Array.from(
+      root.querySelectorAll('[data-engagement-action="media"][href*="/photo/"], a[href*="/status/"][href*="/photo/"]'),
+    ).filter((el) => Boolean(el.querySelector('img')) && isOuter(el));
+  }
+
   function computeScreenshotLayoutPlan(tweetContainer) {
     const liveRect = tweetContainer.getBoundingClientRect();
     const liveW = Math.max(1, Math.round(liveRect.width || tweetContainer.offsetWidth || 600));
     const liveH = Math.max(80, Math.round(liveRect.height || tweetContainer.offsetHeight || 400));
 
+    const ownerArticle = tweetContainer.matches?.('article') ? tweetContainer : tweetContainer.closest?.('article');
     const isOuterMedia = (el) => {
+      if (ownerArticle && el.closest('article') && el.closest('article') !== ownerArticle) return false;
       const quoteCard = el.closest('div[role="link"]');
       return !quoteCard || !tweetContainer.contains(quoteCard);
     };
 
-    const photos = Array.from(tweetContainer.querySelectorAll('[data-testid="tweetPhoto"]')).filter(isOuterMedia);
+    const photos = findOuterPhotoContainers(tweetContainer);
     const videos = Array.from(tweetContainer.querySelectorAll('[data-testid="videoPlayer"]')).filter(isOuterMedia);
     const cards = Array.from(tweetContainer.querySelectorAll('[data-testid="card.wrapper"]')).filter(isOuterMedia);
 
@@ -1542,7 +1569,9 @@
 
       if (mediaW > 40 && mediaW < availableContentW * 0.88) {
         const isTimeline = mediaLeftOffset >= 48;
-        const tweetTextLen = (tweetContainer.querySelector('[data-testid="tweetText"]')?.textContent || '').trim().length;
+        const tweetTextLen = (
+          tweetContainer.querySelector('[data-testid="tweetText"], [dir="auto"][lang], div[lang]')?.textContent || ''
+        ).trim().length;
         let minCardW = isTimeline ? 480 : 440;
         if (tweetTextLen > 140) minCardW = Math.min(liveW, 540);
 
@@ -1626,10 +1655,7 @@
 
   function applyBalancedMediaLayout(cloneRoot, singlePhotoPlan) {
     if (!singlePhotoPlan) return;
-    const photoEl = Array.from(cloneRoot.querySelectorAll('[data-testid="tweetPhoto"]')).find((el) => {
-      const quoteCard = el.closest('div[role="link"]');
-      return !quoteCard || !cloneRoot.contains(quoteCard);
-    });
+    const photoEl = findOuterPhotoContainers(cloneRoot)[0];
     if (!photoEl) return;
 
     const chain = [photoEl];
@@ -2559,6 +2585,16 @@
   });
 
   // ───────────────────────────────────────── Shared Tweet Action-Bar Injector
+  const TWEET_PHOTO_PRIMARY_SELECTOR = '[data-testid="tweetPhoto"]';
+  const TWEET_PHOTO_FALLBACK_SELECTOR =
+    '[data-engagement-action="media"][href*="/photo/"], a[href*="/status/"][href*="/photo/"] img, img[src*="pbs.twimg.com/media/"]';
+  const TWEET_PHOTO_SELECTOR = `${TWEET_PHOTO_PRIMARY_SELECTOR}, ${TWEET_PHOTO_FALLBACK_SELECTOR}`;
+
+  let enhancedArticles = new WeakSet();
+  let articlesPendingPhoto = new WeakSet();
+  const pendingArticles = new Set();
+  let flushScheduled = false;
+
   function findPrimaryActionGroup(article) {
     const groups = article.querySelectorAll('[role="group"]');
     for (const group of groups) {
@@ -2569,17 +2605,53 @@
 
   function hasTweetPhoto(article) {
     if (!article || typeof article.querySelector !== 'function') return false;
-    if (article.querySelector('[data-testid="tweetPhoto"]')) return true;
-    // X new x-web frontend omits data-testid="tweetPhoto"
-    return Boolean(
-      article.querySelector(
-        '[data-engagement-action="media"][href*="/photo/"], a[href*="/status/"][href*="/photo/"] img, img[src*="pbs.twimg.com/media/"]',
-      ),
+    return Boolean(article.querySelector(TWEET_PHOTO_SELECTOR));
+  }
+
+  function nodeMatchesTweetPhotoSelf(node) {
+    if (node.getAttribute('data-testid') === 'tweetPhoto') return true;
+    if (node.tagName === 'IMG') {
+      const src = node.getAttribute('src') || '';
+      if (src.includes('pbs.twimg.com/media/')) return true;
+      return typeof node.matches === 'function' && node.matches('a[href*="/status/"][href*="/photo/"] img');
+    }
+    if (node.getAttribute('data-engagement-action') === 'media') {
+      const href = node.getAttribute('href') || '';
+      return href.includes('/photo/');
+    }
+    return false;
+  }
+
+  function nodeHasTweetPhoto(node) {
+    if (!node || node.nodeType !== 1) return false;
+    if (nodeMatchesTweetPhotoSelf(node)) return true;
+    return node.childElementCount > 0 && Boolean(node.querySelector(TWEET_PHOTO_SELECTOR));
+  }
+
+  function isIgnoredMutationNode(node) {
+    return (
+      node.getAttribute('data-x-custom-ui') === '1' ||
+      node.getAttribute('data-screenshot-ignore') === '1' ||
+      Boolean(node.classList && node.classList.contains('tm-screenshot-capture'))
     );
+  }
+
+  function findMutationContext(target) {
+    let article = null;
+    for (let el = target; el && el.nodeType === 1; el = el.parentElement) {
+      if (isIgnoredMutationNode(el)) {
+        return { ignored: true, article: null };
+      }
+      if (!article && el.tagName === 'ARTICLE') {
+        article = el;
+      }
+    }
+    return { ignored: false, article };
   }
 
   function enhanceArticle(article) {
     if (!(article instanceof HTMLElement)) return;
+    if (enhancedArticles.has(article)) return;
     if (article.closest('.tm-screenshot-capture, [data-screenshot-ignore="1"]')) return;
     const actionGroup = findPrimaryActionGroup(article);
     if (!actionGroup) return;
@@ -2588,13 +2660,97 @@
       actionGroup.appendChild(createScreenshotButton(actionGroup));
     }
 
-    if (
-      config.telegramBotButton &&
-      !actionGroup.querySelector(`.${TG_BTN_CLASS}`) &&
-      (!config.telegramOnlyWithPhoto || hasTweetPhoto(article))
-    ) {
-      actionGroup.appendChild(createTelegramButton(article, actionGroup));
+    let awaitingPhotoForTg = false;
+    if (config.telegramBotButton && !actionGroup.querySelector(`.${TG_BTN_CLASS}`)) {
+      if (!config.telegramOnlyWithPhoto || hasTweetPhoto(article)) {
+        actionGroup.appendChild(createTelegramButton(article, actionGroup));
+      } else {
+        awaitingPhotoForTg = true;
+      }
     }
+
+    if (awaitingPhotoForTg) {
+      articlesPendingPhoto.add(article);
+    } else {
+      articlesPendingPhoto.delete(article);
+    }
+    enhancedArticles.add(article);
+  }
+
+  function flushPendingArticles() {
+    flushScheduled = false;
+    if (pendingArticles.size === 0) return;
+    const articles = Array.from(pendingArticles);
+    pendingArticles.clear();
+    if (!config.screenshotButton && !config.telegramBotButton) return;
+    for (const article of articles) {
+      if (article.isConnected) enhanceArticle(article);
+    }
+  }
+
+  function scheduleArticleFlush() {
+    if (flushScheduled || pendingArticles.size === 0) return;
+    flushScheduled = true;
+    if (document.visibilityState === 'visible' && typeof window.requestAnimationFrame === 'function') {
+      window.requestAnimationFrame(flushPendingArticles);
+    } else if (typeof queueMicrotask === 'function') {
+      queueMicrotask(flushPendingArticles);
+    } else {
+      Promise.resolve().then(flushPendingArticles);
+    }
+  }
+
+  function enqueueDescendantArticles(node) {
+    if (!node || node.childElementCount === 0 || typeof node.querySelectorAll !== 'function') return;
+    const articles = node.querySelectorAll('article');
+    for (const article of articles) {
+      if (!enhancedArticles.has(article)) pendingArticles.add(article);
+    }
+  }
+
+  function collectPendingArticlesFromMutations(mutations) {
+    if (!config.screenshotButton && !config.telegramBotButton) return;
+
+    for (const mutation of mutations) {
+      let targetChecked = false;
+      let targetIgnored = false;
+      let targetArticle = null;
+
+      for (const node of mutation.addedNodes) {
+        if (node.nodeType !== 1) continue;
+        if (isIgnoredMutationNode(node)) continue;
+
+        if (!targetChecked) {
+          targetChecked = true;
+          const ctx = findMutationContext(mutation.target);
+          targetIgnored = ctx.ignored;
+          targetArticle = ctx.article;
+        }
+        if (targetIgnored) break;
+
+        if (node.tagName === 'ARTICLE') {
+          if (!enhancedArticles.has(node)) pendingArticles.add(node);
+          enqueueDescendantArticles(node);
+        } else {
+          if (targetArticle) {
+            if (!enhancedArticles.has(targetArticle)) {
+              pendingArticles.add(targetArticle);
+            } else if (
+              config.telegramBotButton &&
+              config.telegramOnlyWithPhoto &&
+              articlesPendingPhoto.has(targetArticle) &&
+              nodeHasTweetPhoto(node)
+            ) {
+              enhancedArticles.delete(targetArticle);
+              pendingArticles.add(targetArticle);
+            }
+          }
+          enqueueDescendantArticles(node);
+        }
+      }
+    }
+
+    if (pendingArticles.size > 0) scheduleArticleFlush();
   }
 
   function scanActionBars(root = document) {
@@ -2608,6 +2764,9 @@
 
   function syncActionBarsWithConfig() {
     if (!document.body) return;
+    pendingArticles.clear();
+    enhancedArticles = new WeakSet();
+    articlesPendingPhoto = new WeakSet();
     if (!config.screenshotButton) {
       document.querySelectorAll(`.${SCREENSHOT_WRAP_CLASS}`).forEach((el) => el.remove());
     }
@@ -3191,14 +3350,7 @@
       attributeFilter: ['data-rx', 'data-rx-userscript', 'data-x-minimal-active', 'data-x-minimal-ready'],
     });
 
-    const observer = new MutationObserver((mutations) => {
-      if (!config.screenshotButton && !config.telegramBotButton) return;
-      for (const mutation of mutations) {
-        for (const node of mutation.addedNodes) {
-          if (node.nodeType === 1) scanActionBars(node);
-        }
-      }
-    });
+    const observer = new MutationObserver(collectPendingArticlesFromMutations);
 
     observer.observe(document.body, { childList: true, subtree: true });
   }

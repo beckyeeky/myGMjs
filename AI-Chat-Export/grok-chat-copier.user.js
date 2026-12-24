@@ -2,11 +2,15 @@
 // @name         Grok Chat Copier - 一键复制对话
 // @name:zh-CN   Grok 对话一键复制助手
 // @namespace    https://github.com/beckyeeky/AI-Chat-Export
-// @version      1.2.1
+// @version      1.3.1
 // @author       AI-Chat-Export
 // @description  Export Grok conversations as Markdown/HTML/JSON/TXT/PNG. Auto-scroll, LaTeX, code blocks, tables, settings, preview.
 // @description:zh-CN 一键导出 Grok 对话为 Markdown/HTML/JSON/TXT/截图，支持设置/预览/自动滚动
 // @license      MIT
+// @homepageURL  https://github.com/beckyeeky/myGMjs/tree/main/AI-Chat-Export
+// @supportURL   https://github.com/beckyeeky/myGMjs/issues
+// @updateURL    https://raw.githubusercontent.com/beckyeeky/myGMjs/main/AI-Chat-Export/grok-chat-copier.user.js
+// @downloadURL  https://raw.githubusercontent.com/beckyeeky/myGMjs/main/AI-Chat-Export/grok-chat-copier.user.js
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=grok.com
 // @match        https://grok.com/*
 // @match        https://grok.x.ai/*
@@ -34,6 +38,20 @@
 
   const { cleanNBSP, stripCites, cleanupMD } = core;
 
+  const X_HOST_RE      = /^(?:www\.)?(?:x|twitter)\.com$/i;
+  const X_GROK_PATH_RE = /^\/i\/grok(?:\/|$)/i;
+  const isDisabledRoute = () => {
+    try {
+      const host = (location.hostname || '').toLowerCase();
+      if (X_HOST_RE.test(host)) {
+        return !X_GROK_PATH_RE.test(location.pathname || '');
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  };
+
   const normalizeText = (t) => cleanNBSP(t || '')
     .replace(/\r\n/g, '\n')
     .replace(/[ \t]+\n/g, '\n')
@@ -45,19 +63,35 @@
   // ===============================================================
   const extractCodeLangLabel = (node) => {
     if (!node || !node.querySelector) return '';
+    const isLangToken = (t) =>
+      !!(t && t.length <= 24 && /^[A-Za-z][\w+#.\- ]*$/.test(t) &&
+      !/copy|wrap|download|preview|expand|collapse|code|复制/i.test(t));
     const selectors = [
-      '.text-xs', '[class*="language"]', '[data-language]',
+      '[data-language]',
+      '[data-streamdown="code-block-header"] span',
+      '.text-xs', '[class*="language"]',
       '.code-block-decoration span', '[class*="code-info"]'
     ];
     for (const sel of selectors) {
       try {
         const el = node.querySelector(sel);
-        const t = (el?.textContent || '').trim();
-        if (t && t.length <= 24 && /^[A-Za-z][\w+#.\- ]*$/.test(t) && !/copy|wrap|download|复制/i.test(t)) {
-          return t.replace(/\s+/g, '');
-        }
+        const t = (el?.getAttribute?.('data-language') || el?.textContent || '').trim();
+        if (isLangToken(t)) return t.replace(/\s+/g, '');
       } catch { /* ignore invalid selectors */ }
     }
+    // StyleX [data-markdown-code] / [data-code-card] header bar sits as first child before <pre>
+    try {
+      const pre = node.querySelector('pre');
+      const header = node.firstElementChild;
+      if (header && header !== pre && (!pre || !header.contains(pre))) {
+        const spans = header.querySelectorAll('span, div');
+        for (const s of spans) {
+          if (s.children.length > 0 || s.closest('button')) continue;
+          const t = (s.textContent || '').trim();
+          if (isLangToken(t)) return t.replace(/\s+/g, '');
+        }
+      }
+    } catch { /* ignore */ }
     return '';
   };
 
@@ -67,18 +101,22 @@
       filter: (n) => {
         if (!n || n.nodeType !== 1) return false;
         if (n.tagName === 'PRE') return true;
-        if (n.getAttribute && n.getAttribute('data-testid') === 'code-block') return true;
+        if (n.getAttribute && (
+          n.getAttribute('data-testid') === 'code-block' ||
+          n.getAttribute('data-streamdown') === 'code-block'
+        )) return true;
+        if (n.hasAttribute && (n.hasAttribute('data-markdown-code') || n.hasAttribute('data-code-card'))) return true;
         const c = typeof n.className === 'string' ? n.className : '';
         return c.includes('code-block') || c.includes('md-code-block');
       },
       replacement: (_c, node) => {
-        const codeEl = node.querySelector('code') || node;
+        const codeEl = node.querySelector('pre code') || node.querySelector('code') || node.querySelector('pre') || node;
         const lang =
-          (codeEl.className || '').match(/language-([\w+-]+)/)?.[1] ||
+          (codeEl.className || '').match(/language-([\w+#.-]+)/)?.[1] ||
           node.getAttribute('data-language') ||
           extractCodeLangLabel(node) ||
           '';
-        const text = (codeEl.textContent || '').replace(/\r\n/g, '\n').replace(/\s+$/, '');
+        const text = (codeEl.textContent || '').replace(/\r\n/g, '\n').replace(/^\n+|\s+$/g, '');
         return '\n\n```' + lang + '\n' + text + '\n```\n\n';
       }
     });
@@ -152,7 +190,15 @@
     'button', 'svg', '[role="button"]', 'script', 'style',
     'nav', 'header', 'footer', 'form', 'textarea', 'input',
     '.gxc-bar', '.gxc-toast', '.gxc-progress', '.gxc-overlay',
-    '[class*="sidebar"]', '[data-sidebar]', '.sr-only', '[aria-hidden="true"]'
+    '[class*="sidebar"]', '[data-sidebar]', '.sr-only', '[aria-hidden="true"]',
+    '[data-no-copy]', '[data-copy-skip]', '.no-copy',
+    '[data-testid="response-footer-actions"]',
+    '[data-testid="user-message-actions"]',
+    '[data-testid="user-message-editor"]',
+    '[data-testid="user-message-editor-actions"]',
+    '[data-testid="thinking-indicator"]',
+    '[data-testid="conversation-response-sources"]',
+    '[data-testid="conversation-turn-tail"]'
   ].join(',');
 
   const findScrollContainer = () => {
@@ -191,16 +237,25 @@
     const container = document.querySelector('main') || document.body;
     const primarySelectors = [
       'div[id^="response-"]',
+      '[data-message-bubble]',
       '.message-bubble',
       '.message-row',
       '[data-message-id]',
+      '[data-testid="user-message"], [data-testid="assistant-message"]',
       '[data-testid*="message"]'
     ];
 
     let roots = [];
     for (const sel of primarySelectors) {
       try {
-        const found = Array.from(container.querySelectorAll(sel));
+        let found = Array.from(container.querySelectorAll(sel))
+          .filter(el => !el.hidden && !el.hasAttribute('hidden'));
+        if (sel === '[data-testid*="message"]') {
+          found = found.filter(el => {
+            const tid = (el.getAttribute('data-testid') || '').toLowerCase();
+            return !/editor|action|divider|thumb|input|quote|new-messages/.test(tid);
+          });
+        }
         if (found.length) { roots = found; break; }
       } catch { /* ignore */ }
     }
@@ -214,7 +269,8 @@
         '.whitespace-pre-wrap'
       ];
       for (const sel of contentSels) {
-        const found = Array.from(container.querySelectorAll(sel));
+        const found = Array.from(container.querySelectorAll(sel))
+          .filter(el => !el.hidden && !el.hasAttribute('hidden'));
         if (found.length) { roots = found; break; }
       }
     }
@@ -250,6 +306,19 @@
       if (a.includes('user') || a === 'human') return 'user';
       if (a.includes('assistant') || a.includes('model') || a.includes('grok')) return 'assistant';
     }
+
+    // Grok StyleX 语义属性 (2026+)
+    if (root.hasAttribute?.('data-user-message-row') || root.querySelector?.('[data-user-message-row]')) {
+      return 'user';
+    }
+    const bubble = root.matches?.('[data-message-bubble]') ? root : root.querySelector?.('[data-message-bubble]');
+    if (bubble) {
+      const btid = (bubble.getAttribute('data-testid') || '').toLowerCase();
+      if (btid.includes('user')) return 'user';
+      if (btid.includes('assistant') || btid.includes('model') || btid.includes('grok')) return 'assistant';
+    }
+    if (root.querySelector?.('[data-testid="user-message"]')) return 'user';
+    if (root.querySelector?.('[data-testid="assistant-message"]')) return 'assistant';
 
     // Tailwind / Grok 结构特征
     const cls = typeof root.className === 'string' ? root.className : '';
@@ -302,7 +371,7 @@
         el.remove();
       });
       clone.querySelectorAll('[class*="lucide-corner"], [class*="suggestion"]').forEach(el => el.remove());
-    } catch (e) { warn('prepareContentNode cleanup:', e); }
+    } catch (e) { if (warn) warn('prepareContentNode cleanup:', e); }
     return clone;
   };
 
@@ -312,6 +381,7 @@
     const selectors = [
       '.response-content-markdown',
       '.message-content',
+      '[data-message-bubble]',
       '.message-bubble',
       '.markdown',
       '.prose',
@@ -340,8 +410,14 @@
     return clone;
   };
 
-  const extractAssistantText = (root, td, getSetting, warn) => {
-    const clone = extractAssistantHTML(root, warn);
+  const hasAssistantContent = (node) => {
+    if (!node) return false;
+    if (typeof node === 'string') return node.trim().length > 0;
+    return normalizeText(node.innerText || node.textContent || '').length > 0
+      || Boolean(node.querySelector('img, svg, table, pre, video, audio, iframe, canvas'));
+  };
+
+  const assistantNodeToMarkdown = (clone, td, getSetting, warn) => {
     if (!clone) return '';
     if (typeof clone === 'string') return clone;
     if (td) {
@@ -394,14 +470,29 @@
     return turns;
   };
 
-  const extractTurns = ({ turndownService, getSetting, warn }) =>
-    findTurns().map(t => ({
-      user: extractUserText(t.userEl, warn),
-      model: extractAssistantText(t.modelEl, turndownService, getSetting, warn),
-      modelHTML: t.modelEl ? extractAssistantHTML(t.modelEl, warn) : null,
-    })).filter(t => t.user || t.model);
+  const extractTurns = ({ turndownService, getSetting, warn, exportFormat }) => {
+    const wantHTML = exportFormat === 'html';
+    const turns = findTurns();
+    const results = [];
+    for (const t of turns) {
+      const user = extractUserText(t.userEl, warn);
+      if (wantHTML) {
+        const modelHTML = t.modelEl ? extractAssistantHTML(t.modelEl, warn) : null;
+        if (user || hasAssistantContent(modelHTML)) {
+          results.push({ user, model: '', modelHTML });
+        }
+      } else {
+        const modelNode = t.modelEl ? extractAssistantHTML(t.modelEl, warn) : '';
+        const model = modelNode ? assistantNodeToMarkdown(modelNode, turndownService, getSetting, warn) : '';
+        if (user || model) {
+          results.push({ user, model });
+        }
+      }
+    }
+    return results;
+  };
 
-  const getTitle = ({ turns, extractAllTurns } = {}) => {
+  const getTitle = ({ turns } = {}) => {
     let title = (document.title || '').trim();
     title = title
       .replace(/\s*[-—–|]\s*Grok.*$/i, '')
@@ -421,8 +512,16 @@
 
     // 用第一条用户消息兜底
     if (!title || /^grok$/i.test(title)) {
-      const data = Array.isArray(turns) ? turns : (typeof extractAllTurns === 'function' ? extractAllTurns() : []);
-      const firstUser = data.find(t => t.user)?.user || '';
+      let firstUser = '';
+      if (Array.isArray(turns)) {
+        firstUser = turns.find(t => t.user)?.user || '';
+      } else {
+        for (const t of findTurns()) {
+          if (!t.userEl) continue;
+          const u = extractUserText(t.userEl);
+          if (u) { firstUser = u; break; }
+        }
+      }
       if (firstUser) title = firstUser.slice(0, 60).replace(/\n/g, ' ');
     }
 
@@ -438,7 +537,7 @@
     prefix: 'gxc',
     platformName: 'Grok',
     logPrefix: '🚀 [GrokCopier]',
-    version: '1.2.1',
+    version: '1.3.1',
     defaultFilename: 'grok-chat',
     includePlatformMeta: true,
     darkFallbackBg: '#0a0a0a',
@@ -450,6 +549,9 @@
     settingsTitle: '⚙️ 导出设置 · Grok',
     stripCitationsDesc: '移除引用脚注等残留符号',
     emptyTurnsError: '未找到对话内容，请确保在 Grok 对话页面中，并尝试向下滚动一下再导出',
+    isDisabledRoute,
+    hasModelContent: hasAssistantContent,
+    uiAttributes: { 'data-rx-ignore': '1' },
     configureTurndown,
     findScrollContainer,
     extractTurns,
