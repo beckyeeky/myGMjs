@@ -2,10 +2,12 @@
 // @name         Threads Jingyu Telegram Bot
 // @name:zh-CN   Threads 一键发送到镜屿 Telegram Bot
 // @namespace    https://github.com/beckyeeky/myGMjs
-// @version      1.0.0
+// @version      1.0.1
 // @description  在 Threads 串文底部操作栏增加镜屿 Telegram Bot 一键发送按钮，支持通过设置面板自动读取或手动填写 Cookie 以供 Bot 解析图片。
 // @author       beckyeeky (adapted from jingyu's X Telegram Bot userscript)
 // @license      MIT
+// @homepageURL  https://github.com/beckyeeky/myGMjs
+// @supportURL   https://github.com/beckyeeky/myGMjs/issues
 // @updateURL    https://raw.githubusercontent.com/beckyeeky/myGMjs/main/Threads%20Jingyu%20Telegram%20Bot.user.js
 // @downloadURL  https://raw.githubusercontent.com/beckyeeky/myGMjs/main/Threads%20Jingyu%20Telegram%20Bot.user.js
 // @match        https://www.threads.com/*
@@ -59,6 +61,8 @@
 
   let toastTimer = null;
   let rescanTimer = null;
+  const pendingRoots = new Set();
+  const injectedWrappers = new WeakMap();
 
   function gmGet(key, fallback) {
     try {
@@ -839,6 +843,7 @@
     if (!toast) {
       toast = document.createElement('div');
       toast.id = TOAST_ID;
+      toast.dataset.jyThreadsCustomUi = '1';
       toast.setAttribute('role', 'status');
       (document.body || document.documentElement).appendChild(toast);
     }
@@ -885,6 +890,7 @@
     const current = loadConfig();
     const overlay = document.createElement('div');
     overlay.id = OVERLAY_ID;
+    overlay.dataset.jyThreadsCustomUi = '1';
 
     const dialog = document.createElement('div');
     dialog.id = DIALOG_ID;
@@ -1062,7 +1068,7 @@
           else input.value = String(config[key] ?? '');
         }
         updateCookieStatus();
-        syncAllPosts();
+        syncAllPosts(document, { force: true });
         showToast('已恢复默认设置');
         return;
       }
@@ -1076,7 +1082,7 @@
         }
         saveConfig(next);
         closeModal();
-        syncAllPosts();
+        syncAllPosts(document, { force: true });
         showToast('已保存 Threads TG Bot 设置');
       }
     });
@@ -1270,8 +1276,25 @@
     return wrap;
   }
 
-  function injectButton(postEl) {
+  function isCustomUiNode(node) {
+    if (!node || node.nodeType !== Node.ELEMENT_NODE) return false;
+    if (node.dataset && node.dataset.jyThreadsCustomUi === '1') return true;
+    return typeof node.closest === 'function' && Boolean(node.closest('[data-jy-threads-custom-ui="1"]'));
+  }
+
+  function isPostInjected(postEl) {
+    const wrap = injectedWrappers.get(postEl);
+    if (!wrap) return false;
+    if (wrap.isConnected && postEl.contains(wrap)) return true;
+    injectedWrappers.delete(postEl);
+    return false;
+  }
+
+  function injectButton(postEl, options = {}) {
     if (!postEl || postEl.nodeType !== Node.ELEMENT_NODE) return;
+    const force = Boolean(options && options.force);
+    if (!force && isPostInjected(postEl)) return;
+
     const actionBar = findActionBar(postEl);
     if (!actionBar) return;
 
@@ -1281,34 +1304,52 @@
     if (config.onlyWithPhoto && extractPostMedia(postEl).length === 0) {
       if (existingWrap) existingWrap.remove();
       delete actionBar.dataset.jyThreadsTgInjected;
+      injectedWrappers.delete(postEl);
       return;
     }
 
-    if (actionBar.dataset.jyThreadsTgInjected === '1' && existingWrap) return;
+    if (actionBar.dataset.jyThreadsTgInjected === '1' && existingWrap) {
+      injectedWrappers.set(postEl, existingWrap);
+      return;
+    }
 
     actionBar.dataset.jyThreadsTgInjected = '1';
-    if (!existingWrap) {
-      actionBar.appendChild(createTelegramButton(postEl, actionBar));
+    let wrap = existingWrap;
+    if (!wrap) {
+      wrap = createTelegramButton(postEl, actionBar);
+      actionBar.appendChild(wrap);
     }
+    injectedWrappers.set(postEl, wrap);
   }
 
-  function syncAllPosts(root = document) {
+  function syncAllPosts(root = document, options = {}) {
     if (!root || typeof root.querySelectorAll !== 'function') return;
     if (root.matches && root.matches('[data-pressable-container="true"]')) {
-      injectButton(root);
+      injectButton(root, options);
     }
+    if (typeof root.childElementCount === 'number' && root.childElementCount === 0) return;
     const posts = root.querySelectorAll('[data-pressable-container="true"]');
     for (const postEl of posts) {
-      injectButton(postEl);
+      injectButton(postEl, options);
     }
   }
 
-  function scheduleSync() {
+  function flushPendingSync() {
+    rescanTimer = null;
+    if (pendingRoots.size === 0) return;
+    const roots = Array.from(pendingRoots);
+    pendingRoots.clear();
+    for (const root of roots) {
+      if (!root || !root.isConnected) continue;
+      syncAllPosts(root);
+    }
+  }
+
+  function scheduleSync(root) {
+    if (!root || root.nodeType !== Node.ELEMENT_NODE) return;
+    pendingRoots.add(root);
     if (rescanTimer !== null) return;
-    rescanTimer = setTimeout(() => {
-      rescanTimer = null;
-      syncAllPosts(document);
-    }, 16);
+    rescanTimer = setTimeout(flushPendingSync, 16);
   }
 
   function registerMenuCommands() {
@@ -1334,9 +1375,15 @@
       const observer = new MutationObserver((mutations) => {
         for (const mutation of mutations) {
           for (const node of mutation.addedNodes) {
-            if (node.nodeType === Node.ELEMENT_NODE) {
-              scheduleSync();
-              return;
+            if (node.nodeType !== Node.ELEMENT_NODE) continue;
+            if (!node.isConnected || isCustomUiNode(node)) continue;
+            scheduleSync(node);
+            const enclosingPost =
+              node.parentElement && typeof node.parentElement.closest === 'function'
+                ? node.parentElement.closest('[data-pressable-container="true"]')
+                : null;
+            if (enclosingPost && !isPostInjected(enclosingPost)) {
+              scheduleSync(enclosingPost);
             }
           }
         }

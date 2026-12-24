@@ -122,13 +122,14 @@ test('preserves SVG icon during and after export', async () => {
     initialState: { aid: 123456, bvid: 'BV1xx411c7mD' },
     fetchImpl: async (url) => {
       const u = String(url);
-      if (u.includes('/x/v2/reply?')) {
+      if (u.includes('/x/v2/reply/main?')) {
         await replyPromise;
         return {
           ok: true,
           json: async () => ({
             code: 0,
             data: {
+              cursor: { is_end: true, next: 0 },
               replies: [
                 {
                   rpid: 101,
@@ -137,6 +138,7 @@ test('preserves SVG icon during and after export', async () => {
                   rcount: 0,
                   member: { uname: '测试用户' },
                   content: { message: '第一条评论' },
+                  reply_control: { location: 'IP属地：北京' },
                   replies: [],
                 },
               ],
@@ -292,6 +294,136 @@ test('defers injection when window.__INITIAL_STATE__ exists without Vue instance
     assert.equal(btn.parentElement, doc.querySelector('.video-toolbar-right'));
     assert.equal(btn.nextElementSibling, doc.querySelector('.video-tool-more'));
     assert.ok(btn.classList.contains('bce-inline'));
+  } finally {
+    f.dom.window.close();
+  }
+});
+
+test('paginates /x/v2/reply/main via cursor.next, deduplicates rpids, and formats reply_control.location', async () => {
+  const seenUrls = [];
+  const f = createFixture({
+    html: buildToolbarHtml({ withRight: true }),
+    url: 'https://www.bilibili.com/list/watchlater?bvid=BV12PUCzuE8C',
+    fetchImpl: async (url) => {
+      const u = String(url);
+      seenUrls.push(u);
+      if (u.includes('/x/web-interface/view?bvid=BV12PUCzuE8C')) {
+        return { ok: true, json: async () => ({ code: 0, data: { aid: 999888 } }) };
+      }
+      if (u.includes('/x/v2/reply/main?') && u.includes('next=0')) {
+        return {
+          ok: true,
+          json: async () => ({
+            code: 0,
+            data: {
+              cursor: { is_end: false, next: 42 },
+              replies: [
+                {
+                  rpid: 1,
+                  ctime: 1700000000,
+                  like: 10,
+                  rcount: 0,
+                  member: { uname: '用户A' },
+                  content: { message: '第一页评论' },
+                  reply_control: { location: 'IP属地：上海' },
+                  replies: [],
+                },
+              ],
+            },
+          }),
+        };
+      }
+      if (u.includes('/x/v2/reply/main?') && u.includes('next=42')) {
+        return {
+          ok: true,
+          json: async () => ({
+            code: 0,
+            data: {
+              cursor: { is_end: true, next: 0 },
+              replies: [
+                {
+                  rpid: 1,
+                  ctime: 1700000000,
+                  like: 10,
+                  rcount: 0,
+                  member: { uname: '用户A' },
+                  content: { message: '重复评论' },
+                  replies: [],
+                },
+                {
+                  rpid: 2,
+                  ctime: 1700000100,
+                  like: 2,
+                  rcount: 0,
+                  member: { uname: '用户B' },
+                  content: { message: '第二页评论' },
+                  reply_control: { location: 'IP属地：广东' },
+                  replies: [],
+                },
+              ],
+            },
+          }),
+        };
+      }
+      throw new Error(`Unexpected fetch: ${u}`);
+    },
+  });
+
+  try {
+    const btn = f.doc.querySelector('#bce-button');
+    btn.click();
+    await waitFor(() => f.createdFiles.length === 1);
+
+    assert.ok(seenUrls.some(u => u.includes('/x/web-interface/view?bvid=BV12PUCzuE8C')));
+    assert.ok(seenUrls.some(u => u.includes('/x/v2/reply/main?') && u.includes('oid=999888') && u.includes('next=0')));
+    assert.ok(seenUrls.some(u => u.includes('/x/v2/reply/main?') && u.includes('oid=999888') && u.includes('next=42')));
+
+    const file = f.createdFiles[0];
+    const md = file.parts
+      ? file.parts.join('')
+      : await new Promise((resolve, reject) => {
+          const reader = new f.w.FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = () => reject(reader.error);
+          reader.readAsText(file);
+        });
+    assert.match(md, /评论总数：2 条/);
+    assert.match(md, /\*\*用户A\*\* → IP属地：上海/);
+    assert.match(md, /\*\*用户B\*\* → IP属地：广东/);
+    assert.ok(!md.includes('重复评论'), 'duplicate rpid across cursor pages must be deduplicated');
+  } finally {
+    f.dom.window.close();
+  }
+});
+
+test('reads aid/bvid from mobile m.bilibili.com __INITIAL_STATE__.video.viewInfo', async () => {
+  const seenUrls = [];
+  const f = createFixture({
+    html: '<div id="app"><div class="m-navbar"></div><h1>移动端视频</h1></div>',
+    url: 'https://m.bilibili.com/video/BV12PUCzuE8C',
+    initialState: { video: { viewInfo: { aid: 777666, bvid: 'BV12PUCzuE8C' } } },
+    fetchImpl: async (url) => {
+      const u = String(url);
+      seenUrls.push(u);
+      if (u.includes('/x/v2/reply/main?') && u.includes('oid=777666')) {
+        return {
+          ok: true,
+          json: async () => ({
+            code: 0,
+            data: { cursor: { is_end: true, next: 0 }, replies: [] },
+          }),
+        };
+      }
+      throw new Error(`Unexpected fetch: ${u}`);
+    },
+  });
+
+  try {
+    const btn = await waitFor(() => f.doc.querySelector('#bce-button'));
+    assert.ok(btn, 'expected floating button on mobile page');
+    btn.click();
+    await waitFor(() => f.createdFiles.length === 1);
+    assert.ok(seenUrls.some(u => u.includes('oid=777666')));
   } finally {
     f.dom.window.close();
   }

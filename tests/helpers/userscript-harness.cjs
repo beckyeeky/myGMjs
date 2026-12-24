@@ -103,6 +103,13 @@ function createUserscriptDom({
         if (track) intervalIds.add(id);
         return id;
       };
+      if (track) {
+        const origClearInterval = w.clearInterval.bind(w);
+        w.clearInterval = (id) => {
+          intervalIds.delete(id);
+          return origClearInterval(id);
+        };
+      }
     }
   }
 
@@ -113,7 +120,17 @@ function createUserscriptDom({
     dom.window.close();
   };
 
-  return { dom, w, store, menus, xhrCalls, getClipboard: () => clipboardText, close };
+  return {
+    dom,
+    w,
+    store,
+    menus,
+    xhrCalls,
+    activeIntervals: intervalIds,
+    getClipboard: () => clipboardText,
+    clearClipboard: () => { clipboardText = ''; },
+    close,
+  };
 }
 
 module.exports = { tick, waitFor, MockImage, createUserscriptDom };

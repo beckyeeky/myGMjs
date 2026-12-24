@@ -136,11 +136,11 @@ test('X Minimal Reading Mode clears page styling and keeps the palette usable af
     assert.equal(html.hasAttribute('data-rx-face'), false);
     assert.equal(w.document.querySelector('[data-rx-trbox]'), null);
 
+    const uiHost = await waitFor(() => w.document.querySelector('x-minimal-ui'));
     w.dispatchEvent(
       new w.KeyboardEvent('keydown', { ctrlKey: true, key: 'k', bubbles: true, cancelable: true }),
     );
     await tick();
-    const uiHost = w.document.querySelector('x-minimal-ui');
     assert.equal(uiHost?.hasAttribute('data-off'), true);
     assert.equal(shadowRoots.get(uiHost).querySelector('.scrim').hidden, false);
   } finally {
@@ -400,4 +400,117 @@ test('X Minimal Reading Mode keeps equal-width active labels and out-of-flow act
   assert.match(minimalSource, /:is\(\[data-testid='unlike'\],\s*\[data-testid='unretweet'\],\s*\[data-testid='removeBookmark'\]\)\s*>\s*div:first-child\s*\{[\s\S]*position:\s*relative\s*!important;/);
   assert.match(minimalSource, /\[data-testid='unlike'\]\s*>\s*div:first-child::before,[\s\S]*\[data-testid='unretweet'\]\s*>\s*div:first-child::after\s*\{[\s\S]*position:\s*absolute\s*!important;[\s\S]*inset-inline-start:\s*-10px;/);
   assert.match(minimalSource, /\[data-testid='removeBookmark'\]\s*>\s*div:first-child::after\s*\{[\s\S]*position:\s*absolute\s*!important;[\s\S]*inset-inline-start:\s*-10px;/);
+});
+
+test('X Minimal Reading Mode gates full scan() and scoped sweepMarks on incremental article/row mutations', async () => {
+  const makeArticle = (i) => {
+    const id = String(1800000000000000000n + BigInt(i));
+    return `
+      <div data-testid="cellInnerDiv">
+        <article id="post-${i}">
+          <div data-testid="User-Name">
+            <a href="/user${i}"><span>User ${i}</span></a>
+            <a href="/user${i}"><span>@user${i}</span></a>
+          </div>
+          <a href="/user${i}/status/${id}"><time datetime="2026-01-01T00:00:00Z">Jan 1</time></a>
+          <div data-testid="tweetText" lang="en">Sample post #${i}</div>
+          <div role="group" aria-label="2 replies, 1 repost, 10 likes, 0 bookmarks, 100 views">
+            <button data-testid="reply"><span data-testid="app-text-transition-container">2</span></button>
+            <button data-testid="retweet"><span data-testid="app-text-transition-container">1</span></button>
+            <button data-testid="like"><span data-testid="app-text-transition-container">10</span></button>
+            <button data-testid="bookmark"><span data-testid="app-text-transition-container">0</span></button>
+          </div>
+        </article>
+      </div>
+    `;
+  };
+  const html = `
+    <header role="banner"><a data-testid="AppTabBar_Profile_Link" href="/alice">Profile</a></header>
+    <main>
+      <div data-testid="primaryColumn">
+        <div data-testid="timeline">${makeArticle(0)}${makeArticle(1)}${makeArticle(2)}</div>
+      </div>
+    </main>
+    <div id="layers"></div>
+  `;
+  const { w, close } = bootMinimal(html);
+  try {
+    await waitFor(() => w.document.documentElement.hasAttribute('data-rx-ready'));
+    await tick(250);
+
+    let fullScanCalls = 0;
+    let sweepBodyCalls = 0;
+    const origDocQSA = w.Document.prototype.querySelectorAll;
+    w.Document.prototype.querySelectorAll = function (sel) {
+      if (this === w.document && sel === 'main article') fullScanCalls += 1;
+      return origDocQSA.call(this, sel);
+    };
+    const origElQSA = w.Element.prototype.querySelectorAll;
+    w.Element.prototype.querySelectorAll = function (sel) {
+      if (this === w.document.body && typeof sel === 'string' && sel.includes('[data-rx-')) {
+        sweepBodyCalls += 1;
+      }
+      return origElQSA.call(this, sel);
+    };
+
+    // 1. Single-node mutation inside a mounted article runs incremental passes without scheduling scan()
+    const art0 = w.document.getElementById('post-0');
+    const codeSpan = w.document.createElement('span');
+    codeSpan.textContent = ' `const x = 1;`';
+    art0.querySelector('[data-testid="tweetText"]').appendChild(codeSpan);
+    await tick(200);
+    assert.ok(art0.querySelector('[data-rx-codecopy]'), 'expected incremental codeText pass to run');
+    assert.equal(fullScanCalls, 0, 'incremental article mutation must not trigger full scan()');
+    assert.equal(sweepBodyCalls, 0, 'incremental article mutation must not trigger sweepMarks(document.body)');
+
+    // 2. Mutation inside [role="group"] updates ledger incrementally without scheduling scan()
+    const art1 = w.document.getElementById('post-1');
+    const group1 = art1.querySelector('[role="group"]');
+    const likeBtn = group1.querySelector('[data-testid="like"]');
+    likeBtn.setAttribute('data-testid', 'unlike');
+    const countSpan = w.document.createElement('span');
+    countSpan.textContent = '11';
+    const counter = likeBtn.querySelector('[data-testid="app-text-transition-container"]');
+    counter.textContent = '';
+    counter.appendChild(countSpan);
+    await tick(200);
+    assert.equal(group1.dataset.rxState, 'liked');
+    assert.match(group1.dataset.rxLedger ?? '', /11 likes/);
+    assert.equal(fullScanCalls, 0, '[role="group"] row mutation must not trigger full scan()');
+    assert.equal(sweepBodyCalls, 0, '[role="group"] row mutation must not trigger sweepMarks(document.body)');
+
+    // 3. Structural mutation in #layers (menu/modal) still triggers scan() and marks menu attributes
+    const layers = w.document.getElementById('layers');
+    const menu = w.document.createElement('div');
+    menu.setAttribute('role', 'menu');
+    const item = w.document.createElement('div');
+    item.setAttribute('role', 'menuitem');
+    item.textContent = 'Delete';
+    menu.appendChild(item);
+    layers.appendChild(menu);
+    await tick(250);
+    assert.ok(fullScanCalls > 0, '#layers mutation must trigger full scan()');
+    assert.equal(menu.hasAttribute('data-rx-menu'), true);
+    assert.equal(item.hasAttribute('data-rx-danger'), true);
+
+    // 4. Route transition still triggers scan() and scoped sweepMarks(document.body)
+    fullScanCalls = 0;
+    sweepBodyCalls = 0;
+    w.history.pushState({}, '', '/alice');
+    await tick(550);
+    assert.ok(fullScanCalls > 0, 'route transition must trigger full scan()');
+    assert.ok(sweepBodyCalls > 0, 'route transition must run sweepMarks(document.body)');
+
+    // 5. x-minimal:toggle off and back on still triggers scan() via kick()
+    fullScanCalls = 0;
+    w.dispatchEvent(new w.CustomEvent('x-minimal:toggle'));
+    await tick(80);
+    assert.equal(w.document.documentElement.dataset.xMinimalActive, undefined);
+    w.dispatchEvent(new w.CustomEvent('x-minimal:toggle'));
+    await tick(200);
+    assert.equal(w.document.documentElement.dataset.xMinimalActive, '1');
+    assert.ok(fullScanCalls > 0, 're-enabling via x-minimal:toggle must trigger full scan()');
+  } finally {
+    close();
+  }
 });

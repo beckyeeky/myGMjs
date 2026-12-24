@@ -1,20 +1,25 @@
 // ==UserScript==
 // @name         Open X(Twitter) App Live Container (Improved)
-// @version      1.1.1
+// @version      1.1.2
 // @author       nathandaven (improved by beckyeeky)
 // @match        *://x.com/*
+// @match        *://www.x.com/*
+// @match        *://mobile.x.com/*
 // @match        *://twitter.com/*
+// @match        *://www.twitter.com/*
+// @match        *://mobile.twitter.com/*
 // @run-at       document-start
-// @downloadURL  https://github.com/beckyeeky/Open-In-Live-Container/raw/main/open-in-twitter-live-container.user.js
-// @updateURL    https://github.com/beckyeeky/Open-In-Live-Container/raw/main/open-in-twitter-live-container.user.js
-// @homepage     https://github.com/beckyeeky/Open-In-Live-Container
+// @downloadURL  https://raw.githubusercontent.com/beckyeeky/myGMjs/main/Open-In-Live-Container/open-in-twitter-live-container.user.js
+// @updateURL    https://raw.githubusercontent.com/beckyeeky/myGMjs/main/Open-In-Live-Container/open-in-twitter-live-container.user.js
+// @homepageURL  https://github.com/beckyeeky/myGMjs/tree/main/Open-In-Live-Container
+// @supportURL   https://github.com/beckyeeky/myGMjs/issues
 // ==/UserScript==
 
 // THANKS TO https://gist.github.com/ryuya0124/e6e59ceba8f03bf40f3b5accedc52e44 for the original code.
 
 /**
  * 改进内容 (v1.1.0):
- * 1. 使用 decodeURIComponent 替代已弃用的 unescape()
+ * 1. 使用 TextEncoder 替代已弃用的 unescape()
  * 2. 添加 SPA 路由监听，解决 Twitter 页面切换不触发的问题
  * 3. 添加错误处理和 try-catch
  * 4. 修复正则匹配的 null 检查
@@ -22,10 +27,16 @@
  * 6. 添加 @run-at document-start 优化加载时机
  */
 
-// 编码字符串为 base64 (修复: 使用标准 API)
+// 编码字符串为 base64 (标准 UTF-8 转二进制字符串，兼容非 ASCII 字符)
 function utf8_to_b64(str) {
   try {
-    return window.btoa(decodeURIComponent(encodeURIComponent(str)));
+    if (!str) return null;
+    const bytes = new TextEncoder().encode(str);
+    let binary = '';
+    for (let i = 0; i < bytes.length; i++) {
+      binary += String.fromCharCode(bytes[i]);
+    }
+    return window.btoa(binary);
   } catch (e) {
     console.error('[OpenInTwitterX] Base64 encoding failed:', e);
     return null;
@@ -45,7 +56,6 @@ function getSearchParam(key) {
 function openInTwitterX() {
   try {
     const currentPath = window.location.pathname;
-    const currentSearch = window.location.search;
 
     // 基础路径映射
     const timelinePaths = [
@@ -80,7 +90,7 @@ function openInTwitterX() {
         const conversationId = match[1];
         targetUrl = `twitter://messages?id=${conversationId}`;
       }
-    } else if (/^\/(?:[^/]+\/status|i\/web\/status)\/\d+(?:\/(?:photo|video)\/\d+)?\/?$/.test(currentPath)) {
+    } else if (/^\/(?:[^/]+\/status|i\/(?:web\/)?status)\/\d+(?:\/(?:photo|video)\/\d+)?\/?$/.test(currentPath)) {
       const match = currentPath.match(/\/status\/(\d+)/);
       if (match) {
         const statusId = match[1];
@@ -131,7 +141,11 @@ function openInTwitterX() {
       if (match) {
         const screenName = match[1];
         // 排除已知非用户路径
-        const reservedPaths = ['home', 'explore', 'messages', 'compose', 'intent', 'search', 'settings', 'notifications'];
+        const reservedPaths = [
+          'home', 'explore', 'messages', 'compose', 'intent', 'search',
+          'settings', 'notifications', 'login', 'signup', 'logout',
+          'tos', 'privacy', 'jobs', 'grok', 'lists', 'bookmarks', 'communities'
+        ];
         if (!reservedPaths.includes(screenName.toLowerCase())) {
           targetUrl = `twitter://user?screen_name=${encodeURIComponent(screenName)}`;
         }
