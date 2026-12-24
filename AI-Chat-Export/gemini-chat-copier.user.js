@@ -8,6 +8,7 @@
 // @description:zh-CN 一键导出 Gemini 对话为 Markdown/HTML/JSON/TXT/截图，支持设置/预览/自动滚动
 // @license      MIT
 // @homepageURL  https://github.com/beckyeeky/myGMjs/tree/main/AI-Chat-Export
+// @supportURL   https://github.com/beckyeeky/myGMjs/issues
 // @updateURL    https://raw.githubusercontent.com/beckyeeky/myGMjs/main/AI-Chat-Export/gemini-chat-copier.user.js
 // @downloadURL  https://raw.githubusercontent.com/beckyeeky/myGMjs/main/AI-Chat-Export/gemini-chat-copier.user.js
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=gemini.google.com

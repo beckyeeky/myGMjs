@@ -6,6 +6,8 @@
 // @description  Unified, conflict-free X/Twitter enhancements: layout controls, media filter patch, right-side hover preview, tweet screenshot button, and Jingyu Telegram Bot button (individually toggleable).
 // @author       beckyeeky (incorporating X Preview by @pueka_3 and Telegram Bot button by jingyu)
 // @license      MIT
+// @homepageURL  https://github.com/beckyeeky/myGMjs
+// @supportURL   https://github.com/beckyeeky/myGMjs/issues
 // @updateURL    https://raw.githubusercontent.com/beckyeeky/myGMjs/main/X%20Enhancement%20Suite.user.js
 // @downloadURL  https://raw.githubusercontent.com/beckyeeky/myGMjs/main/X%20Enhancement%20Suite.user.js
 // @match        https://x.com/*

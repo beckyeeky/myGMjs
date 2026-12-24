@@ -5,6 +5,8 @@
 // @license      MIT
 // @version      0.10.0
 // @description  面向 Tampermonkey 的 X 图片瀑布流；同推文多图同行仿原生拼接，恢复按需 GraphQL Like，支持一键推送至 Telegram Bot，不拦截 X 启动请求。
+// @homepageURL  https://github.com/beckyeeky/myGMjs
+// @supportURL   https://github.com/beckyeeky/myGMjs/issues
 // @downloadURL  https://raw.githubusercontent.com/beckyeeky/myGMjs/main/X%20Image%20Waterfall.user.js
 // @updateURL    https://raw.githubusercontent.com/beckyeeky/myGMjs/main/X%20Image%20Waterfall.user.js
 // @require      https://raw.githubusercontent.com/beckyeeky/myGMjs/main/dist/x-like-adapter.js

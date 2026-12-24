@@ -8,6 +8,7 @@
 // @author       Cody Collier (original); beckyeeky (userscript fork)
 // @source       https://github.com/os6/x-minimal
 // @homepageURL  https://github.com/beckyeeky/myGMjs
+// @supportURL   https://github.com/beckyeeky/myGMjs/issues
 // @license      GPL-3.0-only
 // @updateURL    https://raw.githubusercontent.com/beckyeeky/myGMjs/main/X%20Minimal%20Reading%20Mode.user.js
 // @downloadURL  https://raw.githubusercontent.com/beckyeeky/myGMjs/main/X%20Minimal%20Reading%20Mode.user.js

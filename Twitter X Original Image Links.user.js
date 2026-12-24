@@ -6,6 +6,7 @@
 // @description  Middle-click post images to open the original file and show uncropped thumbnails, including the new ScrollSnap carousel layout.
 // @author       marp; beckyeeky compatibility update
 // @homepageURL  https://github.com/beckyeeky/myGMjs
+// @supportURL   https://github.com/beckyeeky/myGMjs/issues
 // @source       https://greasyfork.org/scripts/376120
 // @updateURL    https://raw.githubusercontent.com/beckyeeky/myGMjs/main/Twitter%20X%20Original%20Image%20Links.user.js
 // @downloadURL  https://raw.githubusercontent.com/beckyeeky/myGMjs/main/Twitter%20X%20Original%20Image%20Links.user.js

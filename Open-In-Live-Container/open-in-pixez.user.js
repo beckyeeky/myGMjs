@@ -7,7 +7,8 @@
 // @run-at       document-start
 // @downloadURL  https://raw.githubusercontent.com/beckyeeky/myGMjs/main/Open-In-Live-Container/open-in-pixez.user.js
 // @updateURL    https://raw.githubusercontent.com/beckyeeky/myGMjs/main/Open-In-Live-Container/open-in-pixez.user.js
-// @homepage     https://github.com/beckyeeky/myGMjs/tree/main/Open-In-Live-Container
+// @homepageURL  https://github.com/beckyeeky/myGMjs/tree/main/Open-In-Live-Container
+// @supportURL   https://github.com/beckyeeky/myGMjs/issues
 // @grant        none
 // ==/UserScript==
 

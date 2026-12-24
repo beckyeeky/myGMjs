@@ -6,6 +6,8 @@
 // @description  在 Threads 串文底部操作栏增加镜屿 Telegram Bot 一键发送按钮，支持通过设置面板自动读取或手动填写 Cookie 以供 Bot 解析图片。
 // @author       beckyeeky (adapted from jingyu's X Telegram Bot userscript)
 // @license      MIT
+// @homepageURL  https://github.com/beckyeeky/myGMjs
+// @supportURL   https://github.com/beckyeeky/myGMjs/issues
 // @updateURL    https://raw.githubusercontent.com/beckyeeky/myGMjs/main/Threads%20Jingyu%20Telegram%20Bot.user.js
 // @downloadURL  https://raw.githubusercontent.com/beckyeeky/myGMjs/main/Threads%20Jingyu%20Telegram%20Bot.user.js
 // @match        https://www.threads.com/*
