@@ -3,8 +3,8 @@
 // @namespace    https://github.com/beckyeeky/myGMjs
 // @author       beckyeeky
 // @license      MIT
-// @version      0.10.0
-// @description  面向 Tampermonkey 的 X 图片瀑布流；同推文多图同行仿原生拼接，恢复按需 GraphQL Like，支持一键推送至 Telegram Bot，不拦截 X 启动请求。
+// @version      0.11.0
+// @description  面向 Tampermonkey 的 X 图片瀑布流；同推文多图同行仿原生拼接，内置原图灯箱、原图下载、快捷键，恢复按需 GraphQL Like，支持一键推送至 Telegram Bot，不拦截 X 启动请求。
 // @downloadURL  https://raw.githubusercontent.com/beckyeeky/myGMjs/main/X%20Image%20Waterfall.user.js
 // @updateURL    https://raw.githubusercontent.com/beckyeeky/myGMjs/main/X%20Image%20Waterfall.user.js
 // @require      https://raw.githubusercontent.com/beckyeeky/myGMjs/main/dist/x-like-adapter.js
@@ -35,12 +35,27 @@
   let rows = [];
   let opened = false, auto = false, autoTimer = null, mutationTimer = null, resizeTimer = null, autoBusy = false;
   let previousCount = 0, idleRounds = 0, photoSeq = 0, lastGridWidth = 0, tgReqSeq = 0, toastTimer = null;
+  let lightboxOpen = false, lightboxPhotoKey = null, lightboxZoomed = false, lightboxRenderSeq = 0;
+  const resolvedFormats = new Map();
+
+  const MEDIA_HOST = 'pbs.twimg.com';
+  const MEDIA_PATH = '/media/';
+  const ORIGINAL_NAME = '4096x4096';
+  const NATIVE_FORMATS = new Set(['jpg', 'jpeg', 'png']);
+  const PROBE_ORDER = ['jpg', 'png'];
 
   const ICON_TG_PLANE = '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" aria-hidden="true"><path d="M20.665 3.717L2.935 10.554c-1.21.486-1.203 1.161-.222 1.462l4.552 1.42 10.532-6.645c.498-.303.953-.14.579.192l-8.533 7.701-.314 4.692c.46 0 .663-.211.921-.46l2.211-2.15 4.599 3.397c.848.467 1.457.227 1.668-.785l3.019-14.228c.309-1.239-.473-1.8-1.282-1.434z" fill="currentColor"/></svg>';
   const ICON_TG_LOADING = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" aria-hidden="true"><path d="M12 2.5a9.5 9.5 0 1 0 9.5 9.5h-2.4A7.1 7.1 0 1 1 12 4.9V2.5z" fill="currentColor"/></svg>';
   const ICON_TG_DONE = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" aria-hidden="true"><path d="M9.55 18.2l-5.1-4.7 1.5-1.6 3.55 3.25 8.15-9.55 1.65 1.4-9.75 11.2z" fill="currentColor"/></svg>';
   const ICON_PREV = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" aria-hidden="true"><path d="M7.414 13l5.043 5.04-1.414 1.42L3.586 12l7.457-7.46 1.414 1.42L7.414 11H21v2H7.414z" fill="currentColor"/></svg>';
   const ICON_NEXT = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" aria-hidden="true"><path d="M12.957 4.54L20.414 12l-7.457 7.46-1.414-1.42L16.586 13H3v-2h13.586l-5.043-5.04 1.414-1.42z" fill="currentColor"/></svg>';
+  const ICON_DOWNLOAD = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" aria-hidden="true"><path d="M12 3v10.17l3.59-3.58L17 11l-5 5-5-5 1.41-1.41L11 13.17V3h1zm-7 15h14v2H5v-2z" fill="currentColor"/></svg>';
+  const ICON_HEART_OUTLINE = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" aria-hidden="true"><path d="M16.5 3.5c-1.86 0-3.54.96-4.5 2.42C11.04 4.46 9.36 3.5 7.5 3.5 4.42 3.5 2 5.92 2 9c0 3.78 3.4 6.86 8.55 11.54L12 21.85l1.45-1.32C18.6 15.86 22 12.78 22 9c0-3.08-2.42-5.5-5.5-5.5zm-4.4 15.55-.1.1-.1-.1C7.14 14.74 4 11.89 4 9c0-2 1.5-3.5 3.5-3.5 1.54 0 3.04.99 3.57 2.36h1.87C13.46 6.49 14.96 5.5 16.5 5.5 18.5 5.5 20 7 20 9c0 2.89-3.14 5.74-7.9 10.05z" fill="currentColor"/></svg>';
+  const ICON_HEART_FILLED = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" aria-hidden="true"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" fill="currentColor"/></svg>';
+  const ICON_CLOSE = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" aria-hidden="true"><path d="M18.3 5.71a1 1 0 0 0-1.41 0L12 10.59 7.11 5.7A1 1 0 0 0 5.7 7.11L10.59 12 5.7 16.89a1 1 0 1 0 1.41 1.41L12 13.41l4.89 4.89a1 1 0 0 0 1.41-1.41L13.41 12l4.89-4.89a1 1 0 0 0 0-1.4z" fill="currentColor"/></svg>';
+  const ICON_CHEVRON_LEFT = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" aria-hidden="true"><path d="M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z" fill="currentColor"/></svg>';
+  const ICON_CHEVRON_RIGHT = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" aria-hidden="true"><path d="M8.59 16.59 10 18l6-6-6-6-1.41 1.41L13.17 12z" fill="currentColor"/></svg>';
+  const ICON_OPEN_EXTERNAL = '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" aria-hidden="true"><path d="M14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7zm5 16H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7h-2v7z" fill="currentColor"/></svg>';
 
   let lockStyle = document.getElementById(ID + '-lock-style');
   if (!lockStyle) {
@@ -67,8 +82,8 @@
 .${ID}-row{display:flex;align-items:stretch;justify-content:flex-start;gap:12px;width:100%}
 .${ID}-card{position:relative;display:block;min-width:0;height:100%;overflow:hidden;border-radius:12px;border:1px solid #2f3336;background:#000;line-height:0;box-sizing:border-box;box-shadow:0 1px 3px #0005}
 .${ID}-strip{display:flex;align-items:stretch;gap:2px;width:100%;height:100%;overflow:hidden}
-.${ID}-tile{position:relative;flex:1 1 0;min-width:0;height:100%;overflow:hidden;border-radius:2px;border:0;background:#16181c;box-sizing:border-box}
-.${ID}-tile img{display:block;width:100%;height:100%;object-fit:cover;transition:transform .16s ease;pointer-events:none;user-select:none;-webkit-user-drag:none}
+.${ID}-tile{position:relative;flex:1 1 0;min-width:0;height:100%;overflow:hidden;border-radius:2px;border:0;background:#16181c;box-sizing:border-box;cursor:zoom-in}
+.${ID}-tile img{display:block;width:100%;height:100%;object-fit:cover;transition:transform .16s ease;user-select:none;-webkit-user-drag:none}
 .${ID}-tile:hover img{transform:scale(1.018)}
 .${ID}-card.is-carousel{border:0;background:transparent;box-shadow:none}
 .${ID}-card.is-carousel .${ID}-strip{gap:4px;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;touch-action:pan-x pan-y;scrollbar-width:none}
@@ -81,36 +96,314 @@
 .${ID}-nav-prev{left:8px}.${ID}-nav-next{right:8px}
 .${ID}-card.is-carousel .${ID}-badge{position:absolute;top:8px;right:8px;z-index:4;display:block;padding:3px 8px;border:1px solid rgba(255,255,255,.14);border-radius:999px;background:rgba(15,20,25,.78);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);color:#e7e9ea;font:600 12px/1.2 system-ui,-apple-system,sans-serif;pointer-events:none}
 .${ID}-actions{position:absolute;right:6px;bottom:6px;z-index:3;display:flex;align-items:center;gap:5px}
-.${ID}-like,.${ID}-tg,.${ID}-tag{display:flex;align-items:center;justify-content:center;width:34px;height:34px;padding:0;border:1px solid rgba(255,255,255,.14);border-radius:999px;background:rgba(15,20,25,.78);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);color:#fff;line-height:1;text-decoration:none;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;box-shadow:0 2px 8px rgba(0,0,0,.45);transition:transform .16s ease,background .18s ease,border-color .18s ease,color .18s ease,box-shadow .18s ease}
-.${ID}-like{position:absolute;left:6px;bottom:6px;z-index:3;font-size:17px}.${ID}-like:hover:not(:disabled){background:rgba(249,24,128,.2);border-color:rgba(249,24,128,.5);transform:scale(1.05)}.${ID}-like.active{color:#f91880;border-color:rgba(249,24,128,.55);background:rgba(249,24,128,.22);transform:scale(1.04)}.${ID}-like.pending{opacity:.85}.${ID}-like.error{color:#ffd400;border-color:rgba(255,212,0,.55)}.${ID}-like:disabled,.${ID}-tg:disabled{cursor:wait}
+.${ID}-like,.${ID}-dl,.${ID}-tg,.${ID}-tag{display:flex;align-items:center;justify-content:center;width:34px;height:34px;padding:0;border:1px solid rgba(255,255,255,.14);border-radius:999px;background:rgba(15,20,25,.78);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);color:#fff;line-height:1;text-decoration:none;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;box-shadow:0 2px 8px rgba(0,0,0,.45);transition:transform .16s ease,background .18s ease,border-color .18s ease,color .18s ease,box-shadow .18s ease}
+.${ID}-like{position:absolute;left:6px;bottom:6px;z-index:3;font-size:17px}.${ID}-like:hover:not(:disabled){background:rgba(249,24,128,.2);border-color:rgba(249,24,128,.5);transform:scale(1.05)}.${ID}-like.active{color:#f91880;border-color:rgba(249,24,128,.55);background:rgba(249,24,128,.22);transform:scale(1.04)}.${ID}-like.pending{opacity:.85}.${ID}-like.error{color:#ffd400;border-color:rgba(255,212,0,.55)}.${ID}-like:disabled,.${ID}-dl:disabled,.${ID}-tg:disabled{cursor:wait}
+.${ID}-dl{color:#99cbff;border-color:rgba(29,155,240,.38)}.${ID}-dl svg{display:block;width:16px;height:16px}.${ID}-dl:hover:not(:disabled){background:rgba(29,155,240,.28);color:#fff;border-color:rgba(29,155,240,.65);transform:translateY(-1px) scale(1.05);box-shadow:0 4px 14px rgba(29,155,240,.35)}.${ID}-dl:active{transform:scale(.94)}
+.${ID}-dl.pending{color:#99cbff;cursor:wait;opacity:.9}.${ID}-dl.pending svg{animation:${ID}-spin .85s linear infinite}
+.${ID}-dl.done{background:rgba(0,186,124,.26);border-color:rgba(0,186,124,.6);color:#34d399}
+.${ID}-dl.error{background:rgba(244,33,46,.26);border-color:rgba(244,33,46,.6);color:#fb7185}
 .${ID}-tag{font-size:14px}.${ID}-tag:hover{background:rgba(255,255,255,.22);border-color:rgba(255,255,255,.32);transform:translateY(-1px) scale(1.05)}
 .${ID}-tg{color:#38bdf8;border-color:rgba(56,189,248,.34)}.${ID}-tg svg{display:block;width:16px;height:16px;transform:translate(-0.5px,0.5px)}.${ID}-tg:hover:not(:disabled){background:linear-gradient(135deg,#2aabee,#229ed9);color:#fff;border-color:rgba(255,255,255,.28);transform:translateY(-1px) scale(1.05);box-shadow:0 4px 14px rgba(42,171,238,.45)}.${ID}-tg:active,.${ID}-tag:active,.${ID}-like:active{transform:scale(.94)}
 .${ID}-tg.pending{color:#38bdf8;cursor:wait;opacity:.9}.${ID}-tg.pending svg{transform:none;animation:${ID}-spin .85s linear infinite}
 .${ID}-tg.done{background:rgba(0,186,124,.26);border-color:rgba(0,186,124,.6);color:#34d399}.${ID}-tg.done svg{transform:none}
 .${ID}-tg.error{background:rgba(244,33,46,.26);border-color:rgba(244,33,46,.6);color:#fb7185}
-.${ID}-card.is-compact .${ID}-like,.${ID}-card.is-compact .${ID}-tg,.${ID}-card.is-compact .${ID}-tag,.${ID}-card.is-narrow .${ID}-like,.${ID}-card.is-narrow .${ID}-tg,.${ID}-card.is-narrow .${ID}-tag{width:28px;height:28px}
+.${ID}-card.is-compact .${ID}-like,.${ID}-card.is-compact .${ID}-dl,.${ID}-card.is-compact .${ID}-tg,.${ID}-card.is-compact .${ID}-tag,.${ID}-card.is-narrow .${ID}-like,.${ID}-card.is-narrow .${ID}-dl,.${ID}-card.is-narrow .${ID}-tg,.${ID}-card.is-narrow .${ID}-tag{width:28px;height:28px}
 .${ID}-card.is-compact .${ID}-like{left:5px;bottom:5px;font-size:14px}
 .${ID}-card.is-compact .${ID}-tag,.${ID}-card.is-narrow .${ID}-tag{font-size:12px}
-.${ID}-card.is-compact .${ID}-tg svg,.${ID}-card.is-narrow .${ID}-tg svg{width:14px;height:14px}
+.${ID}-card.is-compact .${ID}-dl svg,.${ID}-card.is-narrow .${ID}-dl svg,.${ID}-card.is-compact .${ID}-tg svg,.${ID}-card.is-narrow .${ID}-tg svg{width:14px;height:14px}
 .${ID}-card.is-compact .${ID}-actions{right:5px;bottom:5px;gap:4px}
 .${ID}-card.is-narrow .${ID}-like{left:4px;bottom:4px;font-size:14px}
 .${ID}-card.is-narrow .${ID}-actions{right:4px;bottom:4px;flex-direction:column;gap:4px}
 @keyframes ${ID}-spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
-#${ID}-toast{position:absolute;left:50%;bottom:22px;z-index:20;transform:translate(-50%,12px);max-width:min(90vw,420px);padding:9px 16px;border-radius:999px;background:rgba(22,24,28,.94);border:1px solid rgba(255,255,255,.14);color:#e7e9ea;font:600 13px/1.35 system-ui,-apple-system,sans-serif;text-align:center;box-shadow:0 6px 22px rgba(0,0,0,.55);opacity:0;pointer-events:none;transition:opacity .18s ease,transform .18s ease}#${ID}-toast.show{opacity:1;transform:translate(-50%,0)}#${ID}-toast.ok{border-color:rgba(0,186,124,.55);color:#6ee7b7}#${ID}-toast.err{border-color:rgba(244,33,46,.55);color:#fda4af}
-@media (max-width:600px){#${ID}-bar{flex-basis:52px;padding:0 10px;gap:7px}#${ID}-viewport{padding:8px 8px 20px}#${ID}-grid,.${ID}-row{gap:8px}#${ID}-count{font-size:12px}#${ID}-bar button{padding:7px 9px}.${ID}-like,.${ID}-tg,.${ID}-tag{width:32px;height:32px}.${ID}-card.is-compact .${ID}-like,.${ID}-card.is-compact .${ID}-tg,.${ID}-card.is-compact .${ID}-tag,.${ID}-card.is-narrow .${ID}-like,.${ID}-card.is-narrow .${ID}-tg,.${ID}-card.is-narrow .${ID}-tag{width:26px;height:26px}.${ID}-actions{gap:4px}}
+#${ID}-lightbox{position:fixed;inset:0;z-index:30;display:none;flex-direction:column;align-items:center;justify-content:center;padding:68px 24px 112px;box-sizing:border-box;background:rgba(14,14,14,.92);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);color:#e5e2e1;font-family:Inter,system-ui,-apple-system,sans-serif;user-select:none}
+#${ID}-lightbox.open{display:flex}
+#${ID}-lb-pill{position:fixed;top:20px;left:20px;z-index:32;display:flex;align-items:center;gap:10px;padding:8px 14px;border-radius:999px;background:rgba(28,27,27,.86);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid rgba(63,72,81,.45);font-size:12px;line-height:16px}
+#${ID}-lb-counter{font-weight:600;color:#e5e2e1;letter-spacing:.01em}
+#${ID}-lb-sep{width:1px;height:12px;background:rgba(63,72,81,.7)}
+#${ID}-lb-res{font-size:11px;font-weight:500;color:#bfc7d3;letter-spacing:.02em}
+#${ID}-lb-close{position:fixed;top:20px;right:20px;z-index:32;display:flex;align-items:center;gap:8px;padding:8px 10px 8px 12px;border-radius:999px;background:rgba(28,27,27,.86);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid rgba(63,72,81,.45);color:#e5e2e1;cursor:pointer;transition:color .15s ease,border-color .15s ease,transform .15s ease}
+#${ID}-lb-close:hover{color:#7bd0ff;border-color:rgba(123,208,255,.45)}#${ID}-lb-close:active{transform:scale(.95)}
+#${ID}-lb-close .${ID}-lb-hint{font-size:11px;font-weight:500;color:#bfc7d3}
+.${ID}-lb-nav{position:fixed;top:50%;z-index:32;transform:translateY(-50%);width:44px;height:44px;padding:0;border-radius:999px;background:rgba(28,27,27,.86);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid rgba(63,72,81,.45);display:flex;align-items:center;justify-content:center;color:#e5e2e1;cursor:pointer;transition:color .15s ease,border-color .15s ease,opacity .15s ease,transform .15s ease}
+.${ID}-lb-nav:hover:not(:disabled){color:#7bd0ff;border-color:rgba(123,208,255,.45)}
+.${ID}-lb-nav:active:not(:disabled){transform:translateY(-50%) scale(.95)}
+.${ID}-lb-nav:disabled{opacity:.28;cursor:default;pointer-events:none}
+#${ID}-lb-prev{left:20px}#${ID}-lb-next{right:20px}
+#${ID}-lb-stage{display:flex;align-items:center;justify-content:center;max-width:82vw;max-height:calc(100vh - 188px);overflow:hidden}
+#${ID}-lb-img{display:block;max-width:82vw;max-height:calc(100vh - 188px);width:auto;height:auto;object-fit:contain;border-radius:8px;border:1px solid rgba(63,72,81,.32);background:#0e0e0e;cursor:zoom-in;transition:transform .16s ease}
+#${ID}-lightbox.is-zoomed #${ID}-lb-stage{max-width:96vw;max-height:calc(100vh - 130px);overflow:auto;align-items:flex-start;justify-content:flex-start;padding:4px}
+#${ID}-lightbox.is-zoomed #${ID}-lb-img{max-width:none;max-height:none;cursor:zoom-out;border-radius:4px}
+#${ID}-lb-bottom{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:32;display:flex;flex-direction:column;align-items:center;gap:10px;max-width:94vw}
+#${ID}-lb-bar{display:flex;align-items:center;gap:8px;padding:8px 12px;border-radius:999px;background:rgba(28,27,27,.88);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid rgba(63,72,81,.45);box-shadow:0 8px 28px rgba(0,0,0,.5)}
+.${ID}-lb-btn{display:flex;align-items:center;justify-content:center;gap:6px;height:40px;min-width:40px;padding:0;border-radius:999px;border:1px solid transparent;background:transparent;color:#e5e2e1;cursor:pointer;font:600 12px/1 Inter,system-ui,-apple-system,sans-serif;transition:background .15s ease,border-color .15s ease,color .15s ease,transform .15s ease}
+.${ID}-lb-btn:hover:not(:disabled){background:rgba(42,42,42,.95)}
+.${ID}-lb-btn:active:not(:disabled){transform:scale(.95)}
+.${ID}-lb-btn:disabled{cursor:wait;opacity:.8}
+#${ID}-lb-like{width:40px;color:#bfc7d3}
+#${ID}-lb-like:hover:not(:disabled){color:#ff5693;background:rgba(255,86,147,.14)}
+#${ID}-lb-like.active{color:#ff5693;background:rgba(255,86,147,.16);border-color:rgba(255,86,147,.38)}
+#${ID}-lb-like.error{color:#ffd400;border-color:rgba(255,212,0,.5)}
+#${ID}-lb-dl{padding:0 14px;background:rgba(29,155,240,.16);border-color:rgba(29,155,240,.42);color:#1d9bf0}
+#${ID}-lb-dl:hover:not(:disabled){background:rgba(29,155,240,.28);color:#99cbff}
+#${ID}-lb-dl .${ID}-lb-key{color:#99cbff;font-size:11px;font-weight:500}
+#${ID}-lb-dl.pending svg{animation:${ID}-spin .85s linear infinite}
+#${ID}-lb-dl.done{background:rgba(0,186,124,.22);border-color:rgba(0,186,124,.55);color:#34d399}
+#${ID}-lb-dl.error{background:rgba(244,33,46,.22);border-color:rgba(244,33,46,.55);color:#fb7185}
+#${ID}-lb-tg{width:40px;color:#7bd0ff}
+#${ID}-lb-tg.pending svg{animation:${ID}-spin .85s linear infinite}
+#${ID}-lb-tg.done{background:rgba(0,186,124,.22);border-color:rgba(0,186,124,.55);color:#34d399}
+#${ID}-lb-tg.error{background:rgba(244,33,46,.22);border-color:rgba(244,33,46,.55);color:#fb7185}
+#${ID}-lb-open{padding:0 14px;color:#e5e2e1}
+#${ID}-lb-open:hover{color:#7bd0ff}
+#${ID}-lb-open .${ID}-lb-key{color:#bfc7d3;font-size:11px;font-weight:500}
+#${ID}-lb-legend{margin:0;font-size:11px;line-height:14px;font-weight:500;color:rgba(191,199,211,.8);letter-spacing:.02em;text-align:center;white-space:nowrap}
+#${ID}-toast{position:absolute;left:50%;bottom:22px;z-index:40;transform:translate(-50%,12px);max-width:min(90vw,420px);padding:9px 16px;border-radius:999px;background:rgba(22,24,28,.94);border:1px solid rgba(255,255,255,.14);color:#e7e9ea;font:600 13px/1.35 system-ui,-apple-system,sans-serif;text-align:center;box-shadow:0 6px 22px rgba(0,0,0,.55);opacity:0;pointer-events:none;transition:opacity .18s ease,transform .18s ease}#${ID}-toast.show{opacity:1;transform:translate(-50%,0)}#${ID}-toast.ok{border-color:rgba(0,186,124,.55);color:#6ee7b7}#${ID}-toast.err{border-color:rgba(244,33,46,.55);color:#fda4af}
+@media (max-width:600px){#${ID}-bar{flex-basis:52px;padding:0 10px;gap:7px}#${ID}-viewport{padding:8px 8px 20px}#${ID}-grid,.${ID}-row{gap:8px}#${ID}-count{font-size:12px}#${ID}-bar button{padding:7px 9px}.${ID}-like,.${ID}-dl,.${ID}-tg,.${ID}-tag{width:32px;height:32px}.${ID}-card.is-compact .${ID}-like,.${ID}-card.is-compact .${ID}-dl,.${ID}-card.is-compact .${ID}-tg,.${ID}-card.is-compact .${ID}-tag,.${ID}-card.is-narrow .${ID}-like,.${ID}-card.is-narrow .${ID}-dl,.${ID}-card.is-narrow .${ID}-tg,.${ID}-card.is-narrow .${ID}-tag{width:26px;height:26px}.${ID}-actions{gap:4px}#${ID}-lb-pill{top:12px;left:12px;padding:6px 10px}#${ID}-lb-close{top:12px;right:12px}.${ID}-lb-nav{width:36px;height:36px}#${ID}-lb-prev{left:10px}#${ID}-lb-next{right:10px}#${ID}-lb-stage,#${ID}-lb-img{max-width:92vw}#${ID}-lb-legend{display:none}}
 `;
 
   const launch = document.createElement('button'); launch.id = ID + '-button'; launch.textContent = '图片瀑布流';
   const panel = document.createElement('section'); panel.id = ID + '-panel';
-  panel.innerHTML = `<div id="${ID}-bar"><strong>图片瀑布流</strong><span id="${ID}-count">0 张</span><button class="auto" type="button">自动加载</button><button class="close" type="button">关闭</button></div><div id="${ID}-viewport"><main id="${ID}-grid"></main></div><div id="${ID}-toast" role="status" aria-live="polite"></div>`;
+  panel.innerHTML = `<div id="${ID}-bar"><strong>图片瀑布流</strong><span id="${ID}-count">0 张</span><button class="auto" type="button">自动加载</button><button class="close" type="button">关闭</button></div><div id="${ID}-viewport"><main id="${ID}-grid"></main></div><div id="${ID}-lightbox" role="dialog" aria-modal="true" aria-label="原图预览"><div id="${ID}-lb-pill"><span id="${ID}-lb-counter">0 / 0</span><span id="${ID}-lb-sep" aria-hidden="true"></span><span id="${ID}-lb-res">原图</span></div><button id="${ID}-lb-close" type="button" aria-label="关闭"><span class="${ID}-lb-hint">Esc</span>${ICON_CLOSE}</button><button id="${ID}-lb-prev" class="${ID}-lb-nav" type="button" aria-label="上一张">${ICON_CHEVRON_LEFT}</button><button id="${ID}-lb-next" class="${ID}-lb-nav" type="button" aria-label="下一张">${ICON_CHEVRON_RIGHT}</button><div id="${ID}-lb-stage"><img id="${ID}-lb-img" alt="原图预览"></div><div id="${ID}-lb-bottom"><div id="${ID}-lb-bar"><button id="${ID}-lb-like" class="${ID}-lb-btn" type="button" aria-label="喜欢" title="喜欢 (L)">${ICON_HEART_OUTLINE}</button><button id="${ID}-lb-dl" class="${ID}-lb-btn" type="button" aria-label="下载原图" title="下载原图 (D)">${ICON_DOWNLOAD}<span class="${ID}-lb-key">D</span></button><button id="${ID}-lb-tg" class="${ID}-lb-btn" type="button" aria-label="推送到 Telegram" title="推送到 Telegram">${ICON_TG_PLANE}</button><button id="${ID}-lb-open" class="${ID}-lb-btn" type="button" aria-label="打开原推文" title="打开原推文 (O)">${ICON_OPEN_EXTERNAL}<span class="${ID}-lb-key">O</span></button></div><p id="${ID}-lb-legend">← → 切换 · D 下载原图 · L 喜欢 · O 原推文 · Esc 关闭</p></div></div><div id="${ID}-toast" role="status" aria-live="polite"></div>`;
   shadowRoot.append(style, launch, panel);
   document.body.append(host);
   const grid = panel.querySelector('#' + ID + '-grid');
   const counter = panel.querySelector('#' + ID + '-count');
   const autoButton = panel.querySelector('.auto');
   const toastEl = panel.querySelector('#' + ID + '-toast');
+  const lightboxEl = panel.querySelector('#' + ID + '-lightbox');
+  const lbCounterEl = panel.querySelector('#' + ID + '-lb-counter');
+  const lbResEl = panel.querySelector('#' + ID + '-lb-res');
+  const lbCloseBtn = panel.querySelector('#' + ID + '-lb-close');
+  const lbPrevBtn = panel.querySelector('#' + ID + '-lb-prev');
+  const lbNextBtn = panel.querySelector('#' + ID + '-lb-next');
+  const lbStageEl = panel.querySelector('#' + ID + '-lb-stage');
+  const lbImgEl = panel.querySelector('#' + ID + '-lb-img');
+  const lbLikeBtn = panel.querySelector('#' + ID + '-lb-like');
+  const lbDlBtn = panel.querySelector('#' + ID + '-lb-dl');
+  const lbTgBtn = panel.querySelector('#' + ID + '-lb-tg');
+  const lbOpenBtn = panel.querySelector('#' + ID + '-lb-open');
+  lbLikeBtn.dataset.iconMode = 'svg';
 
   const mediaURL = url => url.replace(/([?&])name=[^&]*/i, '$1name=large');
+  function parseMediaUrl(value) {
+    if (!value) return null;
+    try {
+      const url = new URL(value, location.href);
+      if (url.hostname !== MEDIA_HOST || !url.pathname.startsWith(MEDIA_PATH)) return null;
+      return url;
+    } catch (_) { return null; }
+  }
+  function mediaId(url) {
+    const id = url.pathname.slice(MEDIA_PATH.length).split('.')[0];
+    return id || null;
+  }
+  function declaredMediaFormat(url) {
+    const param = (url.searchParams.get('format') || '').toLowerCase();
+    if (param) return param;
+    const extMatch = url.pathname.match(/\.([a-z0-9]+)$/i);
+    return extMatch ? extMatch[1].toLowerCase() : '';
+  }
+  function buildOriginalMediaUrl(url, format) {
+    const next = new URL(url.href);
+    next.searchParams.set('format', format);
+    next.searchParams.set('name', ORIGINAL_NAME);
+    return next.href;
+  }
+  function probeHeadOk(url) {
+    if (typeof GM_xmlhttpRequest === 'function') {
+      return new Promise(resolve => {
+        try {
+          GM_xmlhttpRequest({
+            method: 'HEAD',
+            url,
+            timeout: 8000,
+            onload(res) { resolve(res.status >= 200 && res.status < 300); },
+            onerror() { resolve(false); },
+            ontimeout() { resolve(false); },
+          });
+        } catch (_) { resolve(false); }
+      });
+    }
+    if (typeof fetch === 'function') {
+      return fetch(url, {method: 'HEAD', mode: 'cors', credentials: 'omit'})
+        .then(res => !!res.ok)
+        .catch(() => false);
+    }
+    return Promise.resolve(false);
+  }
+  function probeOriginalFormat(id) {
+    if (!resolvedFormats.has(id)) {
+      const promise = Promise.all(
+        PROBE_ORDER.map(format => {
+          const probe = new URL(`https://${MEDIA_HOST}${MEDIA_PATH}${id}`);
+          probe.searchParams.set('format', format);
+          probe.searchParams.set('name', ORIGINAL_NAME);
+          return probeHeadOk(probe.href).then(ok => (ok ? format : null));
+        })
+      ).then(results => {
+        const found = results.find(Boolean) || 'jpg';
+        resolvedFormats.set(id, found);
+        return found;
+      });
+      resolvedFormats.set(id, promise);
+    }
+    return Promise.resolve(resolvedFormats.get(id));
+  }
+  async function resolveOriginalUrl(photo) {
+    if (photo.resolvedOrigUrl) return photo.resolvedOrigUrl;
+    if (photo.origUrl) {
+      const parsedOrig = parseMediaUrl(photo.origUrl);
+      if (parsedOrig) {
+        const fmt = declaredMediaFormat(parsedOrig);
+        if (NATIVE_FORMATS.has(fmt)) {
+          photo.resolvedOrigUrl = photo.origUrl;
+          return photo.resolvedOrigUrl;
+        }
+      }
+    }
+    const baseUrl = parseMediaUrl(photo.rawSrc || photo.src);
+    if (!baseUrl) return photo.src;
+    const id = mediaId(baseUrl);
+    if (!id) return photo.src;
+    const declared = declaredMediaFormat(baseUrl);
+    if (NATIVE_FORMATS.has(declared)) {
+      photo.resolvedOrigUrl = buildOriginalMediaUrl(baseUrl, declared === 'jpeg' ? 'jpg' : declared);
+      return photo.resolvedOrigUrl;
+    }
+    const format = await probeOriginalFormat(id);
+    photo.resolvedOrigUrl = buildOriginalMediaUrl(baseUrl, format || 'jpg');
+    return photo.resolvedOrigUrl;
+  }
+  function extractHandle(href) {
+    try {
+      const url = new URL(href, location.href);
+      const match = url.pathname.match(/^\/([^/]+)\/status\/\d+/);
+      if (!match || match[1] === 'i') return 'x';
+      return match[1].replace(/[^a-zA-Z0-9_-]/g, '') || 'x';
+    } catch (_) { return 'x'; }
+  }
+  function extensionFromUrlOrMime(url, mimeType) {
+    const parsed = parseMediaUrl(url);
+    if (parsed) {
+      const fmt = declaredMediaFormat(parsed);
+      if (fmt === 'jpeg') return 'jpg';
+      if (fmt) return fmt;
+    }
+    if (mimeType) {
+      const m = String(mimeType).toLowerCase();
+      if (m.includes('png')) return 'png';
+      if (m.includes('webp')) return 'webp';
+      if (m.includes('gif')) return 'gif';
+      if (m.includes('jpeg') || m.includes('jpg')) return 'jpg';
+    }
+    return 'jpg';
+  }
+  function buildDownloadFilename(group, photo, indexInGroup, resolvedUrl, mimeType) {
+    const handle = photo.handle || group.handle || extractHandle(photo.href || group.href);
+    const tweetId = group.id || photo.id || 'media';
+    const index = photo.photoIndex > 0 ? photo.photoIndex : (indexInGroup + 1);
+    const ext = extensionFromUrlOrMime(resolvedUrl, mimeType);
+    return `${handle}_${tweetId}_${index}.${ext}`;
+  }
+  function fetchOriginalBlob(url) {
+    return new Promise((resolve, reject) => {
+      if (typeof GM_xmlhttpRequest !== 'function') {
+        reject(new Error('GM_xmlhttpRequest 不可用'));
+        return;
+      }
+      GM_xmlhttpRequest({
+        method: 'GET',
+        url,
+        responseType: 'blob',
+        timeout: 30000,
+        onload(res) {
+          if (res.status >= 200 && res.status < 300) {
+            const payload = res.response;
+            if (payload instanceof Blob) resolve(payload);
+            else if (payload != null) resolve(new Blob([payload]));
+            else reject(new Error('原图响应为空'));
+          } else {
+            reject(new Error(`HTTP ${res.status}`));
+          }
+        },
+        onerror() { reject(new Error('原图下载网络失败')); },
+        ontimeout() { reject(new Error('原图下载超时（30s）')); },
+      });
+    });
+  }
+  function triggerBlobDownload(blob, filename) {
+    const urlApi = typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' ? URL : pageWindow.URL;
+    if (!urlApi || typeof urlApi.createObjectURL !== 'function') {
+      throw new Error('URL.createObjectURL 不可用');
+    }
+    const objectUrl = urlApi.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = objectUrl;
+    link.download = filename;
+    link.style.display = 'none';
+    panel.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => {
+      try { urlApi.revokeObjectURL(objectUrl); } catch (_) {}
+    }, 10000);
+  }
+  async function downloadSinglePhoto(group, photo, indexInGroup) {
+    const origUrl = await resolveOriginalUrl(photo);
+    const blob = await fetchOriginalBlob(origUrl);
+    const filename = buildDownloadFilename(group, photo, indexInGroup, origUrl, blob.type);
+    triggerBlobDownload(blob, filename);
+    return filename;
+  }
+  async function downloadGroup(group, dlButton, event) {
+    if (event) { event.preventDefault(); event.stopPropagation(); }
+    if (!group || !group.photos.length) return;
+    if (dlButton && (dlButton.disabled || dlButton.classList.contains('pending'))) return;
+    const total = group.photos.length;
+    if (dlButton) {
+      dlButton.disabled = true;
+      dlButton.classList.remove('error', 'done');
+      dlButton.classList.add('pending');
+      dlButton.innerHTML = ICON_TG_LOADING;
+      dlButton.title = total > 1 ? `正在下载原图 (0/${total})...` : '正在下载原图...';
+    }
+    try {
+      let lastFilename = '';
+      for (let i = 0; i < total; i++) {
+        if (total > 1) {
+          showToast(`正在下载原图 (${i + 1}/${total})…`);
+          if (dlButton) dlButton.title = `正在下载原图 (${i + 1}/${total})...`;
+        } else {
+          showToast('正在下载原图…');
+        }
+        lastFilename = await downloadSinglePhoto(group, group.photos[i], i);
+      }
+      if (dlButton) {
+        dlButton.classList.remove('pending');
+        dlButton.classList.add('done');
+        dlButton.innerHTML = ICON_TG_DONE;
+        dlButton.title = total > 1 ? `已下载 ${total} 张原图` : `已下载 ${lastFilename}`;
+        setTimeout(() => {
+          dlButton.classList.remove('done');
+          dlButton.innerHTML = ICON_DOWNLOAD;
+          dlButton.title = total > 1 ? `下载全部原图 (${total} 张)` : '下载原图';
+        }, 2000);
+      }
+      showToast(total > 1 ? `已下载 ${total} 张原图` : `已下载 ${lastFilename}`, 'ok');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (dlButton) {
+        dlButton.classList.remove('pending');
+        dlButton.classList.add('error');
+        dlButton.innerHTML = ICON_DOWNLOAD;
+        dlButton.title = `下载失败：${msg}`;
+        setTimeout(() => dlButton.classList.remove('error'), 2200);
+      }
+      showToast(`下载失败：${msg}`, 'err');
+    } finally {
+      if (dlButton) dlButton.disabled = false;
+    }
+  }
   function containerWidth() {
     if (grid.clientWidth > 100) return grid.clientWidth;
     const vw = window.innerWidth || 1024;
@@ -169,8 +462,10 @@
     try {
       const url = new URL(href, location.href);
       if (url.protocol !== 'https:' || !/^(?:www\.)?(?:x\.com|twitter\.com)$/.test(url.hostname)) return null;
-      const match = url.pathname.match(/^\/(?:[^/]+|i\/web)\/status\/(\d{5,25})(?:\/photo\/(\d+))?\/?$/);
-      return match ? {id: match[1], href: url.href, photo: !!match[2], photoIndex: match[2] ? Number(match[2]) : 0} : null;
+      const match = url.pathname.match(/^\/(i\/web|[^/]+)\/status\/(\d{5,25})(?:\/photo\/(\d+))?\/?$/);
+      if (!match) return null;
+      const handle = match[1] === 'i/web' ? 'x' : (match[1].replace(/[^a-zA-Z0-9_-]/g, '') || 'x');
+      return {id: match[2], handle, href: url.href, photo: !!match[3], photoIndex: match[3] ? Number(match[3]) : 0};
     } catch (_) { return null; }
   }
   function inQuote(node, article) {
@@ -213,13 +508,41 @@
     return article && [...article.querySelectorAll('[data-testid="like"]')].find(button =>
       button.closest('article') === article && !inQuote(button, article));
   }
+  function applyLikeButtonState(btn, isLiked) {
+    if (!btn) return;
+    btn.classList.remove('pending', 'error');
+    btn.classList.toggle('active', !!isLiked);
+    if (btn.dataset.iconMode === 'svg') {
+      btn.innerHTML = isLiked ? ICON_HEART_FILLED : ICON_HEART_OUTLINE;
+      btn.title = isLiked ? '已喜欢' : '喜欢 (L)';
+    } else {
+      btn.textContent = isLiked ? '♥' : '♡';
+      btn.title = isLiked ? '已喜欢' : '喜欢';
+    }
+  }
+  function syncLikeState(id) {
+    const isLiked = likedTweetIds.has(id);
+    const group = groups.get(id);
+    if (group && group.likeBtn) applyLikeButtonState(group.likeBtn, isLiked);
+    for (const btn of grid.querySelectorAll(`.${ID}-like`)) {
+      if (btn.dataset.tweetId === id) applyLikeButtonState(btn, isLiked);
+    }
+    if (lightboxOpen) {
+      const active = activeLightboxItem();
+      if (active && active.group.id === id) applyLikeButtonState(lbLikeBtn, isLiked);
+    }
+  }
   async function like(entry, likeButton, event) {
-    event.preventDefault(); event.stopPropagation();
+    if (event) { event.preventDefault(); event.stopPropagation(); }
+    if (!entry || !likeButton) return;
     if (likeButton.disabled || likeButton.classList.contains('active')) return;
     const id = statusInfo(entry.href)?.id;
     if (!id) return;
+    if (likedTweetIds.has(id)) { syncLikeState(id); return; }
     likeButton.disabled = true; likeButton.classList.remove('error'); likeButton.classList.add('pending');
-    likeButton.textContent = '…'; likeButton.title = '正在喜欢';
+    if (likeButton.dataset.iconMode === 'svg') likeButton.innerHTML = ICON_TG_LOADING;
+    else likeButton.textContent = '…';
+    likeButton.title = '正在喜欢';
     let synced = false;
     try {
       const action = pageWindow.__X_IMAGE_WATERFALL_ACTION__;
@@ -234,9 +557,12 @@
     likeButton.classList.remove('pending'); likeButton.disabled = false;
     if (synced) {
       likedTweetIds.add(id);
-      likeButton.classList.add('active'); likeButton.textContent = '♥'; likeButton.title = '已喜欢';
+      syncLikeState(id);
     } else {
-      likeButton.classList.add('error'); likeButton.textContent = '♡'; likeButton.title = '未能同步喜欢，点按重试';
+      likeButton.classList.add('error');
+      if (likeButton.dataset.iconMode === 'svg') likeButton.innerHTML = ICON_HEART_OUTLINE;
+      else likeButton.textContent = '♡';
+      likeButton.title = '未能同步喜欢，点按重试';
       setTimeout(() => likeButton.classList.remove('error'), 1600);
     }
   }
@@ -345,14 +671,36 @@
     }
     return promise;
   }
+  function applyTgIdle(tgButton) {
+    tgButton.classList.remove('pending', 'error', 'done');
+    tgButton.innerHTML = ICON_TG_PLANE;
+    tgButton.title = '发送到 Telegram Bot';
+  }
   function applyTgDone(tgButton, tweetUrl) {
     tgButton.classList.remove('pending', 'error');
     tgButton.classList.add('done');
     tgButton.innerHTML = ICON_TG_DONE;
     tgButton.title = tweetUrl ? `已推送至 Telegram Bot：${tweetUrl}` : '已推送至 Telegram Bot';
   }
+  function syncTgState(id, tweetUrl) {
+    const isSent = sentTweetIds.has(id);
+    for (const btn of grid.querySelectorAll(`.${ID}-tg`)) {
+      if (btn.dataset.tweetId === id) {
+        if (isSent) applyTgDone(btn, tweetUrl);
+        else applyTgIdle(btn);
+      }
+    }
+    if (lightboxOpen) {
+      const active = activeLightboxItem();
+      if (active && active.group.id === id) {
+        if (isSent) applyTgDone(lbTgBtn, tweetUrl);
+        else applyTgIdle(lbTgBtn);
+      }
+    }
+  }
   async function sendToTelegram(entry, tgButton, event) {
-    event.preventDefault(); event.stopPropagation();
+    if (event) { event.preventDefault(); event.stopPropagation(); }
+    if (!entry || !tgButton) return;
     if (tgButton.disabled || tgButton.classList.contains('pending')) return;
     const info = statusInfo(entry.href);
     const tweetUrl = canonicalTweetUrl(entry.href);
@@ -365,11 +713,9 @@
     try {
       const bridged = trySuiteTelegramBridge(tweetUrl);
       await (bridged || sendToBotStandalone(tweetUrl));
-      if (info) sentTweetIds.add(info.id);
       if (info) {
-        for (const btn of grid.querySelectorAll(`.${ID}-tg`)) {
-          if (btn.dataset.tweetId === info.id) applyTgDone(btn, tweetUrl);
-        }
+        sentTweetIds.add(info.id);
+        syncTgState(info.id, tweetUrl);
       } else {
         applyTgDone(tgButton, tweetUrl);
       }
@@ -497,6 +843,174 @@
       }
     }
   }
+  function orderedGalleryPhotos() {
+    const list = [];
+    const seen = new Set();
+    for (const row of rows) {
+      for (const group of row.groups) {
+        group.photos.forEach((photo, idxInGroup) => {
+          if (seen.has(photo.key)) return;
+          seen.add(photo.key);
+          list.push({group, photo, idxInGroup});
+        });
+      }
+    }
+    if (!list.length) {
+      for (const group of groups.values()) {
+        group.photos.forEach((photo, idxInGroup) => {
+          if (seen.has(photo.key)) return;
+          seen.add(photo.key);
+          list.push({group, photo, idxInGroup});
+        });
+      }
+    }
+    return list;
+  }
+  function activeLightboxItem() {
+    if (!lightboxOpen || !lightboxPhotoKey) return null;
+    const list = orderedGalleryPhotos();
+    const index = list.findIndex(item => item.photo.key === lightboxPhotoKey);
+    if (index === -1) return null;
+    return {...list[index], index, total: list.length, list};
+  }
+  function setLightboxZoom(next) {
+    lightboxZoomed = !!next;
+    lightboxEl.classList.toggle('is-zoomed', lightboxZoomed);
+    if (!lightboxZoomed) {
+      lbStageEl.scrollTop = 0;
+      lbStageEl.scrollLeft = 0;
+    }
+  }
+  function renderLightboxItem(item) {
+    if (!item) { closeLightbox(); return; }
+    const {group, photo, index, total} = item;
+    const seq = ++lightboxRenderSeq;
+    lightboxPhotoKey = photo.key;
+    setLightboxZoom(false);
+    lbCounterEl.textContent = `${index + 1} / ${total}`;
+    lbResEl.textContent = '原图加载中…';
+    lbPrevBtn.disabled = index <= 0;
+    lbNextBtn.disabled = index >= total - 1;
+    applyLikeButtonState(lbLikeBtn, likedTweetIds.has(group.id));
+    if (sentTweetIds.has(group.id)) applyTgDone(lbTgBtn, canonicalTweetUrl(group.href));
+    else applyTgIdle(lbTgBtn);
+    lbDlBtn.disabled = false;
+    lbDlBtn.classList.remove('pending', 'done', 'error');
+    lbDlBtn.innerHTML = `${ICON_DOWNLOAD}<span class="${ID}-lb-key">D</span>`;
+    lbDlBtn.title = '下载原图 (D)';
+
+    lbImgEl.onload = () => {
+      if (seq !== lightboxRenderSeq) return;
+      if (lbImgEl.naturalWidth && lbImgEl.naturalHeight) {
+        lbResEl.textContent = `原图 ${lbImgEl.naturalWidth}×${lbImgEl.naturalHeight}`;
+      } else {
+        lbResEl.textContent = '原图';
+      }
+    };
+    lbImgEl.onerror = () => {
+      if (seq !== lightboxRenderSeq) return;
+      if (lbImgEl.src !== photo.src) {
+        lbImgEl.src = photo.src;
+        lbResEl.textContent = '预览图';
+      }
+    };
+    lbImgEl.src = photo.resolvedOrigUrl || photo.origUrl || photo.src;
+
+    resolveOriginalUrl(photo).then(origUrl => {
+      if (seq !== lightboxRenderSeq || !lightboxOpen) return;
+      if (origUrl && lbImgEl.src !== origUrl) {
+        lbImgEl.src = origUrl;
+      } else if (lbImgEl.complete && lbImgEl.naturalWidth && lbImgEl.naturalHeight) {
+        lbResEl.textContent = `原图 ${lbImgEl.naturalWidth}×${lbImgEl.naturalHeight}`;
+      } else {
+        lbResEl.textContent = '原图';
+      }
+    });
+  }
+  function openLightboxByPhoto(photo) {
+    if (!photo) return;
+    const list = orderedGalleryPhotos();
+    const index = list.findIndex(item => item.photo.key === photo.key);
+    if (index === -1) return;
+    lightboxOpen = true;
+    lightboxEl.classList.add('open');
+    renderLightboxItem({...list[index], index, total: list.length, list});
+  }
+  function closeLightbox() {
+    if (!lightboxOpen) return;
+    lightboxOpen = false;
+    lightboxPhotoKey = null;
+    lightboxRenderSeq++;
+    setLightboxZoom(false);
+    lightboxEl.classList.remove('open');
+    lbImgEl.onload = null;
+    lbImgEl.onerror = null;
+    lbImgEl.removeAttribute('src');
+  }
+  function stepLightbox(delta) {
+    const current = activeLightboxItem();
+    if (!current) return;
+    const nextIndex = current.index + delta;
+    if (nextIndex < 0 || nextIndex >= current.total) return;
+    renderLightboxItem({...current.list[nextIndex], index: nextIndex, total: current.total, list: current.list});
+  }
+  async function downloadActiveLightboxPhoto(event) {
+    if (event) { event.preventDefault(); event.stopPropagation(); }
+    const current = activeLightboxItem();
+    if (!current) return;
+    if (lbDlBtn.disabled || lbDlBtn.classList.contains('pending')) return;
+    lbDlBtn.disabled = true;
+    lbDlBtn.classList.remove('error', 'done');
+    lbDlBtn.classList.add('pending');
+    lbDlBtn.innerHTML = `${ICON_TG_LOADING}<span class="${ID}-lb-key">D</span>`;
+    showToast('正在下载原图…');
+    try {
+      const filename = await downloadSinglePhoto(current.group, current.photo, current.idxInGroup);
+      lbDlBtn.classList.remove('pending');
+      lbDlBtn.classList.add('done');
+      lbDlBtn.innerHTML = `${ICON_TG_DONE}<span class="${ID}-lb-key">D</span>`;
+      showToast(`已下载 ${filename}`, 'ok');
+      setTimeout(() => {
+        lbDlBtn.classList.remove('done');
+        lbDlBtn.innerHTML = `${ICON_DOWNLOAD}<span class="${ID}-lb-key">D</span>`;
+      }, 2000);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      lbDlBtn.classList.remove('pending');
+      lbDlBtn.classList.add('error');
+      lbDlBtn.innerHTML = `${ICON_DOWNLOAD}<span class="${ID}-lb-key">D</span>`;
+      setTimeout(() => lbDlBtn.classList.remove('error'), 2200);
+      showToast(`下载失败：${msg}`, 'err');
+    } finally {
+      lbDlBtn.disabled = false;
+    }
+  }
+
+  lbCloseBtn.addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); closeLightbox(); });
+  lbPrevBtn.addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); stepLightbox(-1); });
+  lbNextBtn.addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); stepLightbox(1); });
+  lbImgEl.addEventListener('click', event => {
+    event.preventDefault(); event.stopPropagation();
+    setLightboxZoom(!lightboxZoomed);
+  });
+  lightboxEl.addEventListener('click', event => {
+    if (event.target === lightboxEl || event.target === lbStageEl) closeLightbox();
+  });
+  lbLikeBtn.addEventListener('click', event => {
+    const current = activeLightboxItem();
+    if (current) like(current.group, lbLikeBtn, event);
+  });
+  lbDlBtn.addEventListener('click', event => downloadActiveLightboxPhoto(event));
+  lbTgBtn.addEventListener('click', event => {
+    const current = activeLightboxItem();
+    if (current) sendToTelegram(current.group, lbTgBtn, event);
+  });
+  lbOpenBtn.addEventListener('click', event => {
+    event.preventDefault(); event.stopPropagation();
+    const current = activeLightboxItem();
+    if (current) GM_openInTab(current.photo.href || current.group.href, {active: true, setParent: true});
+  });
+
   function createPhotoTile(group, photo) {
     const tile = document.createElement('div');
     tile.className = ID + '-tile';
@@ -512,6 +1026,10 @@
       photo.ratio = next;
       if (group.row) reconcileRow(group.row);
     };
+    tile.addEventListener('click', event => {
+      event.preventDefault(); event.stopPropagation();
+      openLightboxByPhoto(photo);
+    });
     tile.append(image);
     photo.tileEl = tile;
     return tile;
@@ -570,15 +1088,18 @@
     const likeButton = document.createElement('button');
     likeButton.className = ID + '-like';
     likeButton.type = 'button';
-    if (likedTweetIds.has(group.id)) {
-      likeButton.classList.add('active');
-      likeButton.textContent = '♥';
-      likeButton.title = '已喜欢';
-    } else {
-      likeButton.textContent = '♡';
-      likeButton.title = '喜欢';
-    }
+    likeButton.dataset.tweetId = group.id;
+    applyLikeButtonState(likeButton, likedTweetIds.has(group.id));
     likeButton.addEventListener('click', event => like(group, likeButton, event));
+
+    const dlButton = document.createElement('button');
+    dlButton.className = ID + '-dl';
+    dlButton.type = 'button';
+    dlButton.dataset.tweetId = group.id;
+    dlButton.setAttribute('aria-label', '下载原图');
+    dlButton.innerHTML = ICON_DOWNLOAD;
+    dlButton.title = group.photos.length > 1 ? `下载全部原图 (${group.photos.length} 张)` : '下载原图';
+    dlButton.addEventListener('click', event => downloadGroup(group, dlButton, event));
 
     const tgButton = document.createElement('button');
     tgButton.className = ID + '-tg';
@@ -586,7 +1107,7 @@
     tgButton.dataset.tweetId = group.id;
     tgButton.setAttribute('aria-label', '发送到 Telegram Bot');
     if (sentTweetIds.has(group.id)) applyTgDone(tgButton, canonicalTweetUrl(group.href));
-    else { tgButton.innerHTML = ICON_TG_PLANE; tgButton.title = '发送到 Telegram Bot'; }
+    else applyTgIdle(tgButton);
     tgButton.addEventListener('click', event => sendToTelegram(group, tgButton, event));
 
     const tag = document.createElement('button');
@@ -602,7 +1123,7 @@
 
     const actions = document.createElement('div');
     actions.className = ID + '-actions';
-    actions.append(tgButton, tag);
+    actions.append(dlButton, tgButton, tag);
 
     card.append(strip, prevBtn, nextBtn, badge, likeButton, actions);
     group.cardEl = card;
@@ -611,6 +1132,7 @@
     group.nextBtn = nextBtn;
     group.badgeEl = badge;
     group.likeBtn = likeButton;
+    group.dlBtn = dlButton;
     group.tgBtn = tgButton;
     syncGroupTiles(group);
     return card;
@@ -751,10 +1273,20 @@
       group.nextBtn = null;
       group.badgeEl = null;
       group.likeBtn = null;
+      group.dlBtn = null;
       group.tgBtn = null;
       for (const p of group.photos) p.tileEl = null;
     }
     mountNew();
+  }
+  function readAnchorOrigUrl(image, src) {
+    const link = image.closest('a[data-x-orig-image-url]');
+    if (!link) return null;
+    const orig = link.getAttribute('data-x-orig-image-url');
+    const parsedOrig = parseMediaUrl(orig);
+    const parsedSrc = parseMediaUrl(src);
+    if (!parsedOrig || !parsedSrc) return null;
+    return mediaId(parsedOrig) === mediaId(parsedSrc) ? parsedOrig.href : null;
   }
   function scan() {
     let added = 0;
@@ -767,19 +1299,43 @@
         if (!source) return;
         const href = source.href;
         const key = src.replace(/([?&])name=[^&]*/i, '');
-        if (items.size < maxItems && !items.has(key)) {
+        const origUrl = readAnchorOrigUrl(image, src);
+        if (items.has(key)) {
+          const existing = items.get(key);
+          if (origUrl && !existing.origUrl) existing.origUrl = origUrl;
+          return;
+        }
+        if (items.size < maxItems) {
           const ratio = detectImageRatio(image, article);
-          const photo = {key, src: mediaURL(src), href, id: source.id, photoIndex: source.photoIndex, seq: ++photoSeq, ratio, tileEl: null};
+          const photo = {
+            key,
+            src: mediaURL(src),
+            rawSrc: src,
+            origUrl,
+            resolvedOrigUrl: null,
+            href,
+            id: source.id,
+            handle: source.handle,
+            photoIndex: source.photoIndex,
+            seq: ++photoSeq,
+            ratio,
+            tileEl: null
+          };
           items.set(key, photo);
           let group = groups.get(source.id);
           if (group) {
             group.photos.push(photo);
             group.photos.sort((a, b) => (a.photoIndex || 99) - (b.photoIndex || 99) || a.seq - b.seq);
             group.href = group.photos[0].href;
+            group.handle = group.handle || source.handle;
             group.dirty = true;
+            if (group.dlBtn && !group.dlBtn.classList.contains('pending')) {
+              group.dlBtn.title = `下载全部原图 (${group.photos.length} 张)`;
+            }
           } else {
             group = {
               id: source.id,
+              handle: source.handle,
               href,
               photos: [photo],
               mounted: false,
@@ -791,6 +1347,7 @@
               nextBtn: null,
               badgeEl: null,
               likeBtn: null,
+              dlBtn: null,
               tgBtn: null
             };
             groups.set(source.id, group);
@@ -802,6 +1359,14 @@
     if (opened && added) {
       syncMountedGroups();
       mountNew();
+      if (lightboxOpen) {
+        const active = activeLightboxItem();
+        if (active) {
+          lbCounterEl.textContent = `${active.index + 1} / ${active.total}`;
+          lbPrevBtn.disabled = active.index <= 0;
+          lbNextBtn.disabled = active.index >= active.total - 1;
+        }
+      }
     }
     setCount();
     return added;
@@ -826,7 +1391,7 @@
     panel.classList.toggle('open', opened);
     launch.style.display = opened ? 'none' : '';
     if (opened) { lockBackground(); scan(); rebuildLayout(); setCount(); }
-    else { stopAuto(); unlockBackground(); }
+    else { closeLightbox(); stopAuto(); unlockBackground(); }
   }
   function scrollTimeline() {
     const articles = document.querySelectorAll('article');
@@ -868,7 +1433,50 @@
     GM_setValue('maxItems', maxItems); setCount();
   });
   launch.onclick = () => openGallery(); panel.querySelector('.close').onclick = () => openGallery(false); autoButton.onclick = toggleAuto;
-  addEventListener('keydown', e => { if (e.key === 'Escape') openGallery(false); });
+  function isEditableElement(el) {
+    if (!el || !(el instanceof Element)) return false;
+    const tag = el.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+    if (el.isContentEditable) return true;
+    const attr = el.getAttribute('contenteditable');
+    return attr === '' || attr === 'true' || attr === 'plaintext-only';
+  }
+  function isEditableEvent(e) {
+    const path = typeof e.composedPath === 'function' ? e.composedPath() : [e.target];
+    if (isEditableElement(path[0]) || isEditableElement(e.target)) return true;
+    const active = document.activeElement === host ? shadowRoot.activeElement : document.activeElement;
+    return isEditableElement(active);
+  }
+  addEventListener('keydown', e => {
+    if (!opened) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (isEditableEvent(e)) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      if (lightboxOpen) closeLightbox();
+      else openGallery(false);
+      return;
+    }
+    if (!lightboxOpen) return;
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      stepLightbox(-1);
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      stepLightbox(1);
+    } else if (e.key === 'd' || e.key === 'D') {
+      e.preventDefault();
+      downloadActiveLightboxPhoto();
+    } else if (e.key === 'l' || e.key === 'L') {
+      e.preventDefault();
+      const current = activeLightboxItem();
+      if (current) like(current.group, lbLikeBtn);
+    } else if (e.key === 'o' || e.key === 'O') {
+      e.preventDefault();
+      const current = activeLightboxItem();
+      if (current) GM_openInTab(current.photo.href || current.group.href, {active: true, setParent: true});
+    }
+  });
   addEventListener('resize', () => {
     if (!opened) return;
     clearTimeout(resizeTimer);
