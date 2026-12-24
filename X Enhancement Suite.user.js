@@ -2,7 +2,7 @@
 // @name         X Enhancement Suite
 // @name:zh-CN   X (Twitter) 综合增强套件
 // @namespace    https://github.com/beckyeeky/myGMjs
-// @version      1.2.4
+// @version      1.2.5
 // @description  Unified, conflict-free X/Twitter enhancements: layout controls, media filter patch, right-side hover preview, tweet screenshot button, and Jingyu Telegram Bot button (individually toggleable).
 // @author       beckyeeky (incorporating X Preview by @pueka_3 and Telegram Bot button by jingyu)
 // @license      MIT
@@ -175,9 +175,28 @@
           background: rgba(29, 155, 240, 0.1);
           color: rgb(29, 155, 240);
         }
-        .${SCREENSHOT_BTN_CLASS}[data-busy="1"] {
-          opacity: 0.5;
+        .${SCREENSHOT_BTN_CLASS} svg {
+          width: 18px;
+          height: 18px;
+          fill: currentColor;
+        }
+        .${SCREENSHOT_BTN_CLASS}[data-busy="1"],
+        .${SCREENSHOT_BTN_CLASS}[data-state="loading"] {
+          color: rgb(29, 155, 240);
           pointer-events: none;
+        }
+        .${SCREENSHOT_BTN_CLASS}[data-state="loading"] svg {
+          animation: jy-tg-spin 0.9s linear infinite;
+        }
+        .${SCREENSHOT_BTN_CLASS}[data-state="done"] {
+          color: rgb(0, 186, 124);
+        }
+        .${SCREENSHOT_BTN_CLASS}[data-state="error"] {
+          color: rgb(244, 33, 46);
+        }
+        @keyframes jy-tg-spin {
+          from { transform: rotate(0deg); }
+          to { transform: rotate(360deg); }
         }
         .tm-screenshot-capture * {
           -webkit-font-smoothing: antialiased !important;
@@ -209,18 +228,40 @@
           color: var(--rx-ink-3, rgb(113, 118, 123)) !important;
           transition: color var(--rx-fast, 120ms) var(--rx-ease, ease) !important;
         }
-        ${IN_MINIMAL} article:hover .${SCREENSHOT_BTN_CLASS} {
+        ${IN_MINIMAL} article:hover .${SCREENSHOT_BTN_CLASS}:not([data-state="loading"]):not([data-state="done"]):not([data-state="error"]) {
           color: var(--rx-ink-2, rgb(83, 100, 113)) !important;
+        }
+        ${IN_MINIMAL} .${SCREENSHOT_BTN_CLASS}:not([data-state="loading"]):not([data-state="done"]):not([data-state="error"]):hover {
+          background: transparent !important;
+          color: var(--rx-ink, rgb(15, 20, 25)) !important;
         }
         ${IN_MINIMAL} .${SCREENSHOT_BTN_CLASS}:hover {
           background: transparent !important;
-          color: var(--rx-ink, rgb(15, 20, 25)) !important;
+        }
+        ${IN_MINIMAL} .${SCREENSHOT_BTN_CLASS}[data-state="loading"] {
+          color: rgb(29, 155, 240) !important;
+          opacity: 0.75;
+        }
+        ${IN_MINIMAL} .${SCREENSHOT_BTN_CLASS}[data-state="done"] {
+          color: rgb(0, 186, 124) !important;
+        }
+        ${IN_MINIMAL} .${SCREENSHOT_BTN_CLASS}[data-state="error"] {
+          color: rgb(244, 33, 46) !important;
         }
         ${IN_MINIMAL} .${SCREENSHOT_BTN_CLASS} svg {
           display: none !important;
         }
         ${IN_MINIMAL} .${SCREENSHOT_BTN_CLASS}::before {
           content: '截图';
+        }
+        ${IN_MINIMAL} .${SCREENSHOT_BTN_CLASS}[data-state="loading"]::before {
+          content: '截图中...';
+        }
+        ${IN_MINIMAL} .${SCREENSHOT_BTN_CLASS}[data-state="done"]::before {
+          content: '已截图';
+        }
+        ${IN_MINIMAL} .${SCREENSHOT_BTN_CLASS}[data-state="error"]::before {
+          content: '截图失败';
         }
       `);
     }
@@ -327,6 +368,15 @@
         ${IN_MINIMAL} .${TG_BTN_CLASS}::before {
           content: '发到TG';
         }
+        ${IN_MINIMAL} .${TG_BTN_CLASS}[data-state="loading"]::before {
+          content: '推送中...';
+        }
+        ${IN_MINIMAL} .${TG_BTN_CLASS}[data-state="done"]::before {
+          content: '已发TG';
+        }
+        ${IN_MINIMAL} .${TG_BTN_CLASS}[data-state="error"]::before {
+          content: '发送失败';
+        }
       `);
     }
     if (cfg.hoverPreview) {
@@ -385,9 +435,35 @@
         padding: 20px 22px;
         box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
       }
+      #x-suite-settings-dialog .x-suite-dialog-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 6px;
+      }
       #x-suite-settings-dialog h2 {
-        margin: 0 0 4px;
+        margin: 0;
         font-size: 18px;
+      }
+      #x-suite-settings-dialog .x-suite-close-icon {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 30px;
+        height: 30px;
+        padding: 0;
+        border: 0;
+        border-radius: 9999px;
+        background: transparent;
+        color: #8b98a5;
+        font-size: 18px;
+        line-height: 1;
+        cursor: pointer;
+      }
+      #x-suite-settings-dialog .x-suite-close-icon:hover {
+        background: rgba(255, 255, 255, 0.08);
+        color: #f7f9f9;
       }
       #x-suite-settings-dialog .x-suite-sub {
         font-size: 12px;
@@ -554,6 +630,129 @@
         color: #f7f9f9;
         font-size: 13px;
       }
+      #x-suite-settings-dialog .x-suite-bot-card {
+        margin-top: 10px;
+        padding: 12px 14px;
+        border-radius: 12px;
+        border: 1px solid #38444d;
+        background: #101923;
+        transition: border-color 160ms ease, box-shadow 160ms ease;
+      }
+      #x-suite-settings-dialog .x-suite-bot-card.x-suite-bot-focused {
+        border-color: #1d9bf0;
+        box-shadow: 0 0 0 1px rgba(29, 155, 240, 0.45);
+      }
+      #x-suite-settings-dialog .x-suite-bot-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 10px;
+      }
+      #x-suite-settings-dialog .x-suite-bot-title {
+        font-size: 14px;
+        font-weight: 700;
+        color: #f7f9f9;
+      }
+      #x-suite-settings-dialog .x-suite-bot-badge {
+        padding: 2px 9px;
+        border-radius: 9999px;
+        font-size: 11px;
+        font-weight: 600;
+        background: rgba(139, 152, 165, 0.16);
+        color: #8b98a5;
+      }
+      #x-suite-settings-dialog .x-suite-bot-badge[data-configured="1"] {
+        background: rgba(0, 186, 124, 0.16);
+        color: #00ba7c;
+      }
+      #x-suite-settings-dialog .x-suite-bot-field {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        margin-bottom: 10px;
+      }
+      #x-suite-settings-dialog .x-suite-bot-field label {
+        font-size: 12px;
+        font-weight: 600;
+        color: #d8e4f3;
+      }
+      #x-suite-settings-dialog .x-suite-input-wrap {
+        position: relative;
+        display: flex;
+        align-items: center;
+      }
+      #x-suite-settings-dialog .x-suite-bot-input {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 8px 36px 8px 11px;
+        border-radius: 10px;
+        border: 1px solid #38444d;
+        background: #1c2732;
+        color: #f7f9f9;
+        font-size: 13px;
+        outline: none;
+        transition: border-color 150ms ease;
+      }
+      #x-suite-settings-dialog .x-suite-bot-input:focus {
+        border-color: #1d9bf0;
+      }
+      #x-suite-settings-dialog .x-suite-bot-input[aria-invalid="true"] {
+        border-color: #ff5e58;
+      }
+      #x-suite-settings-dialog .x-suite-url-status {
+        position: absolute;
+        right: 10px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        color: #00ba7c;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 150ms ease;
+      }
+      #x-suite-settings-dialog .x-suite-url-status[data-valid="1"] {
+        opacity: 1;
+      }
+      #x-suite-settings-dialog .x-suite-token-toggle {
+        position: absolute;
+        right: 6px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 28px;
+        height: 28px;
+        padding: 0;
+        border: 0;
+        border-radius: 9999px;
+        background: transparent;
+        color: #8b98a5;
+        cursor: pointer;
+      }
+      #x-suite-settings-dialog .x-suite-token-toggle:hover {
+        background: rgba(255, 255, 255, 0.08);
+        color: #f7f9f9;
+      }
+      #x-suite-settings-dialog .x-suite-bot-help {
+        margin: 0;
+        font-size: 12px;
+        line-height: 1.45;
+        color: #8b98a5;
+      }
+      #x-suite-settings-dialog .x-suite-bot-error {
+        display: none;
+        margin-top: 8px;
+        padding: 7px 10px;
+        border-radius: 8px;
+        border: 1px solid rgba(255, 94, 88, 0.45);
+        background: rgba(147, 0, 10, 0.45);
+        color: #ffdad6;
+        font-size: 12px;
+        line-height: 1.4;
+      }
+      #x-suite-settings-dialog .x-suite-bot-error.visible {
+        display: block;
+      }
       #x-suite-settings-dialog .x-suite-actions {
         display: flex;
         gap: 8px;
@@ -587,17 +786,68 @@
       }
       #x-suite-toast {
         position: fixed;
-        bottom: 32px;
+        bottom: 24px;
         left: 50%;
         transform: translateX(-50%);
         z-index: 2147483641;
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        max-width: calc(100vw - 32px);
         background: #1d9bf0;
         color: #fff;
-        padding: 10px 18px;
+        border: 1px solid rgba(153, 203, 255, 0.35);
+        padding: 10px 16px;
         border-radius: 9999px;
         font-size: 13px;
+        font-weight: 600;
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-        box-shadow: 0 4px 16px rgba(29, 155, 240, 0.4);
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.38);
+        backdrop-filter: blur(8px);
+      }
+      #x-suite-toast[data-type="success"] {
+        background: rgba(1, 105, 69, 0.94);
+        border-color: rgba(74, 223, 157, 0.45);
+        color: #e6fff5;
+      }
+      #x-suite-toast[data-type="error"] {
+        background: rgba(147, 0, 10, 0.92);
+        border-color: rgba(255, 94, 88, 0.5);
+        color: #ffdad6;
+      }
+      #x-suite-toast .x-suite-toast-icon {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+      #x-suite-toast[data-type="info"] .x-suite-toast-icon {
+        color: #fff;
+      }
+      #x-suite-toast[data-type="success"] .x-suite-toast-icon {
+        color: #4adf9d;
+      }
+      #x-suite-toast[data-type="error"] .x-suite-toast-icon {
+        color: #ffb3ad;
+      }
+      #x-suite-toast .x-suite-toast-msg {
+        line-height: 1.35;
+      }
+      #x-suite-toast .x-suite-toast-action {
+        margin-left: 2px;
+        padding: 4px 12px;
+        border: 0;
+        border-radius: 9999px;
+        background: #d8e4f3;
+        color: #09141f;
+        font-size: 12px;
+        font-weight: 700;
+        cursor: pointer;
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
+      #x-suite-toast .x-suite-toast-action:hover {
+        opacity: 0.9;
       }
     `);
 
@@ -617,15 +867,74 @@
     style.textContent = buildStylesheet(config);
   }
 
-  function showToast(message) {
-    if (!document.body) return;
+  const TOAST_ICONS = {
+    info: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/></svg>',
+    success: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-1.2 14.2-4-4 1.4-1.4 2.6 2.6 5.6-5.6 1.4 1.4-7 7z"/></svg>',
+    error: '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/></svg>',
+  };
+
+  let activeToastTimer = null;
+
+  function showToast(message, options = {}) {
+    if (typeof document === 'undefined' || !document || !document.body) return;
+    if (activeToastTimer !== null) {
+      clearTimeout(activeToastTimer);
+      activeToastTimer = null;
+    }
     document.getElementById('x-suite-toast')?.remove();
+
+    const opts = options && typeof options === 'object' ? options : {};
+    const type = opts.type === 'success' || opts.type === 'error' ? opts.type : 'info';
+    const hasAction = Boolean(opts.actionLabel && typeof opts.onAction === 'function');
+    const duration = Number.isFinite(opts.duration)
+      ? opts.duration
+      : hasAction || type === 'error'
+        ? 6000
+        : 2500;
+
     const toast = document.createElement('div');
     toast.id = 'x-suite-toast';
+    toast.dataset.type = type;
+    toast.setAttribute('role', 'status');
+    toast.setAttribute('aria-live', 'polite');
     toast.setAttribute('data-rx-ignore', '1');
-    toast.textContent = message;
+    toast.setAttribute('data-screenshot-ignore', '1');
+
+    const icon = document.createElement('span');
+    icon.className = 'x-suite-toast-icon';
+    icon.innerHTML = TOAST_ICONS[type];
+    toast.appendChild(icon);
+
+    const text = document.createElement('span');
+    text.className = 'x-suite-toast-msg';
+    text.textContent = String(message ?? '');
+    toast.appendChild(text);
+
+    if (hasAction) {
+      const actionBtn = document.createElement('button');
+      actionBtn.type = 'button';
+      actionBtn.className = 'x-suite-toast-action';
+      actionBtn.textContent = String(opts.actionLabel);
+      actionBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (activeToastTimer !== null) {
+          clearTimeout(activeToastTimer);
+          activeToastTimer = null;
+        }
+        toast.remove();
+        opts.onAction();
+      });
+      toast.appendChild(actionBtn);
+    }
+
     document.body.appendChild(toast);
-    setTimeout(() => toast.remove(), 2500);
+    if (duration > 0) {
+      activeToastTimer = setTimeout(() => {
+        activeToastTimer = null;
+        toast.remove();
+      }, duration);
+    }
   }
 
   // ───────────────────────────────────────── Screenshot Module
@@ -2245,22 +2554,60 @@
     }
   }
 
+  const ICON_CAMERA =
+    '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M14.12 4l1.83 2H20v12H4V6h4.05l1.83-2h4.24M15 2H9L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2zm-3 7c1.65 0 3 1.35 3 3s-1.35 3-3 3-3-1.35-3-3 1.35-3 3-3m0-2c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5z"></path></svg>';
+  const ICON_PLANE =
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.944 2.486a1.25 1.25 0 0 0-1.353-.197L2.31 10.172a1.25 1.25 0 0 0 .105 2.34l4.757 1.486 1.83 5.716a1.25 1.25 0 0 0 2.099.483l2.688-2.753 4.823 3.553a1.25 1.25 0 0 0 1.964-.735l2.75-16.25a1.25 1.25 0 0 0-.382-1.526zM9.22 13.33l8.613-5.887-6.826 7.314-.673 2.753-.967-3.021-.147-1.159z"/></svg>';
+  const ICON_LOADING =
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 10 10h-2a8 8 0 1 1-8-8V2z"/></svg>';
+  const ICON_DONE =
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.64 18.952l-5.55-4.861 1.317-1.504 3.951 3.459 8.459-10.948L19.4 6.32 9.64 18.952z"/></svg>';
+  const ICON_EYE =
+    '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 5C6.5 5 2.1 8.4 1 12c1.1 3.6 5.5 7 11 7s9.9-3.4 11-7c-1.1-3.6-5.5-7-11-7zm0 11.5A4.5 4.5 0 1 1 12 7.5a4.5 4.5 0 0 1 0 9zm0-7.2a2.7 2.7 0 1 0 0 5.4 2.7 2.7 0 0 0 0-5.4z"/></svg>';
+  const ICON_EYE_OFF =
+    '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M2.8 1.4 1.4 2.8l3.2 3.2C2.9 7.5 1.6 9.6 1 12c1.1 3.6 5.5 7 11 7 2.1 0 4-.5 5.7-1.4l3.5 3.5 1.4-1.4L2.8 1.4zM12 16.5a4.5 4.5 0 0 1-4.5-4.5c0-.6.1-1.2.4-1.7l1.5 1.5a2.7 2.7 0 0 0 3.4 3.4l1.5 1.5c-.7.5-1.5.8-2.3.8zm0-11.5c-1.5 0-2.9.3-4.2.8l1.6 1.6A4.5 4.5 0 0 1 16.5 12c0 .6-.1 1.2-.3 1.7l2.9 2.9c1.8-1.2 3.2-2.8 3.9-4.6-1.1-3.6-5.5-7-11-7z"/></svg>';
+  const ICON_CHECK_CIRCLE =
+    '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-1.2 14.2-4-4 1.4-1.4 2.6 2.6 5.6-5.6 1.4 1.4-7 7z"/></svg>';
+
+  const screenshotResetTimers = new WeakMap();
+
+  function clearScreenshotResetTimer(button) {
+    const timer = screenshotResetTimers.get(button);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      screenshotResetTimers.delete(button);
+    }
+  }
+
   async function captureTweet(button, buttonGroup) {
     const tweetContainer = buttonGroup.closest('article');
     if (!tweetContainer) return;
+    if (button.dataset.busy === '1' || button.dataset.state === 'loading') return;
 
     const renderer = resolveHtml2Canvas();
     const preferForeignObject =
       /Firefox\//i.test(navigator.userAgent || '') && typeof GM_xmlhttpRequest === 'function';
 
     if (!preferForeignObject && !renderer && typeof GM_xmlhttpRequest !== 'function') {
-      window.alert('截图库 html2canvas 尚未加载完成，请稍后重试');
+      clearScreenshotResetTimer(button);
+      button.dataset.state = 'error';
+      button.innerHTML = ICON_CAMERA;
+      button.title = '截图库 html2canvas 尚未加载完成';
+      showToast('截图库 html2canvas 尚未加载完成，请稍后重试', {
+        type: 'error',
+        actionLabel: '重试',
+        onAction: () => captureTweet(button, buttonGroup),
+      });
       return;
     }
 
     const backgroundColor = detectOpaqueBackground(tweetContainer);
 
+    clearScreenshotResetTimer(button);
     button.dataset.busy = '1';
+    button.dataset.state = 'loading';
+    button.innerHTML = ICON_LOADING;
+    button.title = '正在生成推文截图...';
 
     try {
       let canvas;
@@ -2285,9 +2632,36 @@
       const quality = isPng ? 1.0 : Math.min(100, Math.max(50, Number.isFinite(rawQ) ? rawQ : 90)) / 100;
       const blob = await new Promise((resolve) => canvas.toBlob(resolve, mimeType, quality));
       downloadBlob(blob, ext);
+
+      button.dataset.state = 'done';
+      button.innerHTML = ICON_DONE;
+      button.title = '推文截图已保存';
+      showToast('推文截图已保存', { type: 'success' });
+      const resetTimer = setTimeout(() => {
+        screenshotResetTimers.delete(button);
+        if (button.dataset.state === 'done') {
+          delete button.dataset.state;
+          button.innerHTML = ICON_CAMERA;
+          button.title = '截图保存推文';
+        }
+      }, 2200);
+      screenshotResetTimers.set(button, resetTimer);
     } catch (error) {
       console.error('[X Enhancement Suite] Screenshot failed:', error);
-      window.alert('截图失败，请刷新页面后重试');
+      const reason =
+        error && typeof error.message === 'string' && error.message.trim()
+          ? error.message.trim()
+          : typeof error === 'string' && error.trim()
+            ? error.trim()
+            : '未知错误';
+      button.dataset.state = 'error';
+      button.innerHTML = ICON_CAMERA;
+      button.title = `截图失败：${reason}`;
+      showToast(`截图失败：${reason}`, {
+        type: 'error',
+        actionLabel: '重试',
+        onAction: () => captureTweet(button, buttonGroup),
+      });
     } finally {
       delete button.dataset.busy;
     }
@@ -2306,16 +2680,12 @@
     button.setAttribute('aria-label', '截图');
     button.title = '截图保存推文';
     button.dataset.screenshotIgnore = '1';
-    button.innerHTML = `
-      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-        <path fill="currentColor" d="M14.12 4l1.83 2H20v12H4V6h4.05l1.83-2h4.24M15 2H9L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2zm-3 7c1.65 0 3 1.35 3 3s-1.35 3-3 3-3-1.35-3-3 1.35-3 3-3m0-2c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5z"></path>
-      </svg>
-    `;
+    button.innerHTML = ICON_CAMERA;
 
     button.addEventListener('click', async (e) => {
       e.preventDefault();
       e.stopPropagation();
-      if (button.dataset.busy === '1') return;
+      if (button.dataset.busy === '1' || button.dataset.state === 'loading') return;
       await captureTweet(button, buttonGroup);
     });
 
@@ -2324,12 +2694,66 @@
   }
 
   // ───────────────────────────────────────── Telegram Bot Module
-  const ICON_PLANE =
-    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.944 2.486a1.25 1.25 0 0 0-1.353-.197L2.31 10.172a1.25 1.25 0 0 0 .105 2.34l4.757 1.486 1.83 5.716a1.25 1.25 0 0 0 2.099.483l2.688-2.753 4.823 3.553a1.25 1.25 0 0 0 1.964-.735l2.75-16.25a1.25 1.25 0 0 0-.382-1.526zM9.22 13.33l8.613-5.887-6.826 7.314-.673 2.753-.967-3.021-.147-1.159z"/></svg>';
-  const ICON_LOADING =
-    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 10 10h-2a8 8 0 1 1-8-8V2z"/></svg>';
-  const ICON_DONE =
-    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.64 18.952l-5.55-4.861 1.317-1.504 3.951 3.459 8.459-10.948L19.4 6.32 9.64 18.952z"/></svg>';
+  function isValidHttpsUrl(rawUrl) {
+    const normalized = String(rawUrl || '').trim().replace(/\/+$/, '');
+    if (!normalized) return false;
+    try {
+      const parsed = new URL(normalized);
+      return parsed.protocol === 'https:' && Boolean(parsed.hostname);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function validateBotCredentials(rawUrl, rawToken, { requireConfigured = false } = {}) {
+    const botBaseUrl = String(rawUrl || '').trim().replace(/\/+$/, '');
+    const botToken = String(rawToken || '').trim();
+
+    if (!botBaseUrl && !botToken) {
+      if (requireConfigured) {
+        return {
+          valid: false,
+          field: 'botBaseUrl',
+          message: '请填写 Bot Worker HTTPS 地址和 Bot 凭据后再保存',
+          botBaseUrl,
+          botToken,
+        };
+      }
+      return { valid: true, botBaseUrl: '', botToken: '' };
+    }
+
+    if (!botBaseUrl) {
+      return {
+        valid: false,
+        field: 'botBaseUrl',
+        message: '请输入 Bot Worker 地址（必须以 https:// 开头）',
+        botBaseUrl,
+        botToken,
+      };
+    }
+
+    if (!isValidHttpsUrl(botBaseUrl)) {
+      return {
+        valid: false,
+        field: 'botBaseUrl',
+        message: 'Bot Worker 地址必须使用有效的 HTTPS 链接（例如 https://xxx.workers.dev）',
+        botBaseUrl,
+        botToken,
+      };
+    }
+
+    if (!botToken) {
+      return {
+        valid: false,
+        field: 'botToken',
+        message: '请输入 Bot 凭据 (Token)，不能为空',
+        botBaseUrl,
+        botToken,
+      };
+    }
+
+    return { valid: true, botBaseUrl, botToken };
+  }
 
   function getBotConfig() {
     return {
@@ -2338,23 +2762,26 @@
     };
   }
 
-  function promptBotConfig() {
-    const current = getBotConfig();
-    const botBaseUrl = window.prompt(
-      '1/2 请输入 Bot Worker 地址（例如 https://jingyu-telegram-bot.xxx.workers.dev）：',
-      current.botBaseUrl,
-    );
-    if (botBaseUrl === null) return false;
+  function createBotConfigCancelledError() {
+    const err = new Error('已取消配置');
+    err.code = 'BOT_CONFIG_CANCELLED';
+    err.cancelled = true;
+    return err;
+  }
 
-    const botToken = window.prompt(
-      '2/2 请输入在 TG 私聊 Bot 发送 /tagrule token 获取的凭据（mi_tag_...）：',
-      current.botToken,
-    );
-    if (botToken === null) return false;
+  function isBotConfigCancelledError(err) {
+    return Boolean(err && (err.cancelled === true || err.code === 'BOT_CONFIG_CANCELLED'));
+  }
 
-    gmSet('botBaseUrl', botBaseUrl.trim().replace(/\/+$/, ''));
-    gmSet('botToken', botToken.trim());
-    return true;
+  function requestBotConfig() {
+    if (typeof document === 'undefined' || !document || !document.body) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      openSettingsModal({
+        focusBotConfig: true,
+        requireBotConfig: true,
+        onBotConfigComplete: (saved) => resolve(Boolean(saved)),
+      });
+    });
   }
 
   function extractTweetUrl(article, actionGroup) {
@@ -2409,25 +2836,25 @@
     return null;
   }
 
-  function sendToBot(tweetUrl) {
-    return new Promise((resolve, reject) => {
-      let botCfg = getBotConfig();
-      if (!botCfg.botBaseUrl || !botCfg.botToken) {
-        if (!promptBotConfig()) {
-          reject(new Error('已取消配置'));
-          return;
-        }
-        botCfg = getBotConfig();
+  async function sendToBot(tweetUrl) {
+    let botCfg = getBotConfig();
+    if (!botCfg.botBaseUrl || !botCfg.botToken) {
+      const configured = await requestBotConfig();
+      if (!configured) {
+        throw createBotConfigCancelledError();
       }
-      if (!botCfg.botBaseUrl || !botCfg.botToken) {
-        reject(new Error('Bot 配置不完整，请在油猴菜单中重新设置'));
-        return;
-      }
-      if (typeof GM_xmlhttpRequest !== 'function') {
-        reject(new Error('GM_xmlhttpRequest 不可用'));
-        return;
-      }
+      botCfg = getBotConfig();
+    }
+    if (!isValidHttpsUrl(botCfg.botBaseUrl) || !botCfg.botToken) {
+      const err = new Error('Bot 配置不完整或地址非 HTTPS，请重新配置');
+      err.code = 'BOT_CONFIG_INVALID';
+      throw err;
+    }
+    if (typeof GM_xmlhttpRequest !== 'function') {
+      throw new Error('GM_xmlhttpRequest 不可用');
+    }
 
+    return new Promise((resolve, reject) => {
       GM_xmlhttpRequest({
         method: 'POST',
         url: `${botCfg.botBaseUrl}/v1/x-push`,
@@ -2441,9 +2868,10 @@
           if (res.status >= 200 && res.status < 300) {
             resolve();
           } else if (res.status === 401) {
-            reject(
-              new Error('凭据无效或已过期/撤销 (401)，请在 TG 私聊发送 /tagrule token 获取新凭据并在油猴菜单更新'),
-            );
+            const authErr = new Error('凭据无效或已过期 (401)');
+            authErr.status = 401;
+            authErr.code = 'BOT_AUTH_401';
+            reject(authErr);
           } else {
             reject(new Error(`HTTP ${res.status}: ${res.responseText || res.statusText}`));
           }
@@ -2486,7 +2914,7 @@
 
       const tweetUrl = extractTweetUrl(article, actionGroup);
       if (!tweetUrl) {
-        window.alert('未能从该推文中提取到链接');
+        showToast('未能从该推文中提取到链接', { type: 'error' });
         return;
       }
 
@@ -2499,13 +2927,34 @@
         btn.dataset.state = 'done';
         btn.innerHTML = ICON_DONE;
         btn.title = `已推送至 Telegram Bot：${tweetUrl}`;
+        showToast('已推送至 Telegram Bot', { type: 'success' });
       } catch (err) {
+        if (isBotConfigCancelledError(err)) {
+          delete btn.dataset.state;
+          btn.innerHTML = ICON_PLANE;
+          btn.title = '发送到镜屿 Telegram Bot';
+          return;
+        }
         btn.dataset.state = 'error';
         btn.innerHTML = ICON_PLANE;
         const msg = err instanceof Error ? err.message : String(err);
         btn.title = `发送失败：${msg}`;
         console.error('[jingyu-tg-bot]', err);
-        window.alert(`发送到 Telegram Bot 失败：${msg}`);
+        if (err && (err.code === 'BOT_AUTH_401' || err.status === 401)) {
+          showToast('凭据无效或已过期 (401)', {
+            type: 'error',
+            actionLabel: '重新配置',
+            onAction: () => openSettingsModal({ focusBotConfig: true, focusField: 'botToken' }),
+          });
+        } else if (err && err.code === 'BOT_CONFIG_INVALID') {
+          showToast(msg, {
+            type: 'error',
+            actionLabel: '重新配置',
+            onAction: () => openSettingsModal({ focusBotConfig: true }),
+          });
+        } else {
+          showToast(`发送到 Telegram Bot 失败：${msg}`, { type: 'error' });
+        }
       }
     });
 
@@ -2865,19 +3314,38 @@
   }
 
   // ───────────────────────────────────────── Settings Modal
-  function openSettingsModal() {
-    if (!document.body) return;
+  let activeSettingsCleanup = null;
+
+  function openSettingsModal(options = {}) {
+    if (typeof document === 'undefined' || !document || !document.body) return;
+    if (typeof activeSettingsCleanup === 'function') {
+      activeSettingsCleanup(false);
+    }
     document.getElementById('x-suite-settings-overlay')?.remove();
+
+    const opts = options && typeof options === 'object' ? options : {};
+    const requireBotConfig = Boolean(opts.requireBotConfig);
+    const onBotConfigComplete = typeof opts.onBotConfigComplete === 'function' ? opts.onBotConfigComplete : null;
+    let resolved = false;
 
     const overlay = document.createElement('div');
     overlay.id = 'x-suite-settings-overlay';
     overlay.setAttribute('data-rx-ignore', '1');
+    overlay.setAttribute('data-screenshot-ignore', '1');
 
     const dialog = document.createElement('div');
     dialog.id = 'x-suite-settings-dialog';
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-modal', 'true');
+    dialog.setAttribute('aria-labelledby', 'x-suite-settings-title');
+    dialog.setAttribute('data-rx-ignore', '1');
+    dialog.setAttribute('data-screenshot-ignore', '1');
 
     dialog.innerHTML = `
-      <h2>X Enhancement Suite 设置</h2>
+      <div class="x-suite-dialog-header">
+        <h2 id="x-suite-settings-title">X 综合增强套件设置</h2>
+        <button type="button" class="x-suite-close-icon" data-action="close" aria-label="关闭">×</button>
+      </div>
 
       <div class="x-suite-group">
         <div class="x-suite-group-title">版面与样式</div>
@@ -3025,6 +3493,28 @@
           <span>仅在含图片的推文显示 TG 按钮</span>
           <input type="checkbox" data-key="telegramOnlyWithPhoto">
         </label>
+        <div class="x-suite-bot-card" data-section="tg-bot-config">
+          <div class="x-suite-bot-header">
+            <span class="x-suite-bot-title">Telegram Bot 凭据</span>
+            <span class="x-suite-bot-badge" data-bot-status>未配置</span>
+          </div>
+          <div class="x-suite-bot-field">
+            <label for="x-suite-bot-url">Bot Worker 地址</label>
+            <div class="x-suite-input-wrap">
+              <input id="x-suite-bot-url" class="x-suite-bot-input" type="url" data-bot-key="botBaseUrl" placeholder="https://jingyu-telegram-bot.xxx.workers.dev" autocomplete="off" spellcheck="false">
+              <span class="x-suite-url-status" data-bot-url-valid title="HTTPS 地址有效">${ICON_CHECK_CIRCLE}</span>
+            </div>
+          </div>
+          <div class="x-suite-bot-field">
+            <label for="x-suite-bot-token">Bot 凭据 (Token)</label>
+            <div class="x-suite-input-wrap">
+              <input id="x-suite-bot-token" class="x-suite-bot-input" type="password" data-bot-key="botToken" placeholder="mi_tag_..." autocomplete="off" spellcheck="false">
+              <button type="button" class="x-suite-token-toggle" data-action="toggle-bot-token" aria-label="显示或隐藏 Token" aria-pressed="false">${ICON_EYE}</button>
+            </div>
+          </div>
+          <p class="x-suite-bot-help">在 TG 私聊 Bot 发送 /tagrule token 获取凭据，用于授权推送推文内容。</p>
+          <div class="x-suite-bot-error" data-bot-validation role="alert"></div>
+        </div>
       </div>
 
       <div class="x-suite-actions">
@@ -3043,20 +3533,109 @@
       else input.value = String(config[key] ?? '');
     }
 
+    const botSection = dialog.querySelector('[data-section="tg-bot-config"]');
+    const botUrlInput = dialog.querySelector('[data-bot-key="botBaseUrl"]');
+    const botTokenInput = dialog.querySelector('[data-bot-key="botToken"]');
+    const botStatusBadge = dialog.querySelector('[data-bot-status]');
+    const botUrlValidIcon = dialog.querySelector('[data-bot-url-valid]');
+    const botValidationEl = dialog.querySelector('[data-bot-validation]');
+    const toggleTokenBtn = dialog.querySelector('[data-action="toggle-bot-token"]');
+
+    const currentBotCfg = getBotConfig();
+    botUrlInput.value = currentBotCfg.botBaseUrl;
+    botTokenInput.value = currentBotCfg.botToken;
+
+    const clearBotValidation = () => {
+      botValidationEl.textContent = '';
+      botValidationEl.classList.remove('visible');
+      botUrlInput.removeAttribute('aria-invalid');
+      botTokenInput.removeAttribute('aria-invalid');
+    };
+
+    const showBotValidation = (message, field) => {
+      botValidationEl.textContent = message;
+      botValidationEl.classList.add('visible');
+      botUrlInput.setAttribute('aria-invalid', field === 'botBaseUrl' ? 'true' : 'false');
+      botTokenInput.setAttribute('aria-invalid', field === 'botToken' ? 'true' : 'false');
+    };
+
+    const syncBotUiState = () => {
+      const urlValid = isValidHttpsUrl(botUrlInput.value);
+      const tokenPresent = Boolean(botTokenInput.value.trim());
+      botUrlValidIcon.dataset.valid = urlValid ? '1' : '0';
+      const configured = urlValid && tokenPresent;
+      botStatusBadge.dataset.configured = configured ? '1' : '0';
+      botStatusBadge.textContent = configured ? '已配置' : '未配置';
+    };
+
+    const focusBotSection = (preferredField = null) => {
+      botSection?.classList.add('x-suite-bot-focused');
+      botSection?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+      const target =
+        preferredField === 'botToken'
+          ? botTokenInput
+          : preferredField === 'botBaseUrl'
+            ? botUrlInput
+            : botUrlInput.value.trim()
+              ? botTokenInput
+              : botUrlInput;
+      target?.focus?.();
+    };
+
+    syncBotUiState();
+
+    botUrlInput.addEventListener('input', () => {
+      clearBotValidation();
+      syncBotUiState();
+    });
+    botTokenInput.addEventListener('input', () => {
+      clearBotValidation();
+      syncBotUiState();
+    });
+
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeModal(false);
+      }
+    };
+
+    const closeModal = (saved = false) => {
+      document.removeEventListener('keydown', onKeyDown);
+      overlay.remove();
+      if (activeSettingsCleanup === closeModal) {
+        activeSettingsCleanup = null;
+      }
+      if (!resolved) {
+        resolved = true;
+        if (onBotConfigComplete) onBotConfigComplete(saved);
+      }
+    };
+
+    activeSettingsCleanup = closeModal;
+    document.addEventListener('keydown', onKeyDown);
+
     dialog.addEventListener('click', (e) => {
       const btn = e.target instanceof Element ? e.target.closest('button[data-action]') : null;
       if (!btn) return;
       const action = btn.dataset.action;
       if (action === 'close') {
-        overlay.remove();
+        closeModal(false);
+        return;
+      }
+      if (action === 'toggle-bot-token') {
+        const showing = botTokenInput.type === 'text';
+        botTokenInput.type = showing ? 'password' : 'text';
+        toggleTokenBtn.innerHTML = showing ? ICON_EYE : ICON_EYE_OFF;
+        toggleTokenBtn.setAttribute('aria-pressed', showing ? 'false' : 'true');
         return;
       }
       if (action === 'tg-cred') {
-        promptBotConfig();
+        focusBotSection();
         return;
       }
       if (action === 'grok') {
-        overlay.remove();
+        closeModal(false);
         openGrokTranslatorSettings();
         return;
       }
@@ -3065,18 +3644,27 @@
         return;
       }
       if (action === 'minimal-tune') {
-        overlay.remove();
+        closeModal(false);
         openMinimalReadingSettings();
         return;
       }
       if (action === 'reset') {
         saveConfig(DEFAULT_CONFIG);
         applyAllModules();
-        overlay.remove();
-        showToast('已恢复默认设置');
+        closeModal(false);
+        showToast('已恢复默认设置', { type: 'info' });
         return;
       }
       if (action === 'save') {
+        const botCheck = validateBotCredentials(botUrlInput.value, botTokenInput.value, {
+          requireConfigured: requireBotConfig,
+        });
+        if (!botCheck.valid) {
+          showBotValidation(botCheck.message, botCheck.field);
+          focusBotSection(botCheck.field);
+          return;
+        }
+
         const next = { ...config };
         for (const input of dialog.querySelectorAll('[data-key]')) {
           const key = input.dataset.key;
@@ -3094,19 +3682,27 @@
           }
         }
         saveConfig(next);
+        gmSet('botBaseUrl', botCheck.botBaseUrl);
+        gmSet('botToken', botCheck.botToken);
         applyAllModules();
-        overlay.remove();
-        showToast('设置已保存并立即生效');
+        closeModal(Boolean(botCheck.botBaseUrl && botCheck.botToken));
+        showToast(
+          requireBotConfig ? 'Bot 凭据已保存，正在推送推文...' : '设置已保存并立即生效',
+          { type: 'success' },
+        );
       }
     });
 
     overlay.addEventListener('click', (e) => {
-      if (e.target === overlay) overlay.remove();
+      if (e.target === overlay) closeModal(false);
     });
 
     overlay.appendChild(dialog);
     document.body.appendChild(overlay);
     syncMinimalSettings();
+    if (opts.focusBotConfig) {
+      focusBotSection(opts.focusField || null);
+    }
   }
 
   function openGrokTranslatorSettings() {
@@ -3165,8 +3761,8 @@
     window.dispatchEvent(new CustomEvent('x-minimal:open-settings'));
   }
 
-  gmMenu('⚙️ X 综合增强套件设置', openSettingsModal);
-  gmMenu('✈️ 配置镜屿 TG Bot 参数', promptBotConfig);
+  gmMenu('⚙️ X 综合增强套件设置', () => openSettingsModal());
+  gmMenu('✈️ 配置镜屿 TG Bot 参数', () => openSettingsModal({ focusBotConfig: true }));
   gmMenu('🌐 打开 Grok 翻译设置', openGrokTranslatorSettings);
   gmMenu('📖 切换极简阅读模式 (Alt+Shift+R)', toggleMinimalReadingMode);
   gmMenu('🎛️ 打开极简阅读设置 (Ctrl+K)', openMinimalReadingSettings);
