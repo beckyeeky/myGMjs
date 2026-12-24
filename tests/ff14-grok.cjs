@@ -126,8 +126,19 @@ test('FF14 default outputs are not retranslated on later mutations', async () =>
     } finally { f.dom.window.close(); }
 });
 
+test('FF14 translates Dawntrail/7.x terms and preserves longest-match precedence for Eureka', async () => {
+    const f = await fixture(modal('AF6 クレセントアイル コスモエクスプローラー エウレカウェポン エウレカ ボズヤ ニット帽 ヴァイパー ピクトマンサー'), false);
+    try {
+        assert.equal(
+            f.w.document.querySelector('label').textContent,
+            'AF6 新月岛 宇宙探索 Eureka 武器 优雷卡 博兹雅 针织帽 蝰蛇剑士 绘灵法师'
+        );
+    } finally { f.dom.window.close(); }
+});
+
 const url = 'https://x.com/i/api/2/grok/translation.json';
-function harness(fetchImpl, lang = 'ja') {
+const SETTINGS_KEY = 'x-grok-visible-translate-settings-v1';
+function harness(fetchImpl, lang = 'ja', storage) {
     function XHR() {}
     XHR.prototype.open = XHR.prototype.send = XHR.prototype.setRequestHeader = function () {};
     const calls = [];
@@ -135,11 +146,24 @@ function harness(fetchImpl, lang = 'ja') {
         calls.push({ input, init, receiver: this });
         return fetchImpl ? fetchImpl(input, init) : Promise.resolve({ ok: true });
     } };
-    vm.runInNewContext(grok, {
+    const context = {
         window: win, Request, XMLHttpRequest: XHR,
-        GM_getValue: () => lang, GM_registerMenuCommand() {},
         console: { log() {}, warn() {} }
-    });
+    };
+    if (baseline) {
+        context.GM_getValue = () => lang;
+        context.GM_registerMenuCommand = () => {};
+    } else if (storage !== null) {
+        context.localStorage = storage ?? {
+            getItem(key) {
+                return key === SETTINGS_KEY && lang != null
+                    ? JSON.stringify({ targetLang: lang })
+                    : null;
+            },
+            setItem() {}
+        };
+    }
+    vm.runInNewContext(grok, context);
     return { win, calls };
 }
 function request(body = '{"dst_lang":"en","text":"hello"}', extra = {}) {
@@ -237,4 +261,91 @@ test('Grok auto mode passes through translation requests untouched', async () =>
     assert.equal(h.calls.length, 1);
     assert.equal(h.calls[0].input, req);
     assert.equal(JSON.parse(await req.text()).dst_lang, 'en');
+});
+
+test('Grok missing, unavailable, throwing, or malformed localStorage falls back to auto', { skip: baseline }, async () => {
+    const cases = [
+        harness(undefined, null),
+        harness(undefined, undefined, null),
+        harness(undefined, undefined, { getItem: () => '', setItem() {} }),
+        harness(undefined, undefined, { getItem: () => '{invalid json', setItem() {} }),
+        harness(undefined, undefined, { getItem: () => '"ja"', setItem() {} }),
+        harness(undefined, undefined, { getItem: () => { throw new Error('storage blocked'); }, setItem() {} }),
+    ];
+    for (const h of cases) {
+        const req = request('{"dst_lang":"en","text":"hello"}');
+        await h.win.fetch(req);
+        assert.equal(h.calls.length, 1);
+        assert.equal(h.calls[0].input, req);
+        assert.equal(JSON.parse(await req.text()).dst_lang, 'en');
+    }
+});
+
+test('Grok x-web DOM scans article div[lang], extracts data-href ID, captures x.com/i/api headers, and does not bounce Show original', async () => {
+    if (baseline) return;
+    assert.match(grok, /\/\/ @grant\s+none/);
+    assert.match(grok, /\/\/ @author\s+llpgf \(original\); beckyeeky \(fork\)/);
+    assert.match(grok, /\/\/ @match\s+https:\/\/pro\.x\.com\/\*/);
+
+    const dom = new JSDOM(
+        `<!doctype html><html lang="zh-CN"><head></head><body>
+          <main>
+            <div role="link" data-href="/alice/status/9876543210">
+              <article id="xweb-post">
+                <div lang="en">Hello from the new x-web frontend</div>
+              </article>
+            </div>
+            <div role="link" data-href="/bob/status/1234567890">
+              <article id="native-original">
+                <div lang="en">Already natively translated and toggled back to original</div>
+                <button type="button">Show translation</button>
+              </article>
+            </div>
+          </main>
+        </body></html>`,
+        { url: 'https://x.com/home', runScripts: 'outside-only', pretendToBeVisual: true }
+    );
+    const w = dom.window;
+    try {
+        const fetchCalls = [];
+        w.fetch = async (input, init) => {
+            const u = typeof input === 'string' ? input : input.url;
+            fetchCalls.push({ url: u, init });
+            if (u.includes('/2/grok/translation.json')) {
+                return { ok: true, status: 200, text: async () => JSON.stringify({ result: { text: '来自新 x-web 前端的问候' } }) };
+            }
+            return { ok: true, status: 200, text: async () => '{}' };
+        };
+        let nativeShowClicks = 0;
+        w.document.querySelector('#native-original button').addEventListener('click', () => { nativeShowClicks++; });
+        w.IntersectionObserver = class MockIO {
+            constructor(cb) { this._cb = cb; }
+            observe(target) { this._cb([{ target, isIntersecting: true }]); }
+            unobserve() {}
+            disconnect() {}
+        };
+        w.eval(grok);
+
+        // Verify x.com/i/api header capture works in addition to api.x.com.
+        await w.fetch('https://x.com/i/api/graphql/abc/HomeTimeline', {
+            headers: { 'x-csrf-token': 'captured-x-csrf', authorization: 'Bearer custom-token' }
+        });
+
+        await new Promise(resolve => setTimeout(resolve, 60));
+
+        const xwebText = w.document.querySelector('#xweb-post div[lang]');
+        assert.equal(xwebText.dataset.xGrokTweetId, '9876543210');
+        assert.equal(xwebText.dataset.xGrokState, 'done');
+        assert.equal(xwebText.textContent, '来自新 x-web 前端的问候');
+
+        const tlCall = fetchCalls.find(c => c.url.includes('/2/grok/translation.json'));
+        assert.ok(tlCall);
+        assert.equal(JSON.parse(tlCall.init.body).id, '9876543210');
+
+        // Native post showing "Show translation" after user clicked "Show original" must NOT be re-clicked or overwritten.
+        assert.equal(nativeShowClicks, 0);
+        assert.equal(w.document.querySelector('#native-original div[lang]').dataset.xGrokState, 'skip');
+    } finally {
+        dom.window.close();
+    }
 });
