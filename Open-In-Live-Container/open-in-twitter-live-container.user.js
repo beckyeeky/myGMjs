@@ -1,9 +1,13 @@
 // ==UserScript==
 // @name         Open X(Twitter) App Live Container (Improved)
-// @version      1.1.1
+// @version      1.1.2
 // @author       nathandaven (improved by beckyeeky)
 // @match        *://x.com/*
+// @match        *://www.x.com/*
+// @match        *://mobile.x.com/*
 // @match        *://twitter.com/*
+// @match        *://www.twitter.com/*
+// @match        *://mobile.twitter.com/*
 // @run-at       document-start
 // @downloadURL  https://github.com/beckyeeky/Open-In-Live-Container/raw/main/open-in-twitter-live-container.user.js
 // @updateURL    https://github.com/beckyeeky/Open-In-Live-Container/raw/main/open-in-twitter-live-container.user.js
@@ -22,10 +26,14 @@
  * 6. 添加 @run-at document-start 优化加载时机
  */
 
-// 编码字符串为 base64 (修复: 使用标准 API)
+// 编码字符串为 base64 (标准 UTF-8 转二进制字符串，兼容非 ASCII 字符)
 function utf8_to_b64(str) {
   try {
-    return window.btoa(decodeURIComponent(encodeURIComponent(str)));
+    if (!str) return null;
+    const binary = encodeURIComponent(str).replace(/%([0-9A-F]{2})/g, (_, p1) =>
+      String.fromCharCode(parseInt(p1, 16))
+    );
+    return window.btoa(binary);
   } catch (e) {
     console.error('[OpenInTwitterX] Base64 encoding failed:', e);
     return null;
@@ -80,7 +88,7 @@ function openInTwitterX() {
         const conversationId = match[1];
         targetUrl = `twitter://messages?id=${conversationId}`;
       }
-    } else if (/^\/(?:[^/]+\/status|i\/web\/status)\/\d+(?:\/(?:photo|video)\/\d+)?\/?$/.test(currentPath)) {
+    } else if (/^\/(?:[^/]+\/status|i\/(?:web\/)?status)\/\d+(?:\/(?:photo|video)\/\d+)?\/?$/.test(currentPath)) {
       const match = currentPath.match(/\/status\/(\d+)/);
       if (match) {
         const statusId = match[1];
@@ -131,7 +139,11 @@ function openInTwitterX() {
       if (match) {
         const screenName = match[1];
         // 排除已知非用户路径
-        const reservedPaths = ['home', 'explore', 'messages', 'compose', 'intent', 'search', 'settings', 'notifications'];
+        const reservedPaths = [
+          'home', 'explore', 'messages', 'compose', 'intent', 'search',
+          'settings', 'notifications', 'login', 'signup', 'logout',
+          'tos', 'privacy', 'jobs', 'grok', 'lists', 'bookmarks', 'communities'
+        ];
         if (!reservedPaths.includes(screenName.toLowerCase())) {
           targetUrl = `twitter://user?screen_name=${encodeURIComponent(screenName)}`;
         }

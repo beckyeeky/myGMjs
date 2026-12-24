@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Open in Instagram Live Container (Improved)
-// @version      1.1.0
+// @version      1.1.1
 // @author       nathandaven (improved by beckyeeky)
 // @match        *://*.instagram.com/*
 // @run-at       document-start
@@ -17,11 +17,14 @@
  * 4. 添加 SPA 路由监听
  */
 
-// 编码字符串为 base64 (修复: 使用标准 API)
+// 编码字符串为 base64 (标准 UTF-8 转二进制字符串，兼容非 ASCII 字符)
 function utf8_to_b64(str) {
   try {
     if (!str) return null;
-    return window.btoa(decodeURIComponent(encodeURIComponent(str)));
+    const binary = encodeURIComponent(str).replace(/%([0-9A-F]{2})/g, (_, p1) =>
+      String.fromCharCode(parseInt(p1, 16))
+    );
+    return window.btoa(binary);
   } catch (e) {
     console.error('[OpenInInstagram] Base64 encoding failed:', e);
     return null;
@@ -30,6 +33,12 @@ function utf8_to_b64(str) {
 
 function openInInstagram() {
   try {
+    const pathname = window.location.pathname;
+    // 排除登录与验证页，避免循环跳转
+    if (pathname.startsWith("/accounts/") || pathname.startsWith("/challenge/")) {
+      return;
+    }
+
     // 获取 meta 标签中的 iOS URL
     const metaTag = document.querySelector('[property="al:ios:url"]');
     let iosUrl = metaTag?.getAttribute("content");
