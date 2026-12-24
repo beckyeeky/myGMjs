@@ -1012,8 +1012,13 @@ ${body}
   // ===============================================================
   //  UI: 样式（与 Gemini 脚本布局一致，Grok 橙色强调）
   // ===============================================================
+  let styleEl = null;
   const injectStyles = () => {
     if (isDisabledRoute() || document.getElementById('gxc-styles')) return;
+    if (styleEl) {
+      if (!styleEl.isConnected) (document.head || document.documentElement).appendChild(styleEl);
+      return;
+    }
     const css = `
       .gxc-bar, .gxc-toast, .gxc-progress, .gxc-overlay,
       .gxc-bar[data-theme="dark"], .gxc-toast[data-theme="dark"], .gxc-progress[data-theme="dark"], .gxc-overlay[data-theme="dark"] {
@@ -1247,10 +1252,10 @@ ${body}
       @keyframes gxcFadeIn { from { opacity: 0; } to { opacity: 1; } }
       @keyframes gxcModalIn { from { opacity: 0; transform: scale(0.95) translateY(-10px); } to { opacity: 1; transform: scale(1) translateY(0); } }
     `;
-    const style = document.createElement('style');
-    style.id = 'gxc-styles';
-    style.textContent = css;
-    (document.head || document.documentElement).appendChild(style);
+    styleEl = document.createElement('style');
+    styleEl.id = 'gxc-styles';
+    styleEl.textContent = css;
+    (document.head || document.documentElement).appendChild(styleEl);
   };
 
   // ===============================================================
@@ -1414,7 +1419,8 @@ ${body}
   let btnBar = null, barPanel = null, handleBtn = null, toggleBtn = null;
   let copyBtn = null, dlBtn = null, formatSelect = null;
   let hoverExpanded = false, isPointerInside = false, isFocusInside = false;
-  let busyCount = 0, hideTimer = null, keepAliveStarted = false;
+  let busyCount = 0, hideTimer = null;
+  let keepAliveTimer = null, visibilityListenerAdded = false, routeHooksInstalled = false;
 
   const clearHideTimer = () => {
     if (hideTimer) {
@@ -1988,31 +1994,92 @@ ${body}
     if (location.href === lastUrl) return;
     lastUrl = location.href;
     syncRouteState();
-    if (!isDisabledRoute()) {
-      setTimeout(() => { syncRouteState(); }, 1500);
+    if (!isDisabledRoute() && !document.hidden) {
+      setTimeout(() => {
+        if (typeof document === 'undefined' || document.hidden) return;
+        syncRouteState();
+      }, 1500);
     }
   };
 
+  const stopKeepAlive = () => {
+    if (keepAliveTimer !== null) {
+      clearInterval(keepAliveTimer);
+      keepAliveTimer = null;
+    }
+  };
+
+  const keepAliveTick = () => {
+    if (typeof document === 'undefined' || typeof location === 'undefined') return;
+    if (document.hidden) {
+      stopKeepAlive();
+      return;
+    }
+    lastUrl = location.href;
+    if (isDisabledRoute()) {
+      unmountUI();
+      return;
+    }
+    if (!initialized) return;
+    injectStyles();
+    if ((!btnBar || !btnBar.isConnected) && document.body) {
+      btnBar = null; barPanel = null; handleBtn = null; toggleBtn = null;
+      copyBtn = null; dlBtn = null; formatSelect = null;
+      createButtonBar();
+    }
+  };
+
+  const ensureKeepAlive = () => {
+    if (typeof document === 'undefined' || document.hidden || keepAliveTimer !== null) return;
+    keepAliveTimer = setInterval(keepAliveTick, 3000);
+  };
+
+  const onVisibilityChange = () => {
+    if (typeof document === 'undefined' || typeof location === 'undefined') return;
+    if (document.hidden) {
+      stopKeepAlive();
+      return;
+    }
+    lastUrl = location.href;
+    syncRouteState();
+    ensureKeepAlive();
+  };
+
   const startKeepAlive = () => {
-    if (keepAliveStarted) return;
-    keepAliveStarted = true;
-    setInterval(() => {
-      if (typeof document === 'undefined' || typeof location === 'undefined') return;
-      lastUrl = location.href;
-      if (isDisabledRoute()) {
-        unmountUI();
-        return;
+    if (!visibilityListenerAdded) {
+      visibilityListenerAdded = true;
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
+    ensureKeepAlive();
+  };
+
+  const installRouteHooks = () => {
+    if (routeHooksInstalled) return;
+    routeHooksInstalled = true;
+    const pageWin = (typeof unsafeWindow !== 'undefined' && unsafeWindow) ? unsafeWindow : window;
+    pageWin.addEventListener('popstate', onRouteChange);
+    pageWin.addEventListener('hashchange', onRouteChange);
+    if (pageWin !== window) {
+      window.addEventListener('popstate', onRouteChange);
+      window.addEventListener('hashchange', onRouteChange);
+    }
+    try {
+      const hist = pageWin.history;
+      if (!hist) return;
+      for (const method of ['pushState', 'replaceState']) {
+        try {
+          const orig = hist[method];
+          if (typeof orig !== 'function' || orig.__gxcHistoryWrapped) continue;
+          const wrapped = function (...args) {
+            const res = orig.apply(this, args);
+            try { onRouteChange(); } catch { /* ignore */ }
+            return res;
+          };
+          wrapped.__gxcHistoryWrapped = true;
+          hist[method] = wrapped;
+        } catch { /* read-only history method */ }
       }
-      if (initialized) {
-        injectStyles();
-        if ((!btnBar || !btnBar.isConnected) && document.body) {
-          btnBar = null; barPanel = null; handleBtn = null; toggleBtn = null;
-          copyBtn = null; dlBtn = null; formatSelect = null;
-          createButtonBar();
-        }
-        applyTheme();
-      }
-    }, 3000);
+    } catch { /* read-only history in restricted host environments */ }
   };
 
   const init = () => {
@@ -2027,8 +2094,7 @@ ${body}
     startThemeWatcher();
     startKeepAlive();
     document.addEventListener('keydown', onKeyDown);
-    window.addEventListener('popstate', onRouteChange);
-    window.addEventListener('hashchange', onRouteChange);
+    installRouteHooks();
     if (syncRouteState()) {
       log('Ready ✓ — Ctrl+Shift+C=Copy, Ctrl+Shift+S=Save');
     } else {
@@ -2041,11 +2107,5 @@ ${body}
   } else {
     window.addEventListener('load', () => setTimeout(init, 500));
   }
-
-  // SPA 路由变化后同步按钮栏
-  new MutationObserver(() => {
-    if (typeof document === 'undefined' || typeof window === 'undefined' || typeof location === 'undefined') return;
-    onRouteChange();
-  }).observe(document.documentElement, { childList: true, subtree: true });
 
 })();
