@@ -204,11 +204,11 @@ async function setupWaterfallTg(html, {gmStore = {}, xhrHandler = null, innerWid
   const w = dom.window;
   if (innerWidth) Object.defineProperty(w, 'innerWidth', {configurable: true, value: innerWidth});
   const store = new Map(Object.entries(gmStore));
-  const xhrCalls = [], calls = [];
+  const xhrCalls = [], calls = [], links = [];
   w.GM_getValue = (key, fallback) => (store.has(key) ? store.get(key) : fallback);
   w.GM_setValue = (key, value) => store.set(key, value);
   w.GM_registerMenuCommand = () => {};
-  w.GM_openInTab = () => {};
+  w.GM_openInTab = href => links.push(href);
   w.GM_xmlhttpRequest = opts => {
     xhrCalls.push(opts);
     if (xhrHandler) xhrHandler(opts);
@@ -218,7 +218,7 @@ async function setupWaterfallTg(html, {gmStore = {}, xhrHandler = null, innerWid
   w.eval(source);
   await tick();
   (w.document.querySelector('#minis-x-waterfall-host')?.shadowRoot || w.document).querySelector('#minis-x-waterfall-button').click();
-  return {w, store, xhrCalls, calls, close: () => w.close()};
+  return {w, store, xhrCalls, calls, links, close: () => w.close()};
 }
 
 const tgTests = [
@@ -510,6 +510,224 @@ const stitchTests = [
   }
 ];
 
+const photoAt = (user, id, idx, name, extraLinkAttr = '') =>
+  `<a href="/${user}/status/${id}/photo/${idx}"${extraLinkAttr}><div data-testid="tweetPhoto">${media(name)}</div></a>`;
+
+const lightboxTests = [
+  {
+    name: 'clicking multi-photo tile opens Shadow DOM lightbox at exact photo with name=orig and preserves gallery scrollTop without rebuilding tiles',
+    html: article('alice', '11111', photoAt('alice', '11111', 1, 'A1'))
+      + article('bob', '22222', [1, 2, 3, 4].map(i => photoAt('bob', '22222', i, 'B' + i)).join('')),
+    opts: {innerWidth: 1400},
+    async check(e) {
+      const root = uiRoot(e);
+      const viewport = root.querySelector('#minis-x-waterfall-viewport');
+      viewport.scrollTop = 240;
+      const cards = [...root.querySelectorAll('.minis-x-waterfall-card')];
+      const bobTiles = [...cards[1].querySelectorAll('.minis-x-waterfall-tile')];
+      assert.equal(bobTiles.length, 4);
+      const tile3 = bobTiles[2];
+      tile3.click();
+
+      const lb = root.querySelector('#minis-x-waterfall-lightbox');
+      assert.ok(lb);
+      assert.equal(lb.classList.contains('open'), true);
+      assert.equal(lb.getAttribute('aria-hidden'), 'false');
+      assert.equal(lb.querySelector('.minis-x-waterfall-lb-img').src, 'https://pbs.twimg.com/media/B3?format=jpg&name=orig');
+      assert.equal(lb.querySelector('.minis-x-waterfall-lb-counter-tweet').textContent, '3 / 4');
+      assert.equal(lb.querySelector('.minis-x-waterfall-lb-counter-total').textContent, '4 / 5');
+      assert.equal(viewport.scrollTop, 240);
+      assert.equal(cards[1].querySelectorAll('.minis-x-waterfall-tile')[2], tile3);
+
+      lb.querySelector('.minis-x-waterfall-lb-open').click();
+      assert.deepEqual(e.links, ['https://x.com/bob/status/22222/photo/3']);
+    }
+  },
+  {
+    name: 'lightbox prefers data-x-orig-image-url and falls back to photo.src (name=large) on image load error',
+    html: article('bob', '22222',
+      photoAt('bob', '22222', 1, 'ORIG1', ' data-x-orig-image-url="https://pbs.twimg.com/media/ORIG1?format=png&name=4096x4096"')
+      + photoAt('bob', '22222', 2, 'ORIG2')
+    ),
+    async check(e) {
+      const root = uiRoot(e);
+      const tiles = [...root.querySelectorAll('.minis-x-waterfall-tile')];
+      tiles[0].click();
+      const lbImg = root.querySelector('.minis-x-waterfall-lb-img');
+      assert.equal(lbImg.src, 'https://pbs.twimg.com/media/ORIG1?format=png&name=4096x4096');
+
+      lbImg.dispatchEvent(new e.w.Event('error'));
+      assert.equal(lbImg.src, 'https://pbs.twimg.com/media/ORIG1?format=jpg&name=large');
+
+      // Second error must not loop or blank out src
+      lbImg.dispatchEvent(new e.w.Event('error'));
+      assert.equal(lbImg.src, 'https://pbs.twimg.com/media/ORIG1?format=jpg&name=large');
+
+      // Stepping to photo 2 without data-x-orig-image-url uses name=orig and falls back on error
+      root.querySelector('.minis-x-waterfall-lb-next').click();
+      assert.equal(lbImg.src, 'https://pbs.twimg.com/media/ORIG2?format=jpg&name=orig');
+      lbImg.dispatchEvent(new e.w.Event('error'));
+      assert.equal(lbImg.src, 'https://pbs.twimg.com/media/ORIG2?format=jpg&name=large');
+    }
+  },
+  {
+    name: 'ArrowRight, ArrowLeft, buttons, and touch swipes step across tweets and update counters and permalink',
+    html: article('alice', '11111', photoAt('alice', '11111', 1, 'A1'))
+      + article('bob', '22222', photoAt('bob', '22222', 1, 'B1') + photoAt('bob', '22222', 2, 'B2')),
+    async check(e) {
+      const root = uiRoot(e);
+      const tiles = [...root.querySelectorAll('.minis-x-waterfall-tile')];
+      tiles[0].click();
+      const lb = root.querySelector('#minis-x-waterfall-lightbox');
+      const lbImg = lb.querySelector('.minis-x-waterfall-lb-img');
+      const tweetCounter = lb.querySelector('.minis-x-waterfall-lb-counter-tweet');
+      const totalCounter = lb.querySelector('.minis-x-waterfall-lb-counter-total');
+      const stage = lb.querySelector('.minis-x-waterfall-lb-stage');
+
+      assert.equal(tweetCounter.textContent, '1 / 1');
+      assert.equal(totalCounter.textContent, '1 / 3');
+      assert.equal(lb.querySelector('.minis-x-waterfall-lb-prev').disabled, true);
+
+      e.w.dispatchEvent(new e.w.KeyboardEvent('keydown', {key: 'ArrowRight', bubbles: true, cancelable: true}));
+      assert.equal(lbImg.src, 'https://pbs.twimg.com/media/B1?format=jpg&name=orig');
+      assert.equal(tweetCounter.textContent, '1 / 2');
+      assert.equal(totalCounter.textContent, '2 / 3');
+
+      // Horizontal touch swipe left -> next photo (B2)
+      const touchStart = new e.w.Event('touchstart', {bubbles: true});
+      touchStart.touches = [{clientX: 260, clientY: 300}];
+      stage.dispatchEvent(touchStart);
+      const touchEnd = new e.w.Event('touchend', {bubbles: true});
+      touchEnd.changedTouches = [{clientX: 120, clientY: 305}];
+      stage.dispatchEvent(touchEnd);
+      assert.equal(lbImg.src, 'https://pbs.twimg.com/media/B2?format=jpg&name=orig');
+      assert.equal(tweetCounter.textContent, '2 / 2');
+      assert.equal(totalCounter.textContent, '3 / 3');
+      assert.equal(lb.querySelector('.minis-x-waterfall-lb-next').disabled, true);
+
+      // O shortcut opens exact photo 2 permalink
+      e.w.dispatchEvent(new e.w.KeyboardEvent('keydown', {key: 'o', bubbles: true, cancelable: true}));
+      assert.deepEqual(e.links, ['https://x.com/bob/status/22222/photo/2']);
+
+      // ArrowLeft returns to B1
+      e.w.dispatchEvent(new e.w.KeyboardEvent('keydown', {key: 'ArrowLeft', bubbles: true, cancelable: true}));
+      assert.equal(lbImg.src, 'https://pbs.twimg.com/media/B1?format=jpg&name=orig');
+      assert.equal(tweetCounter.textContent, '1 / 2');
+    }
+  },
+  {
+    name: 'layered Escape closes lightbox first and restores focus to triggering tile, second Escape closes gallery',
+    html: article('bob', '22222', photoAt('bob', '22222', 1, 'B1') + photoAt('bob', '22222', 2, 'B2')),
+    async check(e) {
+      const root = uiRoot(e);
+      const panel = root.querySelector('#minis-x-waterfall-panel');
+      const lb = root.querySelector('#minis-x-waterfall-lightbox');
+      const tiles = [...root.querySelectorAll('.minis-x-waterfall-tile')];
+      tiles[1].click();
+      assert.equal(lb.classList.contains('open'), true);
+      assert.equal(panel.classList.contains('open'), true);
+
+      e.w.dispatchEvent(new e.w.KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}));
+      assert.equal(lb.classList.contains('open'), false);
+      assert.equal(panel.classList.contains('open'), true);
+      assert.equal(root.activeElement, tiles[1]);
+
+      e.w.dispatchEvent(new e.w.KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}));
+      assert.equal(panel.classList.contains('open'), false);
+    }
+  },
+  {
+    name: 'zoom toggles via Z, Space, button, and image click, and blocks lightbox keys from reaching X unless input is focused',
+    html: article('bob', '22222', photoAt('bob', '22222', 1, 'B1') + photoAt('bob', '22222', 2, 'B2')),
+    async check(e) {
+      const root = uiRoot(e);
+      const lb = root.querySelector('#minis-x-waterfall-lightbox');
+      const zoomBtn = lb.querySelector('.minis-x-waterfall-lb-zoom');
+      const lbImg = lb.querySelector('.minis-x-waterfall-lb-img');
+      const leakedKeys = [];
+      e.w.document.addEventListener('keydown', ev => leakedKeys.push(ev.key));
+
+      root.querySelector('.minis-x-waterfall-tile').click();
+      assert.equal(lb.classList.contains('is-zoomed'), false);
+
+      e.w.document.dispatchEvent(new e.w.KeyboardEvent('keydown', {key: 'z', bubbles: true, cancelable: true}));
+      assert.equal(lb.classList.contains('is-zoomed'), true);
+      assert.equal(zoomBtn.getAttribute('aria-pressed'), 'true');
+      assert.deepEqual(leakedKeys, []);
+
+      e.w.document.dispatchEvent(new e.w.KeyboardEvent('keydown', {key: ' ', code: 'Space', bubbles: true, cancelable: true}));
+      assert.equal(lb.classList.contains('is-zoomed'), false);
+      assert.deepEqual(leakedKeys, []);
+
+      lbImg.click();
+      assert.equal(lb.classList.contains('is-zoomed'), true);
+      zoomBtn.click();
+      assert.equal(lb.classList.contains('is-zoomed'), false);
+
+      // Editable input ignores lightbox shortcuts
+      const input = e.w.document.createElement('input');
+      e.w.document.body.append(input);
+      input.focus();
+      input.dispatchEvent(new e.w.KeyboardEvent('keydown', {key: 'z', bubbles: true, cancelable: true}));
+      assert.equal(lb.classList.contains('is-zoomed'), false);
+      assert.deepEqual(leakedKeys, ['z']);
+    }
+  },
+  {
+    name: 'liking (via L or button) and sending to Telegram from lightbox stay synced with underlying grid card',
+    html: article('bob', '22222', photoAt('bob', '22222', 1, 'B1') + photoAt('bob', '22222', 2, 'B2')),
+    opts: {
+      adapter: () => ({ok: true}),
+      gmStore: {botBaseUrl: 'https://bot.example', botToken: 'tok-123'},
+      xhrHandler: req => req.onload({status: 200, responseText: 'ok'})
+    },
+    async check(e) {
+      const root = uiRoot(e);
+      const gridCard = card(e);
+      const gridLike = gridCard.querySelector('.minis-x-waterfall-like');
+      const gridTg = gridCard.querySelector('.minis-x-waterfall-tg');
+      root.querySelector('.minis-x-waterfall-tile').click();
+
+      const lbLike = root.querySelector('.minis-x-waterfall-lb-like');
+      const lbTg = root.querySelector('.minis-x-waterfall-lb-tg');
+
+      e.w.dispatchEvent(new e.w.KeyboardEvent('keydown', {key: 'l', bubbles: true, cancelable: true}));
+      await tick();
+      assert.deepEqual(e.calls, ['22222']);
+      assert.equal(lbLike.classList.contains('active'), true);
+      assert.equal(gridLike.classList.contains('active'), true);
+      assert.equal(gridLike.textContent, '♥');
+
+      lbTg.click();
+      await new Promise(resolve => setTimeout(resolve, 20));
+      assert.equal(e.xhrCalls.length, 1);
+      assert.equal(lbTg.classList.contains('done'), true);
+      assert.equal(gridTg.classList.contains('done'), true);
+    }
+  },
+  {
+    name: 'carousel card external link button opens the active scrolled photo permalink',
+    html: `<article id="wide">${permalink('bob', '22222')}${[1, 2, 3, 4].map(i => `<div style="aspect-ratio: 16 / 9;">${photoAt('bob', '22222', i, 'W' + i)}</div>`).join('')}</article>`,
+    opts: {innerWidth: 390},
+    async check(e) {
+      const c = card(e);
+      assert.equal(c.classList.contains('is-carousel'), true);
+      const strip = c.querySelector('.minis-x-waterfall-strip');
+      const tiles = [...c.querySelectorAll('.minis-x-waterfall-tile')];
+      Object.defineProperty(strip, 'clientWidth', {configurable: true, value: 360});
+      Object.defineProperty(strip, 'scrollWidth', {configurable: true, value: 1440});
+      tiles.forEach((t, idx) => Object.defineProperty(t, 'offsetLeft', {configurable: true, value: idx * 360}));
+
+      strip.scrollLeft = 720;
+      strip.dispatchEvent(new e.w.Event('scroll'));
+      assert.equal(c.querySelector('.minis-x-waterfall-badge').textContent, '3 / 4');
+
+      c.querySelector('.minis-x-waterfall-tag').click();
+      assert.deepEqual(e.links, ['https://x.com/bob/status/22222/photo/3']);
+    }
+  }
+];
+
 (async () => {
   let passed = 0, failed = 0;
   for (const file of files) for (const t of tests) {
@@ -519,7 +737,7 @@ const stitchTests = [
     finally { e?.close(); }
   }
   if (!baseline) {
-    for (const t of [...tgTests, ...stitchTests]) {
+    for (const t of [...tgTests, ...stitchTests, ...lightboxTests]) {
       let e;
       try { e = await setupWaterfallTg(t.html, t.opts); await t.check(e); passed++; console.log(`PASS X Image Waterfall.user.js: ${t.name}`); }
       catch (error) { failed++; console.log(`FAIL X Image Waterfall.user.js: ${t.name}\n${error.stack}`); }
