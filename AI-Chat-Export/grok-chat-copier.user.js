@@ -2,7 +2,7 @@
 // @name         Grok Chat Copier - 一键复制对话
 // @name:zh-CN   Grok 对话一键复制助手
 // @namespace    https://github.com/beckyeeky/AI-Chat-Export
-// @version      1.2.0
+// @version      1.3.0
 // @author       AI-Chat-Export
 // @description  Export Grok conversations as Markdown/HTML/JSON/TXT/PNG. Auto-scroll, LaTeX, code blocks, tables, settings, preview.
 // @description:zh-CN 一键导出 Grok 对话为 Markdown/HTML/JSON/TXT/截图，支持设置/预览/自动滚动
@@ -40,6 +40,10 @@
   const MAX_SCROLL      = 100;
   const STABLE_NEEDED   = 3;
   const STORE_PREFIX    = 'gxc_';
+  const MAX_SCREENSHOT_DIMENSION  = 16000;
+  const MAX_CANVAS_AREA           = 100000000;
+  const SCREENSHOT_DOWNLOAD_DELAY = 300;
+  const IMG_CORS_TIMEOUT          = 3000;
 
   // ===============================================================
   //  设置存储 (GM_getValue / GM_setValue)
@@ -694,52 +698,407 @@ ${body}
   };
 
   // ===============================================================
-  //  截图 (PNG)
+  //  截图 (PNG) — 分段捕获 / 历史加载 / CORS 占位 / 安全清理
   // ===============================================================
+  let screenshotInProgress = false;
+
+  const isExporterUiNode = (node) => Boolean(
+    node && node.classList && (
+      node.classList.contains('gxc-bar') ||
+      node.classList.contains('gxc-toast') ||
+      node.classList.contains('gxc-progress') ||
+      node.classList.contains('gxc-overlay')
+    )
+  );
+
+  const computeScreenshotLimits = (targetWidth) => {
+    const baseScale = Math.max(1, Number(window.devicePixelRatio) || 1);
+    const safeWidth = Math.max(1, Number(targetWidth) || 0);
+    const scale = Math.min(baseScale, MAX_SCREENSHOT_DIMENSION / safeWidth);
+    const maxHeightByDim = Math.floor(MAX_SCREENSHOT_DIMENSION / scale);
+    const scaledWidth = Math.max(1, Math.ceil(safeWidth * scale));
+    const maxHeightByArea = Math.floor(MAX_CANVAS_AREA / (scaledWidth * scale));
+    const maxPartCssHeight = Math.max(1, Math.min(maxHeightByDim, maxHeightByArea));
+    return { scale, maxPartCssHeight };
+  };
+
+  const measureElementRect = (el) => {
+    try {
+      const r = el.getBoundingClientRect();
+      return {
+        top: Number(r.top) || 0,
+        bottom: Number(r.bottom) || 0,
+        width: Number(r.width) || 0,
+        height: Number(r.height) || 0,
+      };
+    } catch {
+      return { top: 0, bottom: 0, width: 0, height: 0 };
+    }
+  };
+
+  const measureTurnSpans = (target, targetHeight) => {
+    const turns = findTurns();
+    if (!turns.length) return [];
+    const targetRect = measureElementRect(target);
+    const spans = [];
+
+    for (const turn of turns) {
+      const nodes = [];
+      if (turn.userEl && target.contains(turn.userEl)) nodes.push(turn.userEl);
+      if (turn.modelEl && target.contains(turn.modelEl)) nodes.push(turn.modelEl);
+      if (!nodes.length) continue;
+
+      let top = Infinity;
+      let bottom = -Infinity;
+      for (const n of nodes) {
+        const r = measureElementRect(n);
+        const relTop = r.top - targetRect.top;
+        const relBottom = r.bottom - targetRect.top;
+        if (relBottom > relTop) {
+          if (relTop < top) top = relTop;
+          if (relBottom > bottom) bottom = relBottom;
+        }
+      }
+      if (!Number.isFinite(top) || !Number.isFinite(bottom) || bottom <= top) continue;
+
+      const clampedTop = Math.max(0, top);
+      const clampedBottom = targetHeight > 0 ? Math.min(targetHeight, bottom) : bottom;
+      if (clampedBottom > clampedTop) {
+        spans.push({ top: clampedTop, bottom: clampedBottom, height: clampedBottom - clampedTop });
+      }
+    }
+
+    spans.sort((a, b) => a.top - b.top || a.bottom - b.bottom);
+    return spans;
+  };
+
+  const sliceRange = (startY, endY, maxHeight) => {
+    const out = [];
+    let y = startY;
+    while (y < endY) {
+      const h = Math.min(maxHeight, endY - y);
+      if (h <= 0) break;
+      out.push({ y, height: h, fullTarget: false });
+      y += h;
+    }
+    return out;
+  };
+
+  const planScreenshotParts = (target, targetHeight, maxPartCssHeight) => {
+    if (targetHeight <= 0 || targetHeight <= maxPartCssHeight) {
+      return [{ y: 0, height: targetHeight, fullTarget: true }];
+    }
+
+    const spans = measureTurnSpans(target, targetHeight);
+    if (!spans.length) {
+      return sliceRange(0, targetHeight, maxPartCssHeight);
+    }
+
+    const parts = [];
+    let partStart = null;
+    let partEnd = null;
+
+    const flushPart = () => {
+      if (partStart !== null && partEnd !== null && partEnd > partStart) {
+        parts.push({ y: partStart, height: partEnd - partStart, fullTarget: false });
+      }
+      partStart = null;
+      partEnd = null;
+    };
+
+    for (const span of spans) {
+      if (span.height > maxPartCssHeight) {
+        flushPart();
+        parts.push(...sliceRange(span.top, span.bottom, maxPartCssHeight));
+        continue;
+      }
+
+      if (partStart === null) {
+        partStart = span.top;
+        partEnd = span.bottom;
+        continue;
+      }
+
+      const candidateEnd = Math.max(partEnd, span.bottom);
+      if (candidateEnd - partStart <= maxPartCssHeight) {
+        partEnd = candidateEnd;
+      } else {
+        flushPart();
+        partStart = span.top;
+        partEnd = span.bottom;
+      }
+    }
+    flushPart();
+
+    return parts.length ? parts : sliceRange(0, targetHeight, maxPartCssHeight);
+  };
+
+  const probeCrossOriginImage = (href, urlCache) => {
+    if (urlCache.has(href)) return urlCache.get(href);
+    const p = new Promise((resolve) => {
+      let settled = false;
+      const done = (ok) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(ok);
+      };
+      const timer = setTimeout(() => done(false), IMG_CORS_TIMEOUT);
+      try {
+        const probe = new Image();
+        probe.crossOrigin = 'anonymous';
+        probe.onload = () => {
+          try {
+            const c = document.createElement('canvas');
+            c.width = 1;
+            c.height = 1;
+            let ctx = null;
+            try { ctx = c.getContext('2d'); } catch { ctx = null; }
+            if (ctx) {
+              ctx.drawImage(probe, 0, 0, 1, 1);
+              c.toDataURL('image/png');
+            }
+            done(true);
+          } catch {
+            done(false);
+          }
+        };
+        probe.onerror = () => done(false);
+        probe.src = href;
+      } catch {
+        done(false);
+      }
+    });
+    urlCache.set(href, p);
+    return p;
+  };
+
+  const collectBlockedImages = async (target) => {
+    const imgs = Array.from(target.querySelectorAll('img'));
+    const blockedIndices = new Set();
+    const blockedSrcs = new Set();
+    if (!imgs.length) return { blockedIndices, blockedSrcs };
+
+    const urlCache = new Map();
+    await Promise.all(imgs.map(async (img, idx) => {
+      const rawSrc = (img.currentSrc || img.getAttribute('src') || '').trim();
+      if (!rawSrc) {
+        blockedIndices.add(idx);
+        return;
+      }
+      if (/^(?:data|blob):/i.test(rawSrc)) {
+        if (img.complete && img.naturalWidth === 0) {
+          blockedIndices.add(idx);
+          blockedSrcs.add(rawSrc);
+        }
+        return;
+      }
+      let parsed = null;
+      try { parsed = new URL(rawSrc, window.location.href); } catch { /* invalid URL */ }
+      if (!parsed) {
+        blockedIndices.add(idx);
+        blockedSrcs.add(rawSrc);
+        return;
+      }
+      if (parsed.origin === window.location.origin) {
+        if (img.complete && img.naturalWidth === 0) {
+          blockedIndices.add(idx);
+          blockedSrcs.add(rawSrc);
+        }
+        return;
+      }
+      const ok = await probeCrossOriginImage(parsed.href, urlCache);
+      if (!ok) {
+        blockedIndices.add(idx);
+        blockedSrcs.add(rawSrc);
+        blockedSrcs.add(parsed.href);
+      }
+    }));
+
+    return { blockedIndices, blockedSrcs };
+  };
+
+  const replaceBlockedImagesInClone = (clonedDoc, clonedTarget, blockedInfo) => {
+    if (!clonedDoc || !blockedInfo) return;
+    const { blockedIndices, blockedSrcs } = blockedInfo;
+    if (!blockedIndices.size && !blockedSrcs.size) return;
+
+    const root = clonedTarget || clonedDoc.body || clonedDoc;
+    const clonedImgs = Array.from(root.querySelectorAll('img'));
+    clonedImgs.forEach((img, idx) => {
+      const rawSrc = (img.getAttribute('src') || img.currentSrc || '').trim();
+      const isBlocked = blockedIndices.has(idx) || (rawSrc && blockedSrcs.has(rawSrc));
+      if (!isBlocked) return;
+
+      const alt = (img.getAttribute('alt') || '').trim();
+      const rect = measureElementRect(img);
+      const w = Math.max(140, Math.round(rect.width || Number(img.getAttribute('width')) || 0));
+      const h = Math.max(48, Math.round(rect.height || Number(img.getAttribute('height')) || 0));
+
+      const placeholder = clonedDoc.createElement('div');
+      placeholder.className = 'gxc-img-placeholder';
+      placeholder.setAttribute('data-placeholder-for', 'blocked-image');
+      placeholder.style.cssText = [
+        `min-width:${w}px`,
+        `min-height:${h}px`,
+        'max-width:100%',
+        'padding:10px 14px',
+        'display:inline-flex',
+        'align-items:center',
+        'justify-content:center',
+        'border:1px dashed #888',
+        'border-radius:8px',
+        'background:rgba(128,128,128,0.12)',
+        'color:#666',
+        'font:12px/1.4 sans-serif',
+        'box-sizing:border-box',
+        'text-align:center',
+      ].join(';');
+      placeholder.textContent = alt ? `[图片无法加载: ${alt}]` : '[图片无法加载 (CORS)]';
+      img.replaceWith(placeholder);
+    });
+  };
+
+  const validateCanvasPng = (canvas) => {
+    if (!canvas || typeof canvas.toDataURL !== 'function') {
+      throw new Error('截图画布生成失败');
+    }
+    if (!(Number(canvas.width) > 0) || !(Number(canvas.height) > 0)) {
+      throw new Error('截图画布尺寸无效 (0×0)');
+    }
+    const dataUrl = canvas.toDataURL('image/png');
+    const prefix = 'data:image/png;base64,';
+    if (typeof dataUrl !== 'string' || !dataUrl.startsWith(prefix) || dataUrl.length <= prefix.length) {
+      throw new Error('截图 PNG 数据无效');
+    }
+    return dataUrl;
+  };
+
+  const buildPartFilename = (baseFilename, index, total) => {
+    if (total <= 1) return baseFilename;
+    const stem = baseFilename.replace(/\.png$/i, '');
+    return `${stem}_part${index + 1}.png`;
+  };
+
+  const triggerPngDownload = (dataUrl, filename) => {
+    const a = document.createElement('a');
+    a.href = dataUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  };
+
   const takeScreenshot = async () => {
+    if (screenshotInProgress) return;
     if (typeof html2canvas === 'undefined') {
       showToast('html2canvas 未加载，无法截图', 'error');
       return;
     }
+
+    screenshotInProgress = true;
     busyCount++;
     applyToolbarState();
-    showProgress('📷 正在截图...');
+    showProgress('📷 正在准备截图...');
+
+    let scrollEl = null;
+    let isWindowScroller = false;
+    let origOverflow = '';
+    let origMaxH = '';
+    let origScrollTop = 0;
+    const origScrollX = window.scrollX || 0;
+    const origScrollY = window.scrollY || 0;
+
     try {
-      let target = document.querySelector('main') || document.body;
-      const scrollEl = findScrollContainer();
-      const origOverflow = scrollEl ? scrollEl.style.overflow : '';
-      const origMaxH = scrollEl ? scrollEl.style.maxHeight : '';
+      const target = document.querySelector('main') || document.body;
+      if (!target) {
+        showToast('未找到对话区域', 'error');
+        return;
+      }
+
+      scrollEl = findScrollContainer();
+      if (scrollEl) {
+        isWindowScroller =
+          scrollEl === document.scrollingElement ||
+          scrollEl === document.documentElement ||
+          scrollEl === document.body;
+        origOverflow = scrollEl.style.overflow;
+        origMaxH = scrollEl.style.maxHeight;
+        origScrollTop = scrollEl.scrollTop;
+      }
+
+      if (getSetting('autoScroll') && scrollEl) {
+        await autoScroll(scrollEl);
+        showProgress('📷 正在准备截图...');
+      }
+
       if (scrollEl) {
         scrollEl.style.overflow = 'visible';
         scrollEl.style.maxHeight = 'none';
       }
+
       await sleep(300);
 
-      const canvas = await html2canvas(target, {
-        scale: window.devicePixelRatio || 1,
-        useCORS: true,
-        backgroundColor: resolveBackgroundColor(target),
-        scrollX: 0, scrollY: 0,
-      });
+      const targetRect = measureElementRect(target);
+      const targetWidth = Math.max(target.scrollWidth || 0, target.clientWidth || 0, Math.ceil(targetRect.width || 0));
+      const targetHeight = Math.max(target.scrollHeight || 0, target.clientHeight || 0, Math.ceil(targetRect.height || 0));
+      const { scale, maxPartCssHeight } = computeScreenshotLimits(targetWidth);
+      const parts = planScreenshotParts(target, targetHeight, maxPartCssHeight);
+      const blockedInfo = await collectBlockedImages(target);
+      const bgColor = resolveBackgroundColor(target);
+      const baseFilename = buildFilename('png');
+      const total = parts.length;
 
+      for (let i = 0; i < total; i++) {
+        const part = parts[i];
+        showProgress(total > 1 ? `📷 正在截图 (${i + 1}/${total})...` : '📷 正在截图...');
+
+        const opts = {
+          scale,
+          useCORS: true,
+          backgroundColor: bgColor,
+          scrollX: 0,
+          scrollY: 0,
+          ignoreElements: isExporterUiNode,
+          onclone: (clonedDoc, clonedTarget) => replaceBlockedImagesInClone(clonedDoc, clonedTarget, blockedInfo),
+        };
+        if (!part.fullTarget) {
+          opts.x = 0;
+          opts.y = Math.max(0, Math.floor(part.y));
+          if (targetWidth > 0) opts.width = Math.ceil(targetWidth);
+          opts.height = Math.max(1, Math.ceil(part.height));
+        }
+
+        const canvas = await html2canvas(target, opts);
+        const dataUrl = validateCanvasPng(canvas);
+        const filename = buildPartFilename(baseFilename, i, total);
+        triggerPngDownload(dataUrl, filename);
+
+        if (i < total - 1) {
+          await sleep(SCREENSHOT_DOWNLOAD_DELAY);
+        }
+      }
+
+      if (total > 1) {
+        const stem = baseFilename.replace(/\.png$/i, '');
+        showToast(`✓ 已保存 ${total} 张分段截图: ${stem}_part1..${total}.png`, 'success', 4000);
+      } else {
+        showToast(`✓ 截图已保存: ${baseFilename}`, 'success', 3000);
+      }
+    } catch (e) {
+      warn('Screenshot failed:', e);
+      showToast('截图失败: ' + (e?.message || '未知错误'), 'error');
+    } finally {
       if (scrollEl) {
         scrollEl.style.overflow = origOverflow;
         scrollEl.style.maxHeight = origMaxH;
+        scrollEl.scrollTop = origScrollTop;
+        if (isWindowScroller) {
+          try { window.scrollTo(origScrollX, origScrollY); } catch { /* ignore */ }
+        }
       }
-
-      const dataUrl = canvas.toDataURL('image/png');
-      const filename = buildFilename('png');
-      const a = document.createElement('a');
-      a.href = dataUrl; a.download = filename;
-      document.body.appendChild(a); a.click(); document.body.removeChild(a);
-
       hideProgress();
-      showToast(`✓ 截图已保存: ${filename}`, 'success', 3000);
-    } catch (e) {
-      hideProgress();
-      warn('Screenshot failed:', e);
-      showToast('截图失败: ' + (e.message || ''), 'error');
-    } finally {
+      screenshotInProgress = false;
       busyCount = Math.max(0, busyCount - 1);
       applyToolbarState();
       if (!isPointerInside && !isFocusInside) scheduleAutoHide();
@@ -1857,7 +2216,7 @@ ${body}
   const init = () => {
     if (initialized) return;
     initialized = true;
-    log('Initializing v1.2.0...');
+    log('Initializing v1.3.0...');
     injectStyles();
     turndownService = initTurndown();
     if (!turndownService) warn('Fallback mode (no Turndown)');

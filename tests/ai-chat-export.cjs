@@ -523,3 +523,450 @@ test('Gemini Chat Copier is disabled on /agent subpages (direct load and SPA nav
     f.cleanup();
   }
 });
+
+// =========================================================================
+//  Segmented PNG Capture Tests (Gemini & Grok)
+// =========================================================================
+function setBoxMetrics(el, { top = 0, width = 1000, height = 100, scrollHeight = height, clientHeight = height, scrollWidth = width, clientWidth = width }) {
+  el.getBoundingClientRect = () => ({
+    top,
+    bottom: top + height,
+    left: 0,
+    right: width,
+    width,
+    height,
+    x: 0,
+    y: top,
+  });
+  Object.defineProperty(el, 'scrollHeight', { configurable: true, get: () => scrollHeight });
+  Object.defineProperty(el, 'clientHeight', { configurable: true, get: () => clientHeight });
+  Object.defineProperty(el, 'scrollWidth', { configurable: true, get: () => scrollWidth });
+  Object.defineProperty(el, 'clientWidth', { configurable: true, get: () => clientWidth });
+}
+
+function captureDownloads(w) {
+  const downloads = [];
+  const origClick = w.HTMLAnchorElement.prototype.click;
+  w.HTMLAnchorElement.prototype.click = function () {
+    downloads.push({ download: this.download, href: this.href });
+  };
+  return {
+    downloads,
+    restore() { w.HTMLAnchorElement.prototype.click = origClick; },
+  };
+}
+
+const SCREENSHOT_PLATFORMS = [
+  {
+    name: 'Gemini',
+    prefix: 'gcc',
+    url: 'https://gemini.google.com/app/ss-test',
+    title: 'Long Chat - Google Gemini',
+    scriptSrc: geminiSrc,
+    buildHtml(turnSpecs, extraBody = '') {
+      const turnsHtml = turnSpecs.map((t, i) => `
+        <div class="conversation-container" data-turn="${i}">
+          <user-query><div class="query-text">User ${i}</div></user-query>
+          <model-response><message-content><div class="markdown markdown-main-panel">
+            <p>Model ${i}</p>${t.extraHtml || ''}
+          </div></message-content></model-response>
+        </div>`).join('');
+      return `<!doctype html><html><head></head><body>
+        <main><chat-window><infinite-scroller style="overflow:auto; max-height:600px;">
+          ${turnsHtml}
+        </infinite-scroller></chat-window></main>${extraBody}
+      </body></html>`;
+    },
+    getTarget: (doc) => doc.querySelector('chat-window'),
+    getScroller: (doc) => doc.querySelector('infinite-scroller'),
+    getTurnNodes: (doc) => Array.from(doc.querySelectorAll('.conversation-container')),
+  },
+  {
+    name: 'Grok',
+    prefix: 'gxc',
+    url: 'https://grok.com/c/ss-test',
+    title: 'Long Chat - Grok',
+    scriptSrc: grokSrc,
+    buildHtml(turnSpecs, extraBody = '') {
+      const turnsHtml = turnSpecs.map((t, i) => `
+        <div id="response-${i * 2 + 1}" class="message-row items-end" data-message-author-role="user" data-turn-u="${i}">
+          <div class="message-bubble">User ${i}</div>
+        </div>
+        <div id="response-${i * 2 + 2}" class="message-row items-start" data-message-author-role="assistant" data-turn-m="${i}">
+          <div class="response-content-markdown"><p>Grok ${i}</p>${t.extraHtml || ''}</div>
+        </div>`).join('');
+      return `<!doctype html><html><head></head><body>
+        <main style="overflow:auto; max-height:600px;">
+          ${turnsHtml}
+        </main>${extraBody}
+      </body></html>`;
+    },
+    getTarget: (doc) => doc.querySelector('main'),
+    getScroller: (doc) => doc.querySelector('main'),
+    getTurnNodes: (doc) => {
+      const out = [];
+      for (let i = 0; ; i++) {
+        const u = doc.querySelector(`[data-turn-u="${i}"]`);
+        const m = doc.querySelector(`[data-turn-m="${i}"]`);
+        if (!u && !m) break;
+        out.push({ u, m });
+      }
+      return out;
+    },
+  },
+];
+
+function applyTurnBoxes(platform, doc, turnSpecs) {
+  const nodes = platform.getTurnNodes(doc);
+  turnSpecs.forEach((spec, i) => {
+    const n = nodes[i];
+    if (platform.name === 'Gemini') {
+      setBoxMetrics(n, { top: spec.top, width: 1000, height: spec.bottom - spec.top });
+    } else {
+      const mid = spec.top + Math.floor((spec.bottom - spec.top) * 0.3);
+      setBoxMetrics(n.u, { top: spec.top, width: 1000, height: mid - spec.top });
+      setBoxMetrics(n.m, { top: mid, width: 1000, height: spec.bottom - mid });
+    }
+  });
+}
+
+function isProgressHidden(doc, prefix) {
+  const el = doc.querySelector(`.${prefix}-progress`);
+  return !el || el.style.display === 'none';
+}
+
+test('Gemini and Grok short chats download a single PNG and restore scroll container state', async () => {
+  for (const p of SCREENSHOT_PLATFORMS) {
+    const turnSpecs = [
+      { top: 0, bottom: 400 },
+      { top: 420, bottom: 900 },
+    ];
+    const f = await createFixture({
+      url: p.url,
+      title: p.title,
+      scriptSrc: p.scriptSrc,
+      html: p.buildHtml(turnSpecs),
+    });
+    const dl = captureDownloads(f.w);
+    try {
+      const doc = f.w.document;
+      const target = p.getTarget(doc);
+      const scroller = p.getScroller(doc);
+
+      Object.defineProperty(f.w, 'devicePixelRatio', { configurable: true, value: 2 });
+      setBoxMetrics(target, { top: 0, width: 1000, height: 900, scrollHeight: 900, clientHeight: 500 });
+      if (scroller !== target) {
+        setBoxMetrics(scroller, { top: 0, width: 1000, height: 500, scrollHeight: 900, clientHeight: 500 });
+      }
+      applyTurnBoxes(p, doc, turnSpecs);
+
+      scroller.style.overflow = 'auto';
+      scroller.style.maxHeight = '500px';
+      scroller.scrollTop = 250;
+
+      let sawScrollTopZero = false;
+      let currentScrollTop = 250;
+      Object.defineProperty(scroller, 'scrollTop', {
+        configurable: true,
+        get: () => currentScrollTop,
+        set: (v) => {
+          currentScrollTop = v;
+          if (v === 0) sawScrollTopZero = true;
+        },
+      });
+
+      const calls = [];
+      f.w.html2canvas = async (_el, opts) => {
+        calls.push(opts);
+        return { width: 2000, height: 1800, toDataURL: () => 'data:image/png;base64,iVBORw0KGgo=' };
+      };
+
+      const ssBtn = doc.querySelector(`.${p.prefix}-bar button[title="截图保存为 PNG"]`);
+      assert.ok(ssBtn, `${p.name} screenshot button must exist`);
+      ssBtn.click();
+
+      await waitFor(() => dl.downloads.length === 1 && isProgressHidden(doc, p.prefix), 3000);
+      assert.equal(sawScrollTopZero, true, `${p.name} autoScroll should scroll to top before capture`);
+      assert.equal(calls.length, 1, `${p.name} short chat should call html2canvas once`);
+      assert.equal(calls[0].y, undefined, `${p.name} single-part capture should capture full target`);
+      assert.equal(dl.downloads.length, 1);
+      assert.match(dl.downloads[0].download, /^\d{4}-\d{2}-\d{2}_Long_Chat\.png$/);
+      assert.doesNotMatch(dl.downloads[0].download, /_part\d+\.png$/);
+
+      // Scroll container styles and scrollTop restored
+      assert.equal(scroller.style.overflow, 'auto');
+      assert.equal(scroller.style.maxHeight, '500px');
+      assert.equal(scroller.scrollTop, 250);
+      assert.equal(isProgressHidden(doc, p.prefix), true);
+      assert.equal(f.errors.length, 0);
+    } finally {
+      dl.restore();
+      f.cleanup();
+    }
+  }
+});
+
+test('Gemini and Grok long chats split at turn boundaries and download sequential numbered PNGs', async () => {
+  for (const p of SCREENSHOT_PLATFORMS) {
+    // At width=1000 and dpr=2, maxPartCssHeight = 16000 / 2 = 8000.
+    // Turns: [0..3500], [3600..7200], [7300..13000], [13100..19500]
+    // Expected parts:
+    //   Part 1: turns 0+1 -> y=0, height=7200
+    //   Part 2: turn 2    -> y=7300, height=5700
+    //   Part 3: turn 3    -> y=13100, height=6400
+    const turnSpecs = [
+      { top: 0, bottom: 3500 },
+      { top: 3600, bottom: 7200 },
+      { top: 7300, bottom: 13000 },
+      { top: 13100, bottom: 19500 },
+    ];
+    const f = await createFixture({
+      url: p.url,
+      title: p.title,
+      scriptSrc: p.scriptSrc,
+      html: p.buildHtml(turnSpecs),
+    });
+    const dl = captureDownloads(f.w);
+    try {
+      const doc = f.w.document;
+      const target = p.getTarget(doc);
+      const scroller = p.getScroller(doc);
+
+      Object.defineProperty(f.w, 'devicePixelRatio', { configurable: true, value: 2 });
+      setBoxMetrics(target, { top: 0, width: 1000, height: 19500, scrollHeight: 19500, clientHeight: 600 });
+      if (scroller !== target) {
+        setBoxMetrics(scroller, { top: 0, width: 1000, height: 600, scrollHeight: 19500, clientHeight: 600 });
+      }
+      applyTurnBoxes(p, doc, turnSpecs);
+
+      const calls = [];
+      const progressSnapshots = [];
+      f.w.html2canvas = async (_el, opts) => {
+        calls.push({ x: opts.x, y: opts.y, width: opts.width, height: opts.height, scale: opts.scale });
+        const prog = doc.querySelector(`.${p.prefix}-progress`);
+        if (prog) progressSnapshots.push(prog.textContent);
+        return {
+          width: Math.round((opts.width || 1000) * opts.scale),
+          height: Math.round((opts.height || 1000) * opts.scale),
+          toDataURL: () => 'data:image/png;base64,iVBORw0KGgo=',
+        };
+      };
+
+      doc.querySelector(`.${p.prefix}-bar button[title="截图保存为 PNG"]`).click();
+      await waitFor(() => dl.downloads.length === 3 && isProgressHidden(doc, p.prefix), 4000);
+
+      assert.equal(calls.length, 3, `${p.name} should split 4 tall turns into 3 parts`);
+      assert.deepEqual(calls.map(c => [c.y, c.height]), [
+        [0, 7200],
+        [7300, 5700],
+        [13100, 6400],
+      ], `${p.name} parts must split cleanly at turn boundaries`);
+
+      for (const c of calls) {
+        assert.ok(c.height * c.scale <= 16000, `${p.name} output height must stay <= 16000px`);
+      }
+
+      assert.deepEqual(
+        dl.downloads.map(d => d.download.replace(/^\d{4}-\d{2}-\d{2}_/, '')),
+        ['Long_Chat_part1.png', 'Long_Chat_part2.png', 'Long_Chat_part3.png'],
+        `${p.name} should download sequential numbered PNG files`
+      );
+      assert.ok(progressSnapshots.some(t => t.includes('(1/3)')));
+      assert.ok(progressSnapshots.some(t => t.includes('(3/3)')));
+      assert.equal(isProgressHidden(doc, p.prefix), true);
+      assert.equal(f.errors.length, 0);
+    } finally {
+      dl.restore();
+      f.cleanup();
+    }
+  }
+});
+
+test('Gemini and Grok slice a single oversized turn into bounded sub-parts', async () => {
+  for (const p of SCREENSHOT_PLATFORMS) {
+    // One turn of height 18500 at dpr=2 (maxPartCssHeight=8000) -> 3 slices: 8000, 8000, 2500
+    const turnSpecs = [{ top: 0, bottom: 18500 }];
+    const f = await createFixture({
+      url: p.url,
+      title: p.title,
+      scriptSrc: p.scriptSrc,
+      html: p.buildHtml(turnSpecs),
+    });
+    const dl = captureDownloads(f.w);
+    try {
+      const doc = f.w.document;
+      const target = p.getTarget(doc);
+      const scroller = p.getScroller(doc);
+
+      Object.defineProperty(f.w, 'devicePixelRatio', { configurable: true, value: 2 });
+      setBoxMetrics(target, { top: 0, width: 1000, height: 18500, scrollHeight: 18500, clientHeight: 600 });
+      if (scroller !== target) {
+        setBoxMetrics(scroller, { top: 0, width: 1000, height: 600, scrollHeight: 18500, clientHeight: 600 });
+      }
+      applyTurnBoxes(p, doc, turnSpecs);
+
+      const slices = [];
+      f.w.html2canvas = async (_el, opts) => {
+        slices.push([opts.y, opts.height]);
+        return { width: 2000, height: opts.height * 2, toDataURL: () => 'data:image/png;base64,iVBORw0KGgo=' };
+      };
+
+      doc.querySelector(`.${p.prefix}-bar button[title="截图保存为 PNG"]`).click();
+      await waitFor(() => dl.downloads.length === 3 && isProgressHidden(doc, p.prefix), 4000);
+
+      assert.deepEqual(slices, [
+        [0, 8000],
+        [8000, 8000],
+        [16000, 2500],
+      ], `${p.name} oversized turn must be sliced into bounded sub-parts`);
+      assert.equal(f.errors.length, 0);
+    } finally {
+      dl.restore();
+      f.cleanup();
+    }
+  }
+});
+
+test('Gemini and Grok restore scroll styles, scrollTop, progress banner, and busyCount when html2canvas throws', async () => {
+  for (const p of SCREENSHOT_PLATFORMS) {
+    const turnSpecs = [{ top: 0, bottom: 800 }];
+    const f = await createFixture({
+      url: p.url,
+      title: p.title,
+      scriptSrc: p.scriptSrc,
+      html: p.buildHtml(turnSpecs),
+    });
+    const dl = captureDownloads(f.w);
+    try {
+      const doc = f.w.document;
+      const target = p.getTarget(doc);
+      const scroller = p.getScroller(doc);
+      const bar = doc.querySelector(`.${p.prefix}-bar`);
+
+      setBoxMetrics(target, { top: 0, width: 1000, height: 800, scrollHeight: 800, clientHeight: 400 });
+      if (scroller !== target) {
+        setBoxMetrics(scroller, { top: 0, width: 1000, height: 400, scrollHeight: 800, clientHeight: 400 });
+      }
+      applyTurnBoxes(p, doc, turnSpecs);
+
+      scroller.style.overflow = 'scroll';
+      scroller.style.maxHeight = '420px';
+      scroller.scrollTop = 310;
+
+      f.w.html2canvas = async () => {
+        throw new Error('simulated canvas failure');
+      };
+
+      doc.querySelector(`.${p.prefix}-bar button[title="截图保存为 PNG"]`).click();
+      const toast = await waitFor(() => doc.querySelector(`.${p.prefix}-toast.error`), 3000);
+
+      assert.ok(toast, `${p.name} should show error toast on failure`);
+      assert.match(toast.textContent, /simulated canvas failure/);
+      assert.equal(dl.downloads.length, 0);
+      assert.equal(scroller.style.overflow, 'scroll', `${p.name} must restore overflow in finally`);
+      assert.equal(scroller.style.maxHeight, '420px', `${p.name} must restore maxHeight in finally`);
+      assert.equal(scroller.scrollTop, 310, `${p.name} must restore scrollTop in finally`);
+      assert.equal(isProgressHidden(doc, p.prefix), true, `${p.name} must hide progress banner in finally`);
+
+      // Verify busyCount was reset (toolbar auto-hides back to expanded=false)
+      await waitFor(() => bar.dataset.expanded === 'false', 1500);
+      assert.equal(bar.dataset.expanded, 'false', `${p.name} busyCount must be reset so auto-hide works`);
+
+      // Verify subsequent capture is not stuck and rejects 0x0 canvas cleanly
+      f.w.html2canvas = async () => ({ width: 0, height: 0, toDataURL: () => 'data:,' });
+      doc.querySelector(`.${p.prefix}-bar button[title="截图保存为 PNG"]`).click();
+      const invalidToast = await waitFor(() => {
+        const t = doc.querySelector(`.${p.prefix}-toast.error`);
+        return t && t.textContent.includes('0×0') ? t : null;
+      }, 3000);
+      assert.ok(invalidToast, `${p.name} must reject 0x0 canvas with clear error toast`);
+      assert.equal(dl.downloads.length, 0);
+      assert.equal(f.errors.length, 0);
+    } finally {
+      dl.restore();
+      f.cleanup();
+    }
+  }
+});
+
+test('Gemini and Grok replace CORS-blocked images with placeholders in onclone without mutating live DOM', async () => {
+  for (const p of SCREENSHOT_PLATFORMS) {
+    const sameOriginUrl = new URL('/assets/ok.png', p.url).href;
+    const blockedUrl = 'https://blocked-cors.example.com/chart.png';
+    const turnSpecs = [
+      {
+        top: 0,
+        bottom: 600,
+        extraHtml: `<img class="ok-img" src="${sameOriginUrl}" alt="Safe"><img class="cors-img" src="${blockedUrl}" alt="Blocked Chart" width="240" height="120">`,
+      },
+    ];
+    const f = await createFixture({
+      url: p.url,
+      title: p.title,
+      scriptSrc: p.scriptSrc,
+      html: p.buildHtml(turnSpecs),
+    });
+    const dl = captureDownloads(f.w);
+    try {
+      const doc = f.w.document;
+      const target = p.getTarget(doc);
+      const scroller = p.getScroller(doc);
+
+      setBoxMetrics(target, { top: 0, width: 1000, height: 600, scrollHeight: 600, clientHeight: 400 });
+      if (scroller !== target) {
+        setBoxMetrics(scroller, { top: 0, width: 1000, height: 400, scrollHeight: 600, clientHeight: 400 });
+      }
+      applyTurnBoxes(p, doc, turnSpecs);
+
+      // Mark same-origin image as loaded
+      const okImg = doc.querySelector('img.ok-img');
+      Object.defineProperty(okImg, 'complete', { configurable: true, get: () => true });
+      Object.defineProperty(okImg, 'naturalWidth', { configurable: true, get: () => 200 });
+
+      // Simulate CORS error when probing blockedUrl
+      f.w.Image = class MockImage {
+        set src(val) {
+          this._src = val;
+          setTimeout(() => {
+            if (val.includes('blocked-cors.example.com')) this.onerror?.();
+            else this.onload?.();
+          }, 0);
+        }
+      };
+
+      let clonedBlockedImgsRemaining = -1;
+      let clonedOkImgsRemaining = -1;
+      let placeholderText = '';
+
+      f.w.html2canvas = async (el, opts) => {
+        const clonedDoc = doc.implementation.createHTMLDocument('clone');
+        const clonedTarget = clonedDoc.importNode(el, true);
+        clonedDoc.body.appendChild(clonedTarget);
+        if (typeof opts.onclone === 'function') {
+          opts.onclone(clonedDoc, clonedTarget);
+        }
+        clonedBlockedImgsRemaining = clonedTarget.querySelectorAll('img.cors-img').length;
+        clonedOkImgsRemaining = clonedTarget.querySelectorAll('img.ok-img').length;
+        const ph = clonedTarget.querySelector(`.${p.prefix}-img-placeholder`);
+        placeholderText = ph ? ph.textContent : '';
+        return { width: 1000, height: 600, toDataURL: () => 'data:image/png;base64,iVBORw0KGgo=' };
+      };
+
+      doc.querySelector(`.${p.prefix}-bar button[title="截图保存为 PNG"]`).click();
+      await waitFor(() => dl.downloads.length === 1 && isProgressHidden(doc, p.prefix), 3000);
+
+      assert.equal(clonedBlockedImgsRemaining, 0, `${p.name} blocked cross-origin img must be replaced in clone`);
+      assert.equal(clonedOkImgsRemaining, 1, `${p.name} same-origin loaded img must be preserved in clone`);
+      assert.match(placeholderText, /Blocked Chart/, `${p.name} placeholder should include alt text`);
+
+      // Live page DOM must remain untouched (no placeholder or removed img)
+      assert.equal(doc.querySelectorAll('img.cors-img').length, 1, `${p.name} live DOM img must not be mutated`);
+      assert.equal(doc.querySelector(`.${p.prefix}-img-placeholder`), null, `${p.name} must not leave placeholder in live DOM`);
+      assert.equal(dl.downloads.length, 1);
+      assert.equal(f.errors.length, 0);
+    } finally {
+      dl.restore();
+      f.cleanup();
+    }
+  }
+});
