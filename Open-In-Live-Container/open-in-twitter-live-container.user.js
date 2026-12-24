@@ -5,9 +5,10 @@
 // @match        *://x.com/*
 // @match        *://twitter.com/*
 // @run-at       document-start
-// @downloadURL  https://github.com/beckyeeky/Open-In-Live-Container/raw/main/open-in-twitter-live-container.user.js
-// @updateURL    https://github.com/beckyeeky/Open-In-Live-Container/raw/main/open-in-twitter-live-container.user.js
-// @homepage     https://github.com/beckyeeky/Open-In-Live-Container
+// @downloadURL  https://raw.githubusercontent.com/beckyeeky/myGMjs/main/Open-In-Live-Container/open-in-twitter-live-container.user.js
+// @updateURL    https://raw.githubusercontent.com/beckyeeky/myGMjs/main/Open-In-Live-Container/open-in-twitter-live-container.user.js
+// @homepageURL  https://github.com/beckyeeky/myGMjs/tree/main/Open-In-Live-Container
+// @supportURL   https://github.com/beckyeeky/myGMjs/issues
 // ==/UserScript==
 
 // THANKS TO https://gist.github.com/ryuya0124/e6e59ceba8f03bf40f3b5accedc52e44 for the original code.

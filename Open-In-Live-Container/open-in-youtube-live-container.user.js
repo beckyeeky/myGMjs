@@ -4,9 +4,10 @@
 // @author       nathandaven (improved by beckyeeky)
 // @match        *://*.youtube.com/*
 // @run-at       document-start
-// @downloadURL  https://github.com/beckyeeky/Open-In-Live-Container/raw/main/open-in-youtube-live-container.user.js
-// @updateURL    https://github.com/beckyeeky/Open-In-Live-Container/raw/main/open-in-youtube-live-container.user.js
-// @homepage     https://github.com/beckyeeky/Open-In-Live-Container
+// @downloadURL  https://raw.githubusercontent.com/beckyeeky/myGMjs/main/Open-In-Live-Container/open-in-youtube-live-container.user.js
+// @updateURL    https://raw.githubusercontent.com/beckyeeky/myGMjs/main/Open-In-Live-Container/open-in-youtube-live-container.user.js
+// @homepageURL  https://github.com/beckyeeky/myGMjs/tree/main/Open-In-Live-Container
+// @supportURL   https://github.com/beckyeeky/myGMjs/issues
 // ==/UserScript==
 
 /**

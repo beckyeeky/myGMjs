@@ -3,8 +3,8 @@
 > 一键导出 **Google Gemini** / **Grok** 对话为 Markdown / HTML / JSON / Text / PNG 的油猴脚本
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Gemini](https://img.shields.io/badge/Gemini-v3.2.0-blue.svg)](https://github.com/beckyeeky/AI-Chat-Export)
-[![Grok](https://img.shields.io/badge/Grok-v1.2.0-orange.svg)](https://github.com/beckyeeky/AI-Chat-Export)
+[![Gemini](https://img.shields.io/badge/Gemini-v3.2.0-blue.svg)](https://github.com/beckyeeky/myGMjs/tree/main/AI-Chat-Export)
+[![Grok](https://img.shields.io/badge/Grok-v1.2.0-orange.svg)](https://github.com/beckyeeky/myGMjs/tree/main/AI-Chat-Export)
 
 本地处理、无后端、不上传对话数据。UI 与功能对齐：顶部工具栏、格式切换、复制/下载、截图、预览、设置面板、快捷键。
 
@@ -29,8 +29,8 @@
 
 **方式 A — 直接安装（推荐）**
 
-- [安装 Gemini 脚本](https://raw.githubusercontent.com/beckyeeky/AI-Chat-Export/main/gemini-chat-copier.user.js)
-- [安装 Grok 脚本](https://raw.githubusercontent.com/beckyeeky/AI-Chat-Export/main/grok-chat-copier.user.js)
+- [安装 Gemini 脚本](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/AI-Chat-Export/gemini-chat-copier.user.js)
+- [安装 Grok 脚本](https://raw.githubusercontent.com/beckyeeky/myGMjs/main/AI-Chat-Export/grok-chat-copier.user.js)
 
 **方式 B — 手动安装**
 
@@ -162,7 +162,7 @@ div[id^="response-"] | .message-bubble | .message-row
 ## 开发
 
 ```bash
-git clone https://github.com/beckyeeky/AI-Chat-Export.git
+git clone https://github.com/beckyeeky/myGMjs.git
 ```
 
 修改对应 `.user.js` 后，在脚本管理器中重新加载即可，无需构建。
