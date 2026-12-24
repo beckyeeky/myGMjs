@@ -2,10 +2,10 @@
 // @name         Grok Chat Copier - 一键复制对话
 // @name:zh-CN   Grok 对话一键复制助手
 // @namespace    https://github.com/beckyeeky/AI-Chat-Export
-// @version      1.3.1
+// @version      1.5.1
 // @author       AI-Chat-Export
-// @description  Export Grok conversations as Markdown/HTML/JSON/TXT/PNG. Auto-scroll, LaTeX, code blocks, tables, settings, preview.
-// @description:zh-CN 一键导出 Grok 对话为 Markdown/HTML/JSON/TXT/截图，支持设置/预览/自动滚动
+// @description  Export Grok conversations as Markdown/HTML/JSON/TXT/PNG. Auto-scroll, LaTeX, code blocks, tables, outline selective export, settings, preview.
+// @description:zh-CN 一键导出 Grok 对话为 Markdown/HTML/JSON/TXT/截图，支持对话大纲选择性导出/设置/预览/自动滚动
 // @license      MIT
 // @homepageURL  https://github.com/beckyeeky/myGMjs/tree/main/AI-Chat-Export
 // @supportURL   https://github.com/beckyeeky/myGMjs/issues
@@ -38,15 +38,17 @@
 
   const { cleanNBSP, stripCites, cleanupMD } = core;
 
+  const GROK_HOST_RE   = /^(?:www\.)?(?:grok\.com|grok\.x\.ai)$/i;
   const X_HOST_RE      = /^(?:www\.)?(?:x|twitter)\.com$/i;
   const X_GROK_PATH_RE = /^\/i\/grok(?:\/|$)/i;
   const isDisabledRoute = () => {
     try {
       const host = (location.hostname || '').toLowerCase();
+      if (GROK_HOST_RE.test(host)) return false;
       if (X_HOST_RE.test(host)) {
         return !X_GROK_PATH_RE.test(location.pathname || '');
       }
-      return false;
+      return true;
     } catch {
       return false;
     }
@@ -375,8 +377,124 @@
     return clone;
   };
 
+  const THINKING_CONTAINER_SEL = [
+    '.thinking-container',
+    '[class*="thinking-container"]',
+    '[data-testid*="thinking"]',
+    '[data-testid*="thought"]',
+    '[data-testid*="reasoning"]',
+    '.thought-container',
+    '.reasoning-container',
+    '.think-container',
+    '[class*="thought-process"]',
+    '[class*="thinking-process"]',
+    '[class*="reasoning-block"]',
+    '.message-thinking',
+  ].join(', ');
+
+  const THINKING_CONTENT_SEL = [
+    '.thinking-content',
+    '.thought-content',
+    '.reasoning-content',
+    '[class*="thinking-content"]',
+    '[class*="thought-content"]',
+    '[class*="reasoning-content"]',
+    '.response-content-markdown',
+    '.markdown',
+    '.prose',
+  ].join(', ');
+
+  const THINKING_NOISE_SEL = [
+    'button',
+    '[role="button"]',
+    'summary',
+    '[class*="thinking-header"]',
+    '[class*="thought-header"]',
+    '[class*="reasoning-header"]',
+    '.sr-only',
+    '[aria-hidden="true"]',
+  ].join(', ');
+
+  const findThinkingContainer = (root) => {
+    if (!root) return null;
+    const matched = root.querySelector(THINKING_CONTAINER_SEL);
+    if (matched) return matched;
+    for (const det of root.querySelectorAll('details')) {
+      if (det.closest('.response-content-markdown')) continue;
+      const summaryText = cleanNBSP(det.querySelector('summary')?.textContent || '').trim();
+      if (/(?:thought|thinking|reason|思考|推理)/i.test(summaryText)) return det;
+    }
+    return null;
+  };
+
+  const extractThinkingLabel = (container) => {
+    if (!container) return 'Thinking';
+    const headerSels = [
+      '[class*="thinking-header"]',
+      '[class*="thought-header"]',
+      '[class*="reasoning-header"]',
+      'summary',
+      'button',
+      '[role="button"]',
+    ];
+    for (const sel of headerSels) {
+      for (const node of container.querySelectorAll(sel)) {
+        const text = cleanNBSP(node.textContent || '').replace(/\s+/g, ' ').trim();
+        if (!text || text.length > 80) continue;
+        const enMatch = text.match(/\b(?:thought|thinking|reasoned)\s+for\s+[\w\s.]+?(?=\s*[·|•]|$)/i);
+        if (enMatch) return enMatch[0].trim();
+        const zhMatch = text.match(/(?:已思考|思考了|思考用时|推理用时)\s*[\d.]+\s*(?:秒|分钟|分|ms|s|m)/i);
+        if (zhMatch) return zhMatch[0].trim();
+      }
+    }
+    return 'Thinking';
+  };
+
+  const extractThinking = (root, td, wantHTML, getSetting, warn) => {
+    const container = findThinkingContainer(root);
+    if (!container) return null;
+
+    const label = extractThinkingLabel(container);
+    const contentNode = container.querySelector(THINKING_CONTENT_SEL) || container;
+    const clone = prepareContentNode(contentNode, warn);
+    if (!clone) {
+      warn('Collapsed Grok thinking block has no rendered content, skipping');
+      return null;
+    }
+    clone.querySelectorAll(THINKING_NOISE_SEL).forEach(e => e.remove());
+
+    if (wantHTML) {
+      if (!hasAssistantContent(clone)) {
+        warn('Collapsed Grok thinking block has no rendered content, skipping');
+        return null;
+      }
+      return { text: '', htmlNode: clone, label };
+    }
+
+    let text = '';
+    if (td) {
+      try {
+        let md = td.turndown(clone);
+        if (getSetting('stripCitations')) md = stripCites(md, [/\[\d+\](?=\s|$)/g]);
+        text = cleanupMD(md);
+      } catch (e) {
+        warn('Thinking Turndown failed:', e);
+        text = normalizeText(clone.innerText || clone.textContent || '');
+      }
+    } else {
+      text = normalizeText(clone.innerText || clone.textContent || '');
+    }
+
+    if (!text) {
+      warn('Collapsed Grok thinking block has no rendered content, skipping');
+      return null;
+    }
+
+    return { text, htmlNode: clone, label };
+  };
+
   /** 提取单条消息的内容节点 */
-  const getContentNode = (root) => {
+  const getContentNode = (root, excludeThinking = false) => {
     if (!root) return null;
     const selectors = [
       '.response-content-markdown',
@@ -389,8 +507,14 @@
       '[data-message-content]'
     ];
     for (const sel of selectors) {
-      const el = root.matches?.(sel) ? root : root.querySelector?.(sel);
-      if (el && (el.textContent || '').trim().length > 0) return el;
+      if (root.matches?.(sel) && (!excludeThinking || !root.closest(THINKING_CONTAINER_SEL))) {
+        if ((root.textContent || '').trim().length > 0) return root;
+      }
+      const candidates = root.querySelectorAll ? root.querySelectorAll(sel) : [];
+      for (const el of candidates) {
+        if (excludeThinking && el.closest(THINKING_CONTAINER_SEL)) continue;
+        if ((el.textContent || '').trim().length > 0) return el;
+      }
     }
     return root;
   };
@@ -404,9 +528,16 @@
   };
 
   const extractAssistantHTML = (root, warn) => {
-    const content = getContentNode(root);
+    const content = getContentNode(root, true);
     const clone = prepareContentNode(content, warn);
     if (!clone) return '';
+    try {
+      clone.querySelectorAll(THINKING_CONTAINER_SEL).forEach(el => el.remove());
+      clone.querySelectorAll('details').forEach(det => {
+        const s = cleanNBSP(det.querySelector('summary')?.textContent || '').trim();
+        if (/(?:thought|thinking|reason|思考|推理)/i.test(s)) det.remove();
+      });
+    } catch (e) { if (warn) warn('extractAssistantHTML thinking cleanup:', e); }
     return clone;
   };
 
@@ -471,21 +602,41 @@
   };
 
   const extractTurns = ({ turndownService, getSetting, warn, exportFormat }) => {
-    const wantHTML = exportFormat === 'html';
+    const wantAll = exportFormat === 'all';
+    const wantHTML = exportFormat === 'html' || wantAll;
     const turns = findTurns();
+    const includeThinking = getSetting('includeThinking');
     const results = [];
     for (const t of turns) {
       const user = extractUserText(t.userEl, warn);
-      if (wantHTML) {
+      const thought = includeThinking && t.modelEl
+        ? extractThinking(t.modelEl, wantHTML ? null : turndownService, wantHTML, getSetting, warn)
+        : null;
+      const thinking = thought ? thought.text : '';
+      const thinkingHTML = thought ? thought.htmlNode : null;
+      const thinkingLabel = thought ? thought.label : '';
+      const userEl = t.userEl || null;
+      const modelEl = t.modelEl || null;
+      const anchorEl = t.userEl || t.modelEl || null;
+      if (wantAll) {
         const modelHTML = t.modelEl ? extractAssistantHTML(t.modelEl, warn) : null;
-        if (user || hasAssistantContent(modelHTML)) {
-          results.push({ user, model: '', modelHTML });
+        const model = modelHTML ? assistantNodeToMarkdown(modelHTML, turndownService, getSetting, warn) : '';
+        const thoughtText = thought && thinkingHTML && !thinking
+          ? assistantNodeToMarkdown(thinkingHTML, turndownService, getSetting, warn)
+          : thinking;
+        if (user || model || hasAssistantContent(modelHTML) || hasAssistantContent(thinkingHTML) || thoughtText) {
+          results.push({ user, model, modelHTML, thinking: thoughtText, thinkingHTML, thinkingLabel, userEl, modelEl, anchorEl });
+        }
+      } else if (wantHTML) {
+        const modelHTML = t.modelEl ? extractAssistantHTML(t.modelEl, warn) : null;
+        if (user || hasAssistantContent(modelHTML) || hasAssistantContent(thinkingHTML)) {
+          results.push({ user, model: '', modelHTML, thinking, thinkingHTML, thinkingLabel, userEl, modelEl, anchorEl });
         }
       } else {
         const modelNode = t.modelEl ? extractAssistantHTML(t.modelEl, warn) : '';
         const model = modelNode ? assistantNodeToMarkdown(modelNode, turndownService, getSetting, warn) : '';
-        if (user || model) {
-          results.push({ user, model });
+        if (user || model || thinking) {
+          results.push({ user, model, thinking, thinkingHTML, thinkingLabel, userEl, modelEl, anchorEl });
         }
       }
     }
@@ -537,9 +688,8 @@
     prefix: 'gxc',
     platformName: 'Grok',
     logPrefix: '🚀 [GrokCopier]',
-    version: '1.3.1',
+    version: '1.5.1',
     defaultFilename: 'grok-chat',
-    includePlatformMeta: true,
     darkFallbackBg: '#0a0a0a',
     scrollInterval: 120,
     scrollSettle: 450,
@@ -548,65 +698,36 @@
     postScrollDelay: 200,
     settingsTitle: '⚙️ 导出设置 · Grok',
     stripCitationsDesc: '移除引用脚注等残留符号',
+    includeThinkingDesc: '导出 Grok Think Mode 的推理过程（折叠块）',
     emptyTurnsError: '未找到对话内容，请确保在 Grok 对话页面中，并尝试向下滚动一下再导出',
     isDisabledRoute,
     hasModelContent: hasAssistantContent,
     uiAttributes: { 'data-rx-ignore': '1' },
     configureTurndown,
     findScrollContainer,
+    findTurns,
     extractTurns,
     getTitle,
     getScreenshotTarget,
     exportHtml: {
-      defaultAuto: 'dark',
-      darkVars: ':root { --bg:#0a0a0a; --fg:#e8e8e8; --user-bg:#1a1a2e; --ai-bg:#141414; --border:#2a2a2a; --accent:#f97316; }',
       lightVars: ':root { --bg:#fff; --fg:#1a1a1a; --user-bg:#fff7ed; --ai-bg:#f8f9fa; --border:#e5e5e5; --accent:#ea580c; }',
+      darkVars: ':root { --bg:#0a0a0a; --fg:#e8e8e8; --user-bg:#1a1a2e; --ai-bg:#141414; --border:#2a2a2a; --accent:#f97316; }',
       fontFamily: 'Inter, system-ui, -apple-system, sans-serif',
       maxWidth: '820px',
       lineHeight: '1.65',
       metaColor: '#888',
       msgRadius: '14px',
+      thinkingRadius: '10px',
       preStyle: 'background:#111; color:#e5e5e5; border-radius:10px; padding:12px 16px; overflow-x:auto; border:1px solid #333;',
       codeStyle: 'background:rgba(249,115,22,0.12); padding:2px 6px; border-radius:4px; font-family:ui-monospace,monospace;',
       blockquoteOpacity: '0.9',
     },
     theme: {
-      defaultTheme: 'dark',
+      defaultTheme: 'light',
       fontFamily: 'Inter, system-ui, -apple-system, sans-serif',
       monoFontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
-      dark: {
-        bg: '#141414',
-        surface: '#1a1a1a',
-        'control-bg': '#1a1a1a',
-        'surface-hover': '#262626',
-        fg: '#f5f5f5',
-        text: '#e8e8e8',
-        muted: '#a3a3a3',
-        border: '#333333',
-        divider: '#2a2a2a',
-        accent: '#ea580c',
-        'accent-hover': '#c2410c',
-        'accent-fg': '#fb923c',
-        'accent-text': '#fb923c',
-        'primary-fg': '#ffffff',
-        'accent-disabled': '#9a3412',
-        'accent-ring': 'rgba(234,88,12,0.2)',
-        'accent-shadow': 'rgba(234,88,12,0.4)',
-        'spinner-track': 'rgba(234,88,12,0.25)',
-        'progress-bg': 'rgba(20,20,20,0.94)',
-        'overlay-bg': 'rgba(0,0,0,0.55)',
-        shadow: '0 2px 8px rgba(0,0,0,0.24), 0 1px 2px rgba(0,0,0,0.14)',
-        'modal-shadow': '0 8px 32px rgba(0,0,0,0.45)',
-        'toggle-bg': '#404040',
-        'toggle-knob': '#ffffff',
-        'preview-bg': '#0a0a0a',
-        'var-bg': 'rgba(234,88,12,0.15)',
-        'var-hover-bg': 'rgba(234,88,12,0.28)',
-        'var-fg': '#fb923c',
-        'toast-info': '#ea580c',
-        'toast-success': '#16a34a',
-        'toast-error': '#dc2626',
-      },
+      spinnerTopColor: '#fff',
+      modalBorder: 'var(--gxc-divider)',
       light: {
         bg: '#ffffff',
         surface: '#ffffff',
@@ -636,6 +757,43 @@
         'var-bg': '#ffedd5',
         'var-hover-bg': '#fed7aa',
         'var-fg': '#c2410c',
+        'selected-bg': '#fff7ed',
+        'selected-hover-bg': '#ffedd5',
+        'toast-info': '#ea580c',
+        'toast-success': '#16a34a',
+        'toast-error': '#dc2626',
+      },
+      dark: {
+        bg: '#141414',
+        surface: '#1a1a1a',
+        'control-bg': '#1a1a1a',
+        'surface-hover': '#262626',
+        fg: '#f5f5f5',
+        text: '#e8e8e8',
+        muted: '#a3a3a3',
+        border: '#333333',
+        divider: '#2a2a2a',
+        accent: '#ea580c',
+        'accent-hover': '#c2410c',
+        'accent-fg': '#fb923c',
+        'accent-text': '#fb923c',
+        'primary-fg': '#ffffff',
+        'accent-disabled': '#9a3412',
+        'accent-ring': 'rgba(234,88,12,0.2)',
+        'accent-shadow': 'rgba(234,88,12,0.4)',
+        'spinner-track': 'rgba(234,88,12,0.25)',
+        'progress-bg': 'rgba(20,20,20,0.94)',
+        'overlay-bg': 'rgba(0,0,0,0.55)',
+        shadow: '0 2px 8px rgba(0,0,0,0.24), 0 1px 2px rgba(0,0,0,0.14)',
+        'modal-shadow': '0 8px 32px rgba(0,0,0,0.45)',
+        'toggle-bg': '#404040',
+        'toggle-knob': '#ffffff',
+        'preview-bg': '#0a0a0a',
+        'var-bg': 'rgba(234,88,12,0.15)',
+        'var-hover-bg': 'rgba(234,88,12,0.28)',
+        'var-fg': '#fb923c',
+        'selected-bg': 'rgba(234,88,12,0.14)',
+        'selected-hover-bg': 'rgba(234,88,12,0.22)',
         'toast-info': '#ea580c',
         'toast-success': '#16a34a',
         'toast-error': '#dc2626',

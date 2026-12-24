@@ -2,10 +2,10 @@
 // @name         Gemini Chat Copier - 一键复制对话
 // @name:zh-CN   Gemini 对话一键复制助手
 // @namespace    https://github.com/beckyeeky/AI-Chat-Export
-// @version      3.3.1
+// @version      3.5.1
 // @author       AI-Chat-Export
-// @description  Export Gemini conversations as Markdown/HTML/JSON/TXT/PNG. Auto-scroll, LaTeX, code blocks, tables, settings, preview.
-// @description:zh-CN 一键导出 Gemini 对话为 Markdown/HTML/JSON/TXT/截图，支持设置/预览/自动滚动
+// @description  Export Gemini conversations as Markdown/HTML/JSON/TXT/PNG. Auto-scroll, LaTeX, code blocks, tables, outline selective export, settings, preview.
+// @description:zh-CN 一键导出 Gemini 对话为 Markdown/HTML/JSON/TXT/截图，支持对话大纲选择性导出/设置/预览/自动滚动
 // @license      MIT
 // @homepageURL  https://github.com/beckyeeky/myGMjs/tree/main/AI-Chat-Export
 // @supportURL   https://github.com/beckyeeky/myGMjs/issues
@@ -44,7 +44,7 @@
     return;
   }
 
-  const { cleanNBSP, stripCites } = core;
+  const { cleanNBSP, stripCites, cleanupMD } = core;
 
   // ================================================================
   //  路由守卫
@@ -239,27 +239,143 @@
       : cleanNBSP(raw).replace(/\s+/g, ' ').trim();
   };
 
+  const THOUGHT_CONTAINER_SEL = [
+    'model-thoughts',
+    '[data-test-id="model-thoughts"]',
+    '[data-testid="model-thoughts"]',
+    '.model-thoughts',
+    '.thoughts-container',
+    '.thought-container',
+    '.thinking-container',
+    '[class*="thoughts-wrapper"]',
+    '[class*="thinking-process"]',
+  ].join(', ');
+
+  const THOUGHT_CONTENT_SEL = [
+    '.thoughts-content',
+    '[class*="thoughts-content"]',
+    '[class*="thought-content"]',
+    '[class*="thinking-content"]',
+    '.markdown',
+    '.prose',
+  ].join(', ');
+
+  const THOUGHT_NOISE_SEL = [
+    'message-content',
+    '.markdown-main-panel',
+    'button',
+    '[role="button"]',
+    'summary',
+    '[class*="thoughts-header"]',
+    '[class*="thought-header"]',
+    '[class*="thinking-header"]',
+    '[class*="visually-hidden"]',
+    '[aria-hidden="true"]',
+    '.suggestions-container',
+    '.action-bar',
+    '.feedback-buttons',
+    '.more-menu',
+    '.copy-button',
+  ].join(', ');
+
+  const extractThinkingLabel = (container) => {
+    if (!container) return 'Thinking';
+    const headerSels = [
+      '[class*="thoughts-header"]',
+      '[class*="thought-header"]',
+      '[class*="thinking-header"]',
+      'summary',
+      'button',
+      '[role="button"]',
+    ];
+    for (const sel of headerSels) {
+      for (const node of container.querySelectorAll(sel)) {
+        const text = cleanNBSP(node.textContent || '').replace(/\s+/g, ' ').trim();
+        if (!text || text.length > 80) continue;
+        const enMatch = text.match(/\b(?:thought|thinking|reasoned)\s+for\s+[\w\s.]+?(?=\s*[·|•]|$)/i);
+        if (enMatch) return enMatch[0].trim();
+        const zhMatch = text.match(/(?:已思考|思考了|思考用时|推理用时)\s*[\d.]+\s*(?:秒|分钟|分|ms|s|m)/i);
+        if (zhMatch) return zhMatch[0].trim();
+      }
+    }
+    return 'Thinking';
+  };
+
+  const extractThinking = (el, td, wantHTML, getSetting, warn) => {
+    if (!el) return null;
+    let container = null;
+    for (const node of el.querySelectorAll(THOUGHT_CONTAINER_SEL)) {
+      if (node.closest('message-content')) continue;
+      container = node;
+      break;
+    }
+    if (!container) return null;
+
+    const label = extractThinkingLabel(container);
+    const contentNode = container.querySelector(THOUGHT_CONTENT_SEL) || container;
+    const clone = contentNode.cloneNode(true);
+    clone.querySelectorAll(THOUGHT_NOISE_SEL).forEach(e => e.remove());
+
+    if (wantHTML) {
+      if (!hasModelContent(clone)) {
+        warn('Collapsed Gemini thinking block has no rendered content, skipping');
+        return null;
+      }
+      return { text: '', htmlNode: clone, label };
+    }
+
+    let text = '';
+    if (td) {
+      try {
+        let md = td.turndown(clone);
+        if (getSetting('stripCitations')) md = stripCites(md);
+        text = cleanupMD(md);
+      } catch (e) {
+        warn('Thinking Turndown failed:', e);
+        text = cleanNBSP(clone.textContent || '').trim();
+      }
+    } else {
+      text = cleanNBSP(clone.textContent || '').trim();
+    }
+
+    if (!text) {
+      warn('Collapsed Gemini thinking block has no rendered content, skipping');
+      return null;
+    }
+
+    return { text, htmlNode: clone, label };
+  };
+
   const extractModelHTML = (el, warn) => {
     if (!el) return '';
-    let panel = el.querySelector('message-content div.markdown.markdown-main-panel')
-      || el.querySelector('message-content .markdown')
-      || el.querySelector('div.response-content div.markdown');
-    if (!panel) {
-      panel = Array.from(el.querySelectorAll('div.markdown')).find(m => !m.closest('model-thoughts'))
-        || el.querySelector('div.response-content');
+    const selectors = [
+      'message-content div.markdown.markdown-main-panel',
+      'message-content .markdown',
+      'div.response-content div.markdown',
+      'div.markdown',
+      'div.response-content',
+    ];
+    let panel = null;
+    for (const sel of selectors) {
+      for (const node of el.querySelectorAll(sel)) {
+        if (!node.closest(THOUGHT_CONTAINER_SEL)) { panel = node; break; }
+      }
+      if (panel) break;
     }
     if (!panel) {
       warn('Markdown panel not found');
       const c = el.cloneNode(true);
-      c.querySelectorAll('model-thoughts, model-response-disclaimers, [class*="visually-hidden"], [aria-hidden="true"]').forEach(e => e.remove());
+      c.querySelectorAll(THOUGHT_CONTAINER_SEL).forEach(e => e.remove());
+      c.querySelectorAll('model-response-disclaimers, [class*="visually-hidden"], [aria-hidden="true"]').forEach(e => e.remove());
       return cleanNBSP(c.textContent || '').trim();
     }
     const clone = panel.cloneNode(true);
+    clone.querySelectorAll(THOUGHT_CONTAINER_SEL).forEach(e => e.remove());
     clone.querySelectorAll([
       '.suggestions-container', '.action-bar', '.feedback-buttons', '.more-menu',
       '.sources-attribution', '.grounding', '[class*="citation"]', 'button',
       '.copy-button', '.edit-button', '.regenerate', '.thumbs-up', '.thumbs-down',
-      'model-thoughts', 'model-response-disclaimers', 'sources-carousel',
+      'model-response-disclaimers', 'sources-carousel',
       'source-footnote', 'inline-citation', 'message-actions', 'response-footer', 'tts-control'
     ].join(', ')).forEach(e => e.remove());
     return clone;
@@ -286,21 +402,41 @@
   };
 
   const extractTurns = ({ turndownService, getSetting, warn, exportFormat }) => {
-    const wantHTML = exportFormat === 'html';
+    const wantAll = exportFormat === 'all';
+    const wantHTML = exportFormat === 'html' || wantAll;
     const turns = findTurns();
+    const includeThinking = getSetting('includeThinking');
     const results = [];
     for (const t of turns) {
       const user = extractUserText(t.userEl);
-      if (wantHTML) {
+      const thought = includeThinking && t.modelEl
+        ? extractThinking(t.modelEl, wantHTML ? null : turndownService, wantHTML, getSetting, warn)
+        : null;
+      const thinking = thought ? thought.text : '';
+      const thinkingHTML = thought ? thought.htmlNode : null;
+      const thinkingLabel = thought ? thought.label : '';
+      const userEl = t.userEl || null;
+      const modelEl = t.modelEl || null;
+      const anchorEl = t.userEl || t.modelEl || null;
+      if (wantAll) {
         const modelHTML = t.modelEl ? extractModelHTML(t.modelEl, warn) : null;
-        if (user || hasModelContent(modelHTML)) {
-          results.push({ user, model: '', modelHTML });
+        const model = modelHTML ? modelNodeToMarkdown(modelHTML, turndownService, getSetting, warn) : '';
+        const thoughtText = thought && thinkingHTML && !thinking
+          ? modelNodeToMarkdown(thinkingHTML, turndownService, getSetting, warn)
+          : thinking;
+        if (user || model || hasModelContent(modelHTML) || hasModelContent(thinkingHTML) || thoughtText) {
+          results.push({ user, model, modelHTML, thinking: thoughtText, thinkingHTML, thinkingLabel, userEl, modelEl, anchorEl });
+        }
+      } else if (wantHTML) {
+        const modelHTML = t.modelEl ? extractModelHTML(t.modelEl, warn) : null;
+        if (user || hasModelContent(modelHTML) || hasModelContent(thinkingHTML)) {
+          results.push({ user, model: '', modelHTML, thinking, thinkingHTML, thinkingLabel, userEl, modelEl, anchorEl });
         }
       } else {
         const modelNode = t.modelEl ? extractModelHTML(t.modelEl, warn) : '';
         const model = modelNode ? modelNodeToMarkdown(modelNode, turndownService, getSetting, warn) : '';
-        if (user || model) {
-          results.push({ user, model });
+        if (user || model || thinking) {
+          results.push({ user, model, thinking, thinkingHTML, thinkingLabel, userEl, modelEl, anchorEl });
         }
       }
     }
@@ -324,6 +460,12 @@
 
   const getScreenshotTarget = () => document.querySelector('chat-window') || document.querySelector('main');
 
+  const getTurnScreenshotNodes = (turn, target) => {
+    const container = turn.userEl?.closest?.('.conversation-container') || turn.modelEl?.closest?.('.conversation-container');
+    if (container && target.contains(container)) return [container];
+    return null;
+  };
+
   // ================================================================
   //  挂载共享核心
   // ================================================================
@@ -331,27 +473,28 @@
     prefix: 'gcc',
     platformName: 'Gemini',
     logPrefix: '🧊 [GeminiCopier]',
-    version: '3.3.1',
+    version: '3.5.1',
     defaultFilename: 'gemini-chat',
-    includePlatformMeta: false,
     darkFallbackBg: '#131314',
     scrollInterval: 120,
     scrollSettle: 500,
     maxScroll: 80,
     stableNeeded: 3,
     postScrollDelay: 0,
-    settingsTitle: '⚙️ 导出设置',
+    settingsTitle: '⚙️ 导出设置 · Gemini',
     stripCitationsDesc: '移除 [cite_start] 等引用残留',
+    includeThinkingDesc: '导出 Gemini Thinking 模型的推理过程（折叠块）',
     emptyTurnsError: '未找到对话内容，请确保在 Gemini 对话页面中',
     isDisabledRoute,
     hasModelContent,
     configureTurndown,
     findScrollContainer,
+    findTurns,
     extractTurns,
     getTitle,
     getScreenshotTarget,
+    getTurnScreenshotNodes,
     exportHtml: {
-      defaultAuto: 'light',
       lightVars: ':root { --bg:#fff; --fg:#1a1a1a; --user-bg:#f0f4ff; --ai-bg:#f8f9fa; --border:#e0e0e0; --accent:#1a73e8; }',
       darkVars: ':root { --bg:#1a1a1a; --fg:#e8e8e8; --user-bg:#1e2433; --ai-bg:#242424; --border:#3c4043; --accent:#8ab4f8; }',
       fontFamily: "'Google Sans', Roboto, Arial, sans-serif",
@@ -359,6 +502,7 @@
       lineHeight: '1.6',
       metaColor: '#666',
       msgRadius: '12px',
+      thinkingRadius: '8px',
       preStyle: 'background:#1e1e1e; color:#d4d4d4; border-radius:8px; padding:12px 16px; overflow-x:auto;',
       codeStyle: 'background:rgba(128,128,128,0.15); padding:2px 6px; border-radius:4px; font-family:monospace;',
       blockquoteOpacity: '0.8',
@@ -391,6 +535,8 @@
         'toggle-knob': '#ffffff',
         'var-bg': '#e8f0fe',
         'var-hover-bg': '#d2e3fc',
+        'selected-bg': '#e8f0fe',
+        'selected-hover-bg': '#d9e7fd',
         'toast-info': '#1a73e8',
         'toast-success': '#1b8a3d',
         'toast-error': '#d93025',
@@ -419,6 +565,8 @@
         'toggle-knob': '#ffffff',
         'var-bg': '#1e3a5f',
         'var-hover-bg': '#294c7a',
+        'selected-bg': 'rgba(138,180,248,0.14)',
+        'selected-hover-bg': 'rgba(138,180,248,0.22)',
         'toast-info': '#1a73e8',
         'toast-success': '#1e8e3e',
         'toast-error': '#d93025',
