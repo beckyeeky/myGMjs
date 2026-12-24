@@ -103,7 +103,10 @@
           if (res.status >= 200 && res.status < 300) {
             resolve();
           } else if (res.status === 401) {
-            reject(new Error(unauthorizedMessage));
+            const authErr = new Error(unauthorizedMessage);
+            authErr.status = 401;
+            authErr.code = 'BOT_AUTH_401';
+            reject(authErr);
           } else {
             reject(new Error(formatHttpError(res)));
           }

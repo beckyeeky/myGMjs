@@ -5,7 +5,7 @@
 // @name:ja      X Grok 自動翻訳（ネイティブ優先）
 // @name:ko      X Grok 자동 번역 (기본 번역 우선)
 // @namespace    ben/x-grok-visible-translator
-// @version      1.2.0
+// @version      1.3.0
 // @description  Translates visible posts into X's interface language (or a custom target language), preferring X's native control, and rewrites Grok translation dst_lang requests in one unified hook.
 // @description:zh-TW 僅翻譯可視貼文；可跟隨 X 介面語言或自訂目標語言，優先使用 X 原生翻譯，並統一改寫 Grok 翻譯請求語言。
 // @description:zh-CN 仅翻译可见帖子；可跟随 X 界面语言或自定义目标语言，优先使用 X 原生翻译，并统一改写 Grok 翻译请求目标语言。
@@ -96,6 +96,38 @@
     ja: '翻訳に失敗しました — 再試行',
     ko: '번역 실패 — 다시 시도',
   };
+  const RETRY_CAUSES = {
+    en: {
+      rateLimit: 'Rate limited (429)',
+      auth: (s) => `Auth error (${s})`,
+      server: (s) => `Server error (${s})`,
+      network: 'Network error',
+    },
+    'zh-tw': {
+      rateLimit: '請求過於頻繁 (429)',
+      auth: (s) => `驗證失敗 (${s})`,
+      server: (s) => `伺服器錯誤 (${s})`,
+      network: '網路連線失敗',
+    },
+    'zh-cn': {
+      rateLimit: '请求过于频繁 (429)',
+      auth: (s) => `认证失败 (${s})`,
+      server: (s) => `服务器错误 (${s})`,
+      network: '网络连接失败',
+    },
+    ja: {
+      rateLimit: 'レート制限 (429)',
+      auth: (s) => `認証エラー (${s})`,
+      server: (s) => `サーバーエラー (${s})`,
+      network: 'ネットワークエラー',
+    },
+    ko: {
+      rateLimit: '요청 한도 초과 (429)',
+      auth: (s) => `인증 오류 (${s})`,
+      server: (s) => `서버 오류 (${s})`,
+      network: '네트워크 오류',
+    },
+  };
   const UI_LABELS = {
     en: { original: 'Show original', translate: 'Show translation', loading: 'Translating…' },
     'zh-tw': { original: '顯示原文', translate: '顯示翻譯', loading: '翻譯中…' },
@@ -111,14 +143,36 @@
     jobs: new Map(),
     cache: new Map(),
     observed: new WeakSet(),
+    intersecting: new Set(),
     versions: new WeakMap(),
     scanQueued: false,
     scanRoots: new Set(),
     cooldownUntil: 0,
+    settingsEpoch: 0,
   };
+  let closeSettingsModal = null;
 
   const idle = (typeof window !== 'undefined' && window.requestIdleCallback) || ((fn) => setTimeout(fn, 200));
-  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const sleep = (ms, signal) =>
+    new Promise((resolve, reject) => {
+      if (signal?.aborted) {
+        const err = new Error('Aborted');
+        err.name = 'AbortError';
+        reject(err);
+        return;
+      }
+      const onAbort = () => {
+        clearTimeout(timer);
+        const err = new Error('Aborted');
+        err.name = 'AbortError';
+        reject(err);
+      };
+      const timer = setTimeout(() => {
+        signal?.removeEventListener?.('abort', onAbort);
+        resolve();
+      }, ms);
+      signal?.addEventListener?.('abort', onAbort, { once: true });
+    });
 
   function loadUserSettings() {
     try {
@@ -386,8 +440,9 @@
     });
   }
 
-  function shouldTranslate(node) {
-    if (!userSettings.autoTranslateVisible) return false;
+  function shouldTranslate(node, options = {}) {
+    const manual = Boolean(options?.manual);
+    if (!manual && !userSettings.autoTranslateVisible) return false;
     const article = node.closest('article');
     const text = meaningfulText(node.textContent || '');
     if (!article || node.dataset.xGrokState || hasNativeTranslation(article) || text.length < SETTINGS.minChars) {
@@ -417,8 +472,7 @@
     return document.cookie.match(/(?:^|; )ct0=([^;]*)/)?.[1] || '';
   }
 
-  async function translate(id, signal) {
-    const lang = targetLang();
+  async function translate(id, signal, lang = targetLang()) {
     const cacheId = `${lang}:${id}`;
     const cached = state.cache.get(cacheId);
     if (cached && cached.at > Date.now() - SETTINGS.cacheTtlMs) return cached.text;
@@ -438,7 +492,17 @@
         signal,
         body: JSON.stringify({ content_type: 'POST', id, dst_lang: lang }),
       });
+      if (signal?.aborted) {
+        const err = new Error('Aborted');
+        err.name = 'AbortError';
+        throw err;
+      }
       const raw = await response.text();
+      if (signal?.aborted) {
+        const err = new Error('Aborted');
+        err.name = 'AbortError';
+        throw err;
+      }
       if (response.ok) {
         const text = parseTranslation(raw);
         if (text) {
@@ -456,9 +520,11 @@
         state.cooldownUntil = Math.max(state.cooldownUntil, Date.now() + 5_000 + Math.floor(Math.random() * 2_000));
       }
       if (![429, 500, 502, 503, 504].includes(response.status) || attempt === 2) {
-        throw new Error(`X translation HTTP ${response.status}`);
+        const err = new Error(`X translation HTTP ${response.status}`);
+        err.status = response.status;
+        throw err;
       }
-      await sleep(600 * 2 ** attempt + Math.floor(Math.random() * 350));
+      await sleep(600 * 2 ** attempt + Math.floor(Math.random() * 350), signal);
     }
   }
 
@@ -481,24 +547,50 @@
     };
   }
 
-  function retryLabel() {
+  function retryLocaleKey() {
     const locale = uiLocale().toLowerCase();
-    if (locale === 'zh-hant' || locale.startsWith('zh-hant-')) return RETRY_LABELS['zh-tw'];
-    if (locale === 'zh-hans' || locale.startsWith('zh-hans-')) return RETRY_LABELS['zh-cn'];
-    return RETRY_LABELS[locale] || RETRY_LABELS[locale.split('-')[0]] || RETRY_LABELS.en;
+    if (locale === 'zh-hant' || locale.startsWith('zh-hant-')) return 'zh-tw';
+    if (locale === 'zh-hans' || locale.startsWith('zh-hans-')) return 'zh-cn';
+    if (RETRY_LABELS[locale]) return locale;
+    const base = locale.split('-')[0];
+    return RETRY_LABELS[base] ? base : 'en';
+  }
+
+  function retryLabel() {
+    return RETRY_LABELS[retryLocaleKey()];
+  }
+
+  function retryCause(error) {
+    if (!error) return '';
+    const causes = RETRY_CAUSES[retryLocaleKey()] || RETRY_CAUSES.en;
+    const status =
+      typeof error.status === 'number'
+        ? error.status
+        : Number(String(error.message || '').match(/HTTP\s+(\d{3})/i)?.[1] || 0);
+    if (status === 429) return causes.rateLimit;
+    if (status === 401 || status === 403) return causes.auth(status);
+    if (status >= 500 && status < 600) return causes.server(status);
+    if (!status) return causes.network;
+    return `HTTP ${status}`;
+  }
+
+  function formatRetryLabel(error) {
+    const base = retryLabel();
+    const cause = retryCause(error);
+    return cause ? `${base} (${cause})` : base;
   }
 
   function clearRetry(node) {
     node.parentElement?.querySelector(':scope > .x-grok-retry')?.remove();
   }
 
-  function addRetry(node) {
-    if (node.parentElement?.querySelector(':scope > .x-grok-retry')) return;
+  function addRetry(node, error) {
+    clearRetry(node);
     const box = document.createElement('small');
     box.className = 'x-grok-retry';
     const button = document.createElement('button');
     button.type = 'button';
-    button.textContent = retryLabel();
+    button.textContent = formatRetryLabel(error);
     Object.assign(button.style, {
       border: '0',
       padding: '0',
@@ -511,26 +603,32 @@
       box.remove();
       delete node.dataset.xGrokState;
       state.cache.delete(`${targetLang()}:${node.dataset.xGrokTweetId}`);
-      enqueue(node);
+      enqueue(node, { manual: true });
     };
     box.append(button);
     node.insertAdjacentElement('afterend', box);
   }
 
-  function render(node, translated) {
+  function render(node, translated, lang = targetLang()) {
     // Deliberately replace the original in the existing X text node: no second translation block.
-    if (!state.versions.has(node)) {
+    const existing = state.versions.get(node);
+    if (!existing) {
       state.versions.set(node, {
         original: node.textContent || '',
         originalLang: node.lang,
         translated,
+        translatedLang: lang,
         showingOriginal: false,
       });
+    } else {
+      existing.translated = translated;
+      existing.translatedLang = lang;
+      existing.showingOriginal = false;
     }
     wrapperFor(node)?.remove();
     clearRetry(node);
     node.replaceChildren(document.createTextNode(translated));
-    node.lang = targetLang();
+    node.lang = lang;
     addPostToggle(node);
   }
 
@@ -541,44 +639,44 @@
     }
     while (state.active.size < SETTINGS.maxConcurrent && state.queue.length) {
       const job = state.queue.shift();
-      if (job.cancelled || !job.nodes.size) {
-        state.jobs.delete(job.id);
+      if (job.cancelled || job.epoch !== state.settingsEpoch || !job.nodes.size) {
+        if (state.jobs.get(job.id) === job) state.jobs.delete(job.id);
         continue;
       }
       job.started = true;
       state.active.set(job.id, job);
-      translate(job.id, job.controller.signal)
+      translate(job.id, job.controller.signal, job.lang)
         .then((text) => {
-          if (!job.cancelled) {
+          if (!job.cancelled && job.epoch === state.settingsEpoch) {
             for (const node of job.nodes) {
               if (node.isConnected) {
-                render(node, text);
+                render(node, text, job.lang);
                 node.dataset.xGrokState = 'done';
               }
             }
           }
         })
         .catch((error) => {
-          if (!job.cancelled && error.name !== 'AbortError') {
+          if (!job.cancelled && job.epoch === state.settingsEpoch && error?.name !== 'AbortError') {
             for (const node of job.nodes) {
               if (node.isConnected) {
                 node.dataset.xGrokState = 'error';
-                addRetry(node);
+                addRetry(node, error);
               }
             }
           }
         })
         .finally(() => {
           for (const stop of job.stopLoading.values()) stop();
-          state.active.delete(job.id);
-          state.jobs.delete(job.id);
+          if (state.active.get(job.id) === job) state.active.delete(job.id);
+          if (state.jobs.get(job.id) === job) state.jobs.delete(job.id);
           pump();
         });
     }
   }
 
-  function enqueue(node) {
-    if (!shouldTranslate(node)) {
+  function enqueue(node, options = {}) {
+    if (!shouldTranslate(node, options)) {
       if (!node.dataset.xGrokState) node.dataset.xGrokState = 'skip';
       return;
     }
@@ -587,9 +685,11 @@
       node.dataset.xGrokState = 'skip';
       return;
     }
+    const epoch = state.settingsEpoch;
+    const lang = targetLang();
     node.dataset.xGrokState = 'pending';
     let job = state.jobs.get(id);
-    if (job && job.cancelled) {
+    if (job && (job.cancelled || job.epoch !== epoch || job.lang !== lang)) {
       state.jobs.delete(id);
       job = null;
     }
@@ -600,6 +700,8 @@
     }
     job = {
       id,
+      lang,
+      epoch,
       nodes: new Set([node]),
       controller: new AbortController(),
       cancelled: false,
@@ -669,7 +771,7 @@
       if (!version) return;
       version.showingOriginal = !version.showingOriginal;
       node.replaceChildren(document.createTextNode(version.showingOriginal ? version.original : version.translated));
-      node.lang = version.showingOriginal ? version.originalLang : targetLang();
+      node.lang = version.showingOriginal ? version.originalLang : (version.translatedLang || targetLang());
       const label = version.showingOriginal ? uiLabels().translate : uiLabels().original;
       button.textContent = label;
       button.setAttribute('aria-label', label);
@@ -705,11 +807,12 @@
     const article = node.closest('article');
     const button = nativeTranslateButton(article);
     if (!button) return enqueue(node);
+    const epoch = state.settingsEpoch;
     node.dataset.xGrokState = 'native';
     const before = node.textContent || '';
     button.click();
     setTimeout(() => {
-      if (!node.isConnected || node.dataset.xGrokState !== 'native') return;
+      if (epoch !== state.settingsEpoch || !node.isConnected || node.dataset.xGrokState !== 'native') return;
       const worked =
         hasNativeTranslation(article) ||
         (node.textContent || '') !== before ||
@@ -738,13 +841,112 @@
     }
   }
 
+  function cancelAllJobs() {
+    state.settingsEpoch += 1;
+    const allJobs = new Set([...state.queue, ...state.active.values(), ...state.jobs.values()]);
+    state.queue.length = 0;
+    state.active.clear();
+    state.jobs.clear();
+    for (const job of allJobs) {
+      job.cancelled = true;
+      for (const stop of job.stopLoading.values()) stop();
+      job.stopLoading.clear();
+      for (const node of job.nodes) {
+        if (node.dataset.xGrokState === 'pending') {
+          delete node.dataset.xGrokState;
+        }
+        wrapperFor(node)?.remove();
+      }
+      job.nodes.clear();
+      if (job.started) {
+        try {
+          job.controller.abort();
+        } catch { /* ignore abort errors */ }
+      }
+    }
+  }
+
+  function restoreNode(node) {
+    const version = state.versions.get(node);
+    if (version) {
+      node.replaceChildren(document.createTextNode(version.original));
+      node.lang = version.originalLang || '';
+      state.versions.delete(node);
+    }
+    node.parentElement?.querySelector(':scope > [data-x-grok-toggle]')?.remove();
+    wrapperFor(node)?.remove();
+    clearRetry(node);
+    delete node.dataset.xGrokState;
+  }
+
+  function reconcileSettingsChange(prevSettings, { reset = false } = {}) {
+    const langChanged = reset || prevSettings.targetLang !== userSettings.targetLang;
+    const autoDisabled = Boolean(prevSettings.autoTranslateVisible) && !userSettings.autoTranslateVisible;
+    const autoEnabled = !prevSettings.autoTranslateVisible && Boolean(userSettings.autoTranslateVisible);
+    const shouldRestore = langChanged || autoDisabled;
+
+    for (const node of [...state.intersecting]) {
+      if (!node.isConnected) state.intersecting.delete(node);
+    }
+
+    const renderedNodes = new Set(state.intersecting);
+    document.querySelectorAll(TEXT_SELECTOR).forEach((node) => {
+      if (node.closest('article') && !node.closest('[data-testid="User-Name"]')) {
+        renderedNodes.add(node);
+      }
+    });
+
+    if (shouldRestore) {
+      cancelAllJobs();
+      for (const node of renderedNodes) {
+        restoreNode(node);
+      }
+    } else if (autoEnabled) {
+      state.settingsEpoch += 1;
+      for (const node of renderedNodes) {
+        if (node.dataset.xGrokState === 'skip' || node.dataset.xGrokState === 'error') {
+          delete node.dataset.xGrokState;
+          clearRetry(node);
+        }
+      }
+    }
+
+    let hasNativePosts = false;
+    const checkedArticles = new Set();
+    for (const node of renderedNodes) {
+      const article = node.closest('article');
+      if (article && !checkedArticles.has(article)) {
+        checkedArticles.add(article);
+        if (hasNativeTranslation(article)) {
+          hasNativePosts = true;
+          break;
+        }
+      }
+    }
+
+    if (userSettings.autoTranslateVisible && (shouldRestore || autoEnabled)) {
+      for (const node of state.intersecting) {
+        if (node.isConnected) {
+          forceNativeThenFallback(node);
+        }
+      }
+    }
+
+    return { hasNativePosts };
+  }
+
   const visible =
     typeof IntersectionObserver !== 'undefined'
       ? new IntersectionObserver(
           (entries) =>
             entries.forEach((entry) => {
-              if (entry.isIntersecting) forceNativeThenFallback(entry.target);
-              else cancel(entry.target);
+              if (entry.isIntersecting) {
+                state.intersecting.add(entry.target);
+                forceNativeThenFallback(entry.target);
+              } else {
+                state.intersecting.delete(entry.target);
+                cancel(entry.target);
+              }
             }),
           { rootMargin: '120px 0px' },
         )
@@ -809,6 +1011,7 @@
 
   function showSettingsModal() {
     if (!document.body) return;
+    closeSettingsModal?.();
     document.getElementById('grok-tl-picker-overlay')?.remove();
 
     const currentLang = userSettings.targetLang || 'auto';
@@ -827,6 +1030,23 @@
       'justify-content: center',
       'font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
     ].join(';');
+
+    let closed = false;
+    const escHandler = (e) => {
+      if (e.key === 'Escape') {
+        closeModal();
+      }
+    };
+    const closeModal = () => {
+      if (closed) return;
+      closed = true;
+      document.removeEventListener('keydown', escHandler);
+      overlay.remove();
+      if (closeSettingsModal === closeModal) {
+        closeSettingsModal = null;
+      }
+    };
+    closeSettingsModal = closeModal;
 
     const dialog = document.createElement('div');
     dialog.style.cssText = [
@@ -869,7 +1089,7 @@
       'font-size: 16px',
       'color: #536471',
     ].join(';');
-    closeBtn.addEventListener('click', () => overlay.remove());
+    closeBtn.addEventListener('click', closeModal);
     headerWrap.append(title, subtitle, closeBtn);
 
     const toggles = document.createElement('div');
@@ -884,7 +1104,9 @@
       cb.type = 'checkbox';
       cb.checked = Boolean(userSettings[key]);
       cb.addEventListener('change', () => {
+        const prevSettings = { ...userSettings };
         saveUserSettings({ ...userSettings, [key]: cb.checked });
+        reconcileSettingsChange(prevSettings);
         showToast('已更新翻译开关');
       });
       row.append(span, cb);
@@ -942,9 +1164,12 @@
 
         item.append(nameSpan, codeSpan);
         item.addEventListener('click', () => {
+          const prevSettings = { ...userSettings };
           saveUserSettings({ ...userSettings, targetLang: code });
-          overlay.remove();
-          showToast(`已设置翻译目标语言: ${name}`);
+          closeModal();
+          const { hasNativePosts } = reconcileSettingsChange(prevSettings);
+          const nativeHint = hasNativePosts ? '（原生翻译帖需手动切换或刷新）' : '';
+          showToast(`已设置翻译目标语言: ${name}${nativeHint}`);
         });
         list.appendChild(item);
       }
@@ -974,24 +1199,21 @@
       'width: 100%',
     ].join(';');
     resetBtn.addEventListener('click', () => {
+      const prevSettings = { ...userSettings };
       saveUserSettings(DEFAULT_USER_SETTINGS);
-      overlay.remove();
-      showToast('已恢复默认翻译设置');
+      closeModal();
+      const { hasNativePosts } = reconcileSettingsChange(prevSettings, { reset: true });
+      const nativeHint = hasNativePosts ? '（原生翻译帖需手动切换或刷新）' : '';
+      showToast(`已恢复默认翻译设置${nativeHint}`);
     });
 
     dialog.append(headerWrap, toggles, search, list, resetBtn);
     overlay.appendChild(dialog);
 
     overlay.addEventListener('click', (e) => {
-      if (e.target === overlay) overlay.remove();
+      if (e.target === overlay) closeModal();
     });
 
-    const escHandler = (e) => {
-      if (e.key === 'Escape') {
-        overlay.remove();
-        document.removeEventListener('keydown', escHandler);
-      }
-    };
     document.addEventListener('keydown', escHandler);
 
     document.body.appendChild(overlay);
@@ -1008,7 +1230,11 @@
     document.addEventListener('keydown', (e) => {
       if (e.altKey && e.shiftKey && (e.key === 'G' || e.key === 'g')) {
         e.preventDefault();
-        showSettingsModal();
+        if (closeSettingsModal) {
+          closeSettingsModal();
+        } else {
+          showSettingsModal();
+        }
       }
     });
 

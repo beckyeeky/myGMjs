@@ -7,7 +7,7 @@
 // @supportURL   https://github.com/beckyeeky/myGMjs/issues
 // @updateURL    https://raw.githubusercontent.com/beckyeeky/myGMjs/main/bilibili-comment-export-markdown-ios.user.js
 // @downloadURL  https://raw.githubusercontent.com/beckyeeky/myGMjs/main/bilibili-comment-export-markdown-ios.user.js
-// @version      1.3.0
+// @version      1.4.0
 // @description  导出当前 B 站视频全部评论及楼中楼为 Markdown；原生嵌入视频工具栏（移动端/无工具栏时自动回退悬浮按钮），针对 iPhone/iPad Safari 优化并优先调出系统分享/存储。
 // @match        https://www.bilibili.com/video/*
 // @match        https://www.bilibili.com/list/*
@@ -30,11 +30,15 @@
   const RECOVERY_ID = 'bce-recovery-backdrop';
   const INLINE_LABEL = '导出评论';
   const FLOATING_LABEL = '导出 Markdown';
-  const BUSY_LABEL = '导出中…';
+  const STOP_LABEL = '停止导出';
+  const READY_LABEL = '点击分享';
+  const READY_PARTIAL_LABEL = '分享部分评论';
   const FALLBACK_DELAY = 1500;
   const HYDRATION_POLL_MS = 250;
   const HYDRATION_MAX_WAIT_MS = 8000;
-  let exporting = false;
+  let buttonState = 'idle'; // 'idle' | 'fetching' | 'ready'
+  let cachedExport = null;
+  let sharing = false;
   let activeQueue = null;
   let activeSession = null;
   let fallbackTimer = null;
@@ -80,7 +84,54 @@
     const fromPath = location.pathname.match(/\/video\/(BV[\w]+)/i)?.[1];
     if (fromPath) return fromPath;
     const fromQuery = new URLSearchParams(location.search).get('bvid');
-    return fromQuery && /^BV[\w]+$/i.test(fromQuery) ? fromQuery : undefined;
+    if (fromQuery && /^BV[\w]+$/i.test(fromQuery)) return fromQuery;
+    const state = window.__INITIAL_STATE__ || {};
+    const fromState = state.bvid || state.videoData?.bvid || state.video?.viewInfo?.bvid || state.video?.bvid;
+    if (fromState && /^BV[\w]+$/i.test(fromState)) return fromState;
+    const canonical = document.querySelector('link[rel="canonical"]')?.getAttribute('href') || '';
+    const fromCanonical = canonical.match(/\/video\/(BV[\w]+)/i)?.[1];
+    return fromCanonical || undefined;
+  }
+  function getCurrentVideoKey() {
+    const bv = bvid();
+    if (bv) return bv;
+    const state = window.__INITIAL_STATE__ || {};
+    const aid = state.aid || state.videoData?.aid || state.videoData?.stat?.aid || state.video?.viewInfo?.aid || state.video?.avid;
+    if (aid) return `av${aid}`;
+    return `${location.pathname}${location.search}`;
+  }
+  function clearCachedExport() {
+    cachedExport = null;
+  }
+  function setButtonState(nextState) {
+    buttonState = nextState;
+    syncButtonState($('#' + BTN_ID));
+  }
+  function cacheExportResult(session, { partial = false, reason = '' } = {}) {
+    const { total } = countSessionComments(session);
+    const filename = buildFilename(partial);
+    const markdown = buildMarkdown(session, { partial, reason });
+    cachedExport = {
+      filename,
+      markdown,
+      count: total,
+      videoId: session.videoKey || getCurrentVideoKey(),
+      partial: Boolean(partial),
+      reason: reason || '',
+    };
+    return cachedExport;
+  }
+  function syncVideoContext() {
+    if (!cachedExport) return;
+    const currentKey = getCurrentVideoKey();
+    if (cachedExport.videoId && currentKey && cachedExport.videoId !== currentKey) {
+      clearCachedExport();
+      if (buttonState === 'ready') {
+        closeRecoverySheet();
+        activeSession = null;
+        setButtonState('idle');
+      }
+    }
   }
   function clean(v) { return String(v || '').replace(/\s+/g, ' ').trim(); }
   function esc(v) { return clean(v).replace(/([\\`*_{}\[\]<>])/g, '\\$1'); }
@@ -466,10 +517,10 @@
   function discardActiveSession() {
     closeRecoverySheet();
     hideProgressBar();
+    clearCachedExport();
     activeQueue = null;
     activeSession = null;
-    exporting = false;
-    syncButtonState($('#' + BTN_ID));
+    setButtonState('idle');
   }
 
   function openRecoverySheet(session) {
@@ -526,13 +577,9 @@
     exportBtn.dataset.bceAction = 'export-partial';
     exportBtn.textContent = '导出已获取评论 (Markdown)';
     exportBtn.addEventListener('click', () => {
-      const md = buildMarkdown(session, { partial: true, reason: session.lastReason });
-      const filename = buildFilename(true);
-      const savePromise = save(filename, md);
-      discardActiveSession();
-      savePromise
-        .then(() => toast(`已导出部分评论：${total} 条`))
-        .catch(e => { console.error(e); toast(`导出失败：${e.message || e}`, true); });
+      const payload = cachedExport || cacheExportResult(session, { partial: true, reason: session.lastReason });
+      const savePromise = shareCachedPayload(payload, { closeSheetImmediately: true });
+      if (!savePromise) return;
     });
 
     const retryBtn = document.createElement('button');
@@ -542,6 +589,8 @@
     retryBtn.textContent = '重试当前页';
     retryBtn.addEventListener('click', () => {
       closeRecoverySheet();
+      clearCachedExport();
+      setButtonState('fetching');
       runExportSession(session);
     });
 
@@ -566,6 +615,7 @@
   function createExportSession() {
     return {
       oid: null,
+      videoKey: getCurrentVideoKey(),
       phase: 'meta',
       mains: [],
       mainSeen: new Set(),
@@ -659,15 +709,22 @@
         session.phase = 'done';
       }
 
-      const { total } = countSessionComments(session);
-      const md = buildMarkdown(session, { partial: false });
+      const payload = cacheExportResult(session, { partial: false });
       hideProgressBar();
-      await save(buildFilename(false), md);
-      toast(`导出完成：${total} 条评论`);
+      const status = await save(payload.filename, payload.markdown);
       activeQueue = null;
       activeSession = null;
-      exporting = false;
-      syncButtonState($('#' + BTN_ID));
+      if (status === 'shared' || status === 'downloaded') {
+        clearCachedExport();
+        setButtonState('idle');
+        toast(`导出完成：${payload.count} 条评论`);
+      } else if (status === 'activation_expired') {
+        setButtonState('ready');
+        toast(`已获取 ${payload.count} 条评论，请再次点击按钮分享`);
+      } else if (status === 'cancelled') {
+        setButtonState('ready');
+        toast('已取消分享，可点击按钮重新分享');
+      }
     } catch (e) {
       hideProgressBar();
       activeQueue = null;
@@ -682,30 +739,112 @@
       }
 
       if (session.mains.length > 0) {
+        const payload = cacheExportResult(session, { partial: true, reason: session.lastReason });
+        setButtonState('ready');
+        if (aborted) {
+          toast(`已停止导出，已保留 ${payload.count} 条评论，可点击按钮分享`);
+        } else {
+          toast(`导出中断：${session.lastReason}（已保留 ${payload.count} 条评论，可点击按钮分享）`, true);
+        }
         openRecoverySheet(session);
       } else {
+        clearCachedExport();
         activeSession = null;
-        exporting = false;
-        syncButtonState($('#' + BTN_ID));
+        setButtonState('idle');
         if (aborted) toast('已取消导出');
         else toast(`导出失败：${session.lastReason}`, true);
       }
     }
   }
 
+  function shareCachedPayload(payload, { closeSheetImmediately = false } = {}) {
+    if (!payload || sharing) return null;
+    sharing = true;
+    const savePromise = save(payload.filename, payload.markdown);
+    if (closeSheetImmediately) closeRecoverySheet();
+    savePromise
+      .then((status) => {
+        if (status === 'shared' || status === 'downloaded') {
+          closeRecoverySheet();
+          clearCachedExport();
+          activeSession = null;
+          setButtonState('idle');
+          toast(payload.partial ? `已导出部分评论：${payload.count} 条` : `导出完成：${payload.count} 条评论`);
+        } else if (status === 'cancelled') {
+          setButtonState('ready');
+          toast('已取消分享，可点击按钮重新分享');
+        } else if (status === 'activation_expired') {
+          setButtonState('ready');
+          toast('请再次点击按钮以调出系统分享');
+        }
+      })
+      .catch((e) => {
+        console.error(e);
+        toast(`导出失败：${e?.message || e}`, true);
+      })
+      .finally(() => {
+        sharing = false;
+      });
+    return savePromise;
+  }
+
+  function handleButtonClick() {
+    syncVideoContext();
+    if (buttonState === 'fetching') {
+      if (activeSession) {
+        activeSession.lastKind = 'cancel';
+        activeSession.lastReason = '用户手动取消导出';
+      }
+      activeQueue?.stop();
+      return;
+    }
+    if (buttonState === 'ready') {
+      if (cachedExport) {
+        shareCachedPayload(cachedExport, { closeSheetImmediately: true });
+        return;
+      }
+      setButtonState('idle');
+    }
+    exportMarkdown();
+  }
+
   async function exportMarkdown() {
-    if (exporting) return;
-    exporting = true;
-    syncButtonState($('#' + BTN_ID));
+    if (buttonState !== 'idle') return;
+    clearCachedExport();
+    setButtonState('fetching');
     activeSession = createExportSession();
     await runExportSession(activeSession);
   }
-  async function save(name, text) {
+
+  function triggerDownload(file, name) {
+    const url = URL.createObjectURL(file);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 3000);
+    return 'downloaded';
+  }
+
+  function save(name, text) {
     const file = new File([text], name, { type: 'text/markdown;charset=utf-8' });
     if (navigator.share && navigator.canShare?.({ files: [file] })) {
-      try { await navigator.share({ title: name, files: [file] }); return; } catch (e) { if (e.name === 'AbortError') return; }
+      try {
+        return Promise.resolve(navigator.share({ title: name, files: [file] })).then(
+          () => 'shared',
+          (e) => {
+            if (e?.name === 'AbortError') return 'cancelled';
+            if (e?.name === 'NotAllowedError') return 'activation_expired';
+            return triggerDownload(file, name);
+          },
+        );
+      } catch (e) {
+        if (e?.name === 'AbortError') return Promise.resolve('cancelled');
+        if (e?.name === 'NotAllowedError') return Promise.resolve('activation_expired');
+        return Promise.resolve(triggerDownload(file, name));
+      }
     }
-    const url = URL.createObjectURL(file), a = document.createElement('a'); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 3000);
+    return Promise.resolve(triggerDownload(file, name));
   }
   function ensureStyle() {
     if ($('#' + STYLE_ID)) return;
@@ -715,19 +854,21 @@
 #${BTN_ID}.bce-inline{appearance:none;-webkit-appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:4px;border:0;background:transparent;padding:4px 6px;margin:0 8px 0 4px;border-radius:6px;color:var(--text2,#61666d);font:400 13px/1.2 -apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",Arial,sans-serif;cursor:pointer;white-space:nowrap;flex-shrink:0;transition:color .2s,opacity .2s}
 #${BTN_ID}.bce-inline:hover:not(:disabled){color:var(--brand_blue,#00aeec)}
 #${BTN_ID}.bce-inline:focus-visible{outline:2px solid var(--brand_blue,#00aeec);outline-offset:2px}
-#${BTN_ID}.bce-inline:disabled{opacity:.65;cursor:progress;color:var(--brand_blue,#00aeec)}
+#${BTN_ID}.bce-inline[data-bce-state="fetching"]{color:#d94b4b}
+#${BTN_ID}.bce-inline[data-bce-state="ready"]{color:#00a870;font-weight:600}
 #${BTN_ID}.bce-inline .bce-icon{width:24px;height:24px;flex-shrink:0;display:block}
 #${BTN_ID}.bce-inline.bce-in-left{margin:0 0 0 12px;font-size:14px}
 #${BTN_ID}.bce-inline.bce-in-left .bce-icon{width:28px;height:28px}
 #${BTN_ID}.bce-floating{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:max(24px,env(safe-area-inset-bottom));z-index:2147483646;display:inline-flex;align-items:center;gap:6px;border:0;border-radius:24px;background:#00aeec;color:#fff;padding:13px 17px;font:600 15px -apple-system,BlinkMacSystemFont,sans-serif;box-shadow:0 5px 18px #0004;cursor:pointer}
-#${BTN_ID}.bce-floating:disabled{opacity:.65}
+#${BTN_ID}.bce-floating[data-bce-state="fetching"]{background:#d94b4b}
+#${BTN_ID}.bce-floating[data-bce-state="ready"]{background:#00a870}
 #${BTN_ID}.bce-floating .bce-icon{width:18px;height:18px;flex-shrink:0;display:block}
-#bce-toast{position:fixed;z-index:2147483647;left:50%;bottom:max(82px,calc(env(safe-area-inset-bottom) + 68px));transform:translate(-50%,20px);width:min(330px,calc(100vw - 32px));padding:11px 14px;border-radius:11px;color:white;font:14px -apple-system,BlinkMacSystemFont,sans-serif;text-align:center;opacity:0;pointer-events:none;transition:.2s}
+#bce-toast{position:fixed;z-index:2147483647;left:50%;bottom:max(236px,calc(env(safe-area-inset-bottom) + 224px));transform:translate(-50%,20px);width:min(330px,calc(100vw - 32px));padding:11px 14px;border-radius:11px;color:white;font:14px -apple-system,BlinkMacSystemFont,sans-serif;text-align:center;opacity:0;pointer-events:none;transition:.2s}
 #bce-toast.show{opacity:1;transform:translate(-50%,0)}
-#bce-desktop-hint{position:fixed;z-index:2147483646;left:16px;right:16px;bottom:max(90px,calc(env(safe-area-inset-bottom) + 66px));padding:14px 38px 12px 14px;border-radius:13px;background:#fff8e6;color:#5a4300;font:14px/1.45 -apple-system,BlinkMacSystemFont,sans-serif;box-shadow:0 5px 20px #0003}
+#bce-desktop-hint{position:fixed;z-index:2147483646;left:16px;right:16px;bottom:max(88px,calc(env(safe-area-inset-bottom) + 76px));padding:14px 48px 12px 14px;border-radius:13px;background:#fff8e6;color:#5a4300;font:14px/1.45 -apple-system,BlinkMacSystemFont,sans-serif;box-shadow:0 5px 20px #0003}
 #bce-desktop-hint strong{font-size:15px}
 #bce-desktop-hint p{margin:5px 0 0}
-.bce-close{position:absolute;right:9px;top:7px;border:0;background:transparent;color:#765;font-size:24px;line-height:24px}
+.bce-close{position:absolute;right:2px;top:2px;min-width:44px;min-height:44px;width:44px;height:44px;padding:0;display:inline-flex;align-items:center;justify-content:center;border:0;background:transparent;color:#765;font-size:24px;line-height:1;cursor:pointer;-webkit-tap-highlight-color:transparent}
 #${PROGRESS_ID}{position:fixed;z-index:2147483647;left:12px;right:12px;bottom:max(14px,env(safe-area-inset-bottom));max-width:420px;margin:0 auto;padding:12px 14px 12px 16px;border-radius:18px;background:#ffffff;color:#191c1e;box-shadow:0 8px 28px rgba(24,25,28,.16),0 1px 3px rgba(24,25,28,.08);display:flex;align-items:center;justify-content:space-between;gap:12px;box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","SF Pro Text","Helvetica Neue",Arial,sans-serif}
 #${PROGRESS_ID} .bce-progress-info{min-width:0;flex:1;display:flex;flex-direction:column;gap:2px}
 #${PROGRESS_ID} .bce-progress-title{font-size:14px;line-height:19px;font-weight:600;color:#191c1e;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -790,15 +931,34 @@
     const label = document.createElement('span');
     label.className = 'video-toolbar-item-text bce-label';
     b.appendChild(label);
-    b.addEventListener('click', exportMarkdown);
+    b.addEventListener('click', handleButtonClick);
     return b;
   }
   function syncButtonState(btn) {
     if (!btn) return;
-    btn.disabled = exporting;
+    btn.disabled = false;
+    btn.dataset.bceState = buttonState;
+    btn.setAttribute('aria-busy', buttonState === 'fetching' ? 'true' : 'false');
+    if (buttonState === 'fetching') {
+      btn.title = '点击停止导出并保留已获取评论';
+      btn.setAttribute('aria-label', '点击停止导出并保留已获取评论');
+    } else if (buttonState === 'ready') {
+      const readyDesc = cachedExport?.partial ? '点击分享已获取的部分评论 Markdown' : '点击分享已准备好的评论 Markdown';
+      btn.title = readyDesc;
+      btn.setAttribute('aria-label', readyDesc);
+    } else {
+      btn.title = '导出当前视频全部评论为 Markdown';
+      btn.setAttribute('aria-label', '导出当前视频全部评论为 Markdown');
+    }
     const label = $('.bce-label', btn);
     if (label) {
-      label.textContent = exporting ? BUSY_LABEL : (btn.dataset.bceMode === 'floating' ? FLOATING_LABEL : INLINE_LABEL);
+      if (buttonState === 'fetching') {
+        label.textContent = STOP_LABEL;
+      } else if (buttonState === 'ready') {
+        label.textContent = cachedExport?.partial ? READY_PARTIAL_LABEL : READY_LABEL;
+      } else {
+        label.textContent = btn.dataset.bceMode === 'floating' ? FLOATING_LABEL : INLINE_LABEL;
+      }
     }
   }
   function applyButtonMode(btn, mode) {
@@ -837,6 +997,7 @@
   }
   function syncMount(allowFloating = false) {
     if (typeof document === 'undefined' || !document) return false;
+    syncVideoContext();
     ensureStyle();
     const target = findToolbarTarget();
     let btn = $('#' + BTN_ID);
@@ -876,6 +1037,7 @@
     if (root && typeof MutationObserver === 'function') {
       const observer = new MutationObserver(() => {
         if (typeof document === 'undefined' || !document) return;
+        syncVideoContext();
         const btn = document.getElementById(BTN_ID);
         if (btn && btn.isConnected && btn.dataset.bceMode && btn.dataset.bceMode !== 'floating') return;
         clearTimeout(syncTimer);
@@ -883,6 +1045,8 @@
       });
       observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-server-rendered'] });
     }
+    window.addEventListener('popstate', syncVideoContext);
+    window.addEventListener('hashchange', syncVideoContext);
     showDesktopHint();
   }
   initMount();

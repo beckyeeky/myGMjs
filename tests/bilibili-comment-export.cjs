@@ -170,15 +170,17 @@ test('preserves SVG icon during and after export', async () => {
     const btn = f.doc.querySelector('#bce-button');
     btn.click();
 
-    await waitFor(() => btn.disabled === true);
-    assert.equal(btn.disabled, true);
-    assert.equal(btn.querySelector('.bce-label').textContent, '导出中…');
+    await waitFor(() => btn.dataset.bceState === 'fetching');
+    assert.equal(btn.disabled, false, '#bce-button must stay enabled during fetching so tapping aborts');
+    assert.equal(btn.dataset.bceState, 'fetching');
+    assert.equal(btn.querySelector('.bce-label').textContent, '停止导出');
     assert.ok(btn.querySelector('svg.bce-icon'), 'SVG icon must stay intact while exporting');
 
     resolveReply();
-    await waitFor(() => btn.disabled === false);
+    await waitFor(() => btn.dataset.bceState === 'idle');
 
     assert.equal(btn.disabled, false);
+    assert.equal(btn.dataset.bceState, 'idle');
     assert.equal(btn.querySelector('.bce-label').textContent, '导出评论');
     assert.ok(btn.querySelector('svg.bce-icon'), 'SVG icon must stay intact after export');
     assert.equal(f.clickedDownloads.length, 1);
@@ -769,11 +771,13 @@ test('Discard closes recovery sheet and resets exporting so a new export can run
 
     const sheet = await waitFor(() => f.doc.querySelector('#bce-recovery-sheet'), 2000);
     assert.ok(sheet);
-    assert.equal(btn.disabled, true);
+    assert.equal(btn.dataset.bceState, 'ready');
+    assert.equal(btn.disabled, false);
 
     sheet.querySelector('[data-bce-action="discard"]').click();
     assert.equal(f.doc.querySelector('#bce-recovery-sheet'), null, 'recovery sheet should close on Discard');
-    assert.equal(btn.disabled, false, 'export button should re-enable after Discard');
+    assert.equal(btn.dataset.bceState, 'idle', 'button state should reset to idle after Discard');
+    assert.equal(btn.disabled, false, 'export button should remain enabled after Discard');
 
     // Start a fresh export
     runCount = 1;
@@ -840,6 +844,384 @@ test('skips idle 180ms DELAY sleeps for inline-only top-level comments (fused fr
     for (let i = 0; i < 10; i += 1) {
       assert.match(md, new RegExp(`InlineReply${i}`));
     }
+  } finally {
+    f.dom.window.close();
+  }
+});
+
+test('navigator.share success completes export without download fallback and resets button to idle', async () => {
+  const sharedPayloads = [];
+  const f = createFixture({
+    html: buildToolbarHtml({ withRight: true }),
+    initialState: { aid: 123, bvid: 'BV1xx411c7mD' },
+    fetchImpl: async () => ({
+      ok: true,
+      json: async () => ({
+        code: 0,
+        data: {
+          cursor: { is_end: true, next: 0 },
+          replies: [
+            {
+              ...makeReply(10, '分享用户', '原生分享成功'),
+              reply_control: { location: 'IP属地：浙江' },
+            },
+          ],
+        },
+      }),
+    }),
+  });
+  f.w.navigator.canShare = () => true;
+  f.w.navigator.share = async (payload) => {
+    sharedPayloads.push(payload);
+  };
+
+  try {
+    const btn = f.doc.querySelector('#bce-button');
+    btn.click();
+    await waitFor(() => sharedPayloads.length === 1 && btn.dataset.bceState === 'idle', 2000);
+
+    assert.equal(f.clickedDownloads.length, 0, 'must not trigger anchor download fallback when navigator.share succeeds');
+    const toastEl = f.doc.querySelector('#bce-toast');
+    assert.ok(toastEl?.classList.contains('show'));
+    assert.match(toastEl.textContent, /导出完成：1 条评论/);
+    const md = await readFileText(f.w, sharedPayloads[0].files[0]);
+    assert.match(md, /\*\*分享用户\*\* → IP属地：浙江/);
+  } finally {
+    f.dom.window.close();
+  }
+});
+
+test('navigator.share AbortError shows cancelled notice, keeps ready state, and retries share synchronously without re-crawling', async () => {
+  let fetchCalls = 0;
+  let shareAttempts = 0;
+  let inClickHandler = false;
+  let secondShareSync = false;
+  const sharedPayloads = [];
+
+  const f = createFixture({
+    html: buildToolbarHtml({ withRight: true }),
+    initialState: { aid: 321, bvid: 'BV1xx411c7mD' },
+    fetchImpl: async () => {
+      fetchCalls += 1;
+      return {
+        ok: true,
+        json: async () => ({
+          code: 0,
+          data: {
+            cursor: { is_end: true, next: 0 },
+            replies: [makeReply(21, '取消分享用户', '保留缓存的评论')],
+          },
+        }),
+      };
+    },
+  });
+  f.w.navigator.canShare = () => true;
+  f.w.navigator.share = (payload) => {
+    shareAttempts += 1;
+    if (shareAttempts === 1) {
+      const err = new Error('Share cancelled');
+      err.name = 'AbortError';
+      return Promise.reject(err);
+    }
+    if (inClickHandler) secondShareSync = true;
+    sharedPayloads.push(payload);
+    return Promise.resolve();
+  };
+
+  try {
+    const btn = f.doc.querySelector('#bce-button');
+    btn.click();
+    await waitFor(() => shareAttempts === 1 && btn.dataset.bceState === 'ready', 2000);
+
+    assert.equal(f.clickedDownloads.length, 0, 'AbortError must not trigger download fallback');
+    const toastEl = f.doc.querySelector('#bce-toast');
+    assert.ok(toastEl?.classList.contains('show'));
+    assert.match(toastEl.textContent, /已取消分享/);
+    assert.doesNotMatch(toastEl.textContent, /导出完成/);
+    assert.equal(btn.querySelector('.bce-label').textContent, '点击分享');
+
+    inClickHandler = true;
+    btn.click();
+    inClickHandler = false;
+
+    await waitFor(() => btn.dataset.bceState === 'idle' && sharedPayloads.length === 1, 2000);
+    assert.equal(secondShareSync, true, 'retry tap in ready state must invoke navigator.share synchronously');
+    assert.equal(fetchCalls, 1, 'retry tap must reuse cached Markdown without re-crawling');
+    assert.match(f.doc.querySelector('#bce-toast').textContent, /导出完成：1 条评论/);
+  } finally {
+    f.dom.window.close();
+  }
+});
+
+test('navigator.share NotAllowedError transitions button to ready and next tap invokes navigator.share synchronously', async () => {
+  let fetchCalls = 0;
+  let shareAttempts = 0;
+  let inClickHandler = false;
+  let syncOnReadyTap = false;
+  const sharedPayloads = [];
+
+  const f = createFixture({
+    html: buildToolbarHtml({ withRight: true }),
+    initialState: { aid: 654, bvid: 'BV1xx411c7mD' },
+    fetchImpl: async () => {
+      fetchCalls += 1;
+      return {
+        ok: true,
+        json: async () => ({
+          code: 0,
+          data: {
+            cursor: { is_end: true, next: 0 },
+            replies: [makeReply(31, '长线程用户', '激活过期后重试分享')],
+          },
+        }),
+      };
+    },
+  });
+  f.w.navigator.canShare = () => true;
+  f.w.navigator.share = (payload) => {
+    shareAttempts += 1;
+    if (shareAttempts === 1) {
+      const err = new Error('User activation expired');
+      err.name = 'NotAllowedError';
+      return Promise.reject(err);
+    }
+    if (inClickHandler) syncOnReadyTap = true;
+    sharedPayloads.push(payload);
+    return Promise.resolve();
+  };
+
+  try {
+    const btn = f.doc.querySelector('#bce-button');
+    btn.click();
+    await waitFor(() => shareAttempts === 1 && btn.dataset.bceState === 'ready', 2000);
+
+    assert.equal(f.clickedDownloads.length, 0, 'NotAllowedError must transition to ready instead of anchor download fallback');
+    assert.equal(btn.disabled, false);
+    assert.equal(btn.querySelector('.bce-label').textContent, '点击分享');
+    assert.match(f.doc.querySelector('#bce-toast').textContent, /请再次点击按钮分享/);
+
+    inClickHandler = true;
+    btn.click();
+    inClickHandler = false;
+
+    await waitFor(() => btn.dataset.bceState === 'idle' && sharedPayloads.length === 1, 2000);
+    assert.equal(syncOnReadyTap, true, 'tapping #bce-button in ready state must invoke navigator.share synchronously');
+    assert.equal(fetchCalls, 1, 'must not re-fetch comments when sharing from ready state');
+    const md = await readFileText(f.w, sharedPayloads[0].files[0]);
+    assert.match(md, /激活过期后重试分享/);
+  } finally {
+    f.dom.window.close();
+  }
+});
+
+test('tapping #bce-button during fetching aborts crawl, keeps partial comments in ready state, and shares synchronously on next tap', async () => {
+  let page2Started = false;
+  let aborted = false;
+  let inClickHandler = false;
+  let sharedSync = false;
+  const sharedPayloads = [];
+
+  const f = createFixture({
+    html: buildToolbarHtml({ withRight: true }),
+    initialState: { aid: 789, bvid: 'BV1xx411c7mD' },
+    fetchImpl: (url, opts = {}) => {
+      const u = new URL(String(url));
+      const next = Number(u.searchParams.get('next'));
+      if (next === 0) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({
+            code: 0,
+            data: {
+              cursor: { is_end: false, next: 20 },
+              replies: [makeReply(41, '停止测试用户', '第一页已保留')],
+            },
+          }),
+        });
+      }
+      page2Started = true;
+      return new Promise((_, reject) => {
+        const onAbort = () => {
+          aborted = true;
+          const err = new Error('Aborted');
+          err.name = 'AbortError';
+          reject(err);
+        };
+        if (opts.signal?.aborted) onAbort();
+        else opts.signal?.addEventListener('abort', onAbort, { once: true });
+      });
+    },
+  });
+  f.w.navigator.canShare = () => true;
+  f.w.navigator.share = (payload) => {
+    if (inClickHandler) sharedSync = true;
+    sharedPayloads.push(payload);
+    return Promise.resolve();
+  };
+
+  try {
+    const btn = f.doc.querySelector('#bce-button');
+    btn.click();
+
+    await waitFor(() => page2Started && btn.dataset.bceState === 'fetching', 2000);
+    assert.equal(btn.disabled, false);
+    assert.equal(btn.querySelector('.bce-label').textContent, '停止导出');
+
+    // Tap #bce-button directly to cancel active crawl
+    btn.click();
+    await waitFor(() => aborted && btn.dataset.bceState === 'ready', 2000);
+    assert.equal(btn.querySelector('.bce-label').textContent, '分享部分评论');
+
+    // Tap #bce-button in ready state to share partial Markdown synchronously
+    inClickHandler = true;
+    btn.click();
+    inClickHandler = false;
+
+    await waitFor(() => btn.dataset.bceState === 'idle' && sharedPayloads.length === 1, 2000);
+    assert.equal(sharedSync, true);
+    const md = await readFileText(f.w, sharedPayloads[0].files[0]);
+    assert.match(md, /导出状态：部分导出/);
+    assert.match(md, /第一页已保留/);
+  } finally {
+    f.dom.window.close();
+  }
+});
+
+test('API error after partial progress surfaces error toast and lets #bce-button share collected comments', async () => {
+  const sharedPayloads = [];
+  const f = createFixture({
+    html: buildToolbarHtml({ withRight: true }),
+    initialState: { aid: 890, bvid: 'BV1xx411c7mD' },
+    fetchImpl: async (url) => {
+      const u = new URL(String(url));
+      const next = Number(u.searchParams.get('next'));
+      if (next === 0) {
+        return {
+          ok: true,
+          json: async () => ({
+            code: 0,
+            data: {
+              cursor: { is_end: false, next: 20 },
+              replies: [makeReply(51, '部分错误用户', '错误前已抓取的评论')],
+            },
+          }),
+        };
+      }
+      return { ok: true, json: async () => ({ code: -400, message: '请求参数异常' }) };
+    },
+  });
+  f.w.navigator.canShare = () => true;
+  f.w.navigator.share = async (payload) => {
+    sharedPayloads.push(payload);
+  };
+
+  try {
+    const btn = f.doc.querySelector('#bce-button');
+    btn.click();
+
+    await waitFor(() => btn.dataset.bceState === 'ready', 2000);
+    const toastEl = f.doc.querySelector('#bce-toast');
+    assert.ok(toastEl?.classList.contains('show'));
+    assert.match(toastEl.textContent, /请求参数异常/);
+
+    btn.click();
+    await waitFor(() => sharedPayloads.length === 1 && btn.dataset.bceState === 'idle', 2000);
+    const md = await readFileText(f.w, sharedPayloads[0].files[0]);
+    assert.match(md, /错误前已抓取的评论/);
+    assert.match(md, /请求参数异常/);
+  } finally {
+    f.dom.window.close();
+  }
+});
+
+test('navigating to a different video clears cached Markdown and resets ready button to idle', async () => {
+  let shareCalls = 0;
+  const fetchedUrls = [];
+  const f = createFixture({
+    html: buildToolbarHtml({ withRight: true }),
+    url: 'https://www.bilibili.com/list/watchlater?bvid=BV1FIRSTVIDEO',
+    fetchImpl: async (url) => {
+      const u = String(url);
+      fetchedUrls.push(u);
+      if (u.includes('bvid=BV1FIRSTVIDEO')) {
+        return { ok: true, json: async () => ({ code: 0, data: { aid: 111 } }) };
+      }
+      if (u.includes('bvid=BV1SECONDVIDEO')) {
+        return { ok: true, json: async () => ({ code: 0, data: { aid: 222 } }) };
+      }
+      if (u.includes('oid=111')) {
+        return {
+          ok: true,
+          json: async () => ({
+            code: 0,
+            data: { cursor: { is_end: true, next: 0 }, replies: [makeReply(61, '视频1用户', '视频1评论')] },
+          }),
+        };
+      }
+      if (u.includes('oid=222')) {
+        return {
+          ok: true,
+          json: async () => ({
+            code: 0,
+            data: { cursor: { is_end: true, next: 0 }, replies: [makeReply(62, '视频2用户', '视频2评论')] },
+          }),
+        };
+      }
+      throw new Error(`Unexpected fetch: ${u}`);
+    },
+  });
+  f.w.navigator.canShare = () => true;
+  f.w.navigator.share = () => {
+    shareCalls += 1;
+    if (shareCalls === 1) {
+      const err = new Error('Activation expired');
+      err.name = 'NotAllowedError';
+      return Promise.reject(err);
+    }
+    return Promise.resolve();
+  };
+
+  try {
+    const btn = f.doc.querySelector('#bce-button');
+    btn.click();
+    await waitFor(() => btn.dataset.bceState === 'ready', 2000);
+
+    // Simulate SPA navigation to a different video in the playlist
+    f.w.history.pushState({}, '', '/list/watchlater?bvid=BV1SECONDVIDEO');
+    f.w.dispatchEvent(new f.w.PopStateEvent('popstate'));
+
+    assert.equal(btn.dataset.bceState, 'idle', 'video change must clear cache and reset button to idle');
+
+    btn.click();
+    await waitFor(() => fetchedUrls.some(u => u.includes('bvid=BV1SECONDVIDEO')) && btn.dataset.bceState === 'idle', 2000);
+    assert.ok(fetchedUrls.some(u => u.includes('oid=222')), 'next tap must crawl the new video');
+  } finally {
+    f.dom.window.close();
+  }
+});
+
+test('overlay CSS uses env(safe-area-inset-bottom) with separated vertical offsets and 44x44px .bce-close touch target', () => {
+  const f = createFixture({ html: buildToolbarHtml({ withRight: true }) });
+  try {
+    const css = f.doc.querySelector('#bce-style')?.textContent || '';
+    const toastRule = css.match(/#bce-toast\{([^}]+)\}/)?.[1] || '';
+    const hintRule = css.match(/#bce-desktop-hint\{([^}]+)\}/)?.[1] || '';
+    const closeRule = css.match(/\.bce-close\{([^}]+)\}/)?.[1] || '';
+
+    assert.ok(toastRule.includes('env(safe-area-inset-bottom)'), '#bce-toast must use env(safe-area-inset-bottom)');
+    assert.ok(hintRule.includes('env(safe-area-inset-bottom)'), '#bce-desktop-hint must use env(safe-area-inset-bottom)');
+
+    const toastOffset = Number(toastRule.match(/env\(safe-area-inset-bottom\)\s*\+\s*(\d+)px/)?.[1] || 0);
+    const hintOffset = Number(hintRule.match(/env\(safe-area-inset-bottom\)\s*\+\s*(\d+)px/)?.[1] || 0);
+    assert.ok(
+      toastOffset >= hintOffset + 120,
+      `expected #bce-toast offset (${toastOffset}px) to clear #bce-desktop-hint (${hintOffset}px) without overlap`
+    );
+
+    const minWidth = Number(closeRule.match(/min-width:\s*(\d+)px/)?.[1] || 0);
+    const minHeight = Number(closeRule.match(/min-height:\s*(\d+)px/)?.[1] || 0);
+    assert.ok(minWidth >= 44, `expected .bce-close min-width >= 44px, got ${minWidth}`);
+    assert.ok(minHeight >= 44, `expected .bce-close min-height >= 44px, got ${minHeight}`);
   } finally {
     f.dom.window.close();
   }
