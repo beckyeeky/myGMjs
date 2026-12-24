@@ -7,6 +7,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { execFileSync } = require('node:child_process');
 const { JSDOM } = require('jsdom');
+const { createUserscriptDom, tick } = require('./helpers/userscript-harness.cjs');
 const root = path.resolve(__dirname, '..');
 const baseline = process.argv.includes('--baseline');
 function source(name) {
@@ -15,10 +16,8 @@ function source(name) {
 }
 const ff = source('FF14 Equipment Term Translator.user.js');
 const grok = source(baseline ? 'grok-auto-translate-lang.user.js' : 'X Grok Visible Translator Patch.user.js');
-const tick = () => new Promise(resolve => setTimeout(resolve, 15));
 async function fixture(html, late = false, terms) {
-    const dom = new JSDOM(html, { url: 'https://ff14-fc.com/', runScripts: 'outside-only' });
-    const w = dom.window;
+    const { dom, w } = createUserscriptDom({ html, url: 'https://ff14-fc.com/' });
     await new Promise(resolve => w.addEventListener('load', resolve, { once: true }));
     // jsdom has no layout-backed innerText. Plain visible fixture text is sufficient
     // for the old script's matching; this does NOT emulate browser layout.
@@ -287,8 +286,8 @@ test('Grok x-web DOM scans article div[lang], extracts data-href ID, captures x.
     assert.match(grok, /\/\/ @author\s+llpgf \(original\); beckyeeky \(fork\)/);
     assert.match(grok, /\/\/ @match\s+https:\/\/pro\.x\.com\/\*/);
 
-    const dom = new JSDOM(
-        `<!doctype html><html lang="zh-CN"><head></head><body>
+    const { w, close } = createUserscriptDom({
+        html: `<!doctype html><html lang="zh-CN"><head></head><body>
           <main>
             <div role="link" data-href="/alice/status/9876543210">
               <article id="xweb-post">
@@ -303,9 +302,9 @@ test('Grok x-web DOM scans article div[lang], extracts data-href ID, captures x.
             </div>
           </main>
         </body></html>`,
-        { url: 'https://x.com/home', runScripts: 'outside-only', pretendToBeVisual: true }
-    );
-    const w = dom.window;
+        url: 'https://x.com/home',
+        pretendToBeVisual: true,
+    });
     try {
         const fetchCalls = [];
         w.fetch = async (input, init) => {
@@ -346,7 +345,7 @@ test('Grok x-web DOM scans article div[lang], extracts data-href ID, captures x.
         assert.equal(nativeShowClicks, 0);
         assert.equal(w.document.querySelector('#native-original div[lang]').dataset.xGrokState, 'skip');
     } finally {
-        dom.window.close();
+        close();
     }
 });
 

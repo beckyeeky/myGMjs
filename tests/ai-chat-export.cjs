@@ -2,23 +2,11 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { JSDOM } = require('jsdom');
+const { createUserscriptDom, tick, waitFor } = require('./helpers/userscript-harness.cjs');
 
 const root = path.resolve(__dirname, '..');
 const geminiSrc = fs.readFileSync(path.join(root, 'AI-Chat-Export', 'gemini-chat-copier.user.js'), 'utf8');
 const grokSrc = fs.readFileSync(path.join(root, 'AI-Chat-Export', 'grok-chat-copier.user.js'), 'utf8');
-
-const tick = (ms = 30) => new Promise(resolve => setTimeout(resolve, ms));
-
-async function waitFor(predicate, timeoutMs = 1500) {
-  const start = Date.now();
-  while (Date.now() - start < timeoutMs) {
-    const val = predicate();
-    if (val) return val;
-    await tick(20);
-  }
-  return predicate();
-}
 
 function installStrictTrustedTypes(w) {
   const throwTT = (sink) => {
@@ -64,30 +52,18 @@ function installStrictTrustedTypes(w) {
 }
 
 async function createFixture({ url, html, scriptSrc, title, gmSetClipboard, clipboardWriteText, evaluateTurndownRules = false, beforeEval, pretendToBeVisual = true }) {
-  const dom = new JSDOM(html, { url, runScripts: 'outside-only', pretendToBeVisual });
-  const w = dom.window;
+  const { dom, w, store, activeIntervals, getClipboard, clearClipboard, close } = createUserscriptDom({
+    html,
+    url,
+    pretendToBeVisual,
+    timers: { maxTimeoutMs: 10, maxIntervalMs: 40 },
+    gm: {
+      registerMenuCommand: false,
+      xmlhttpRequest: false,
+      setClipboard: gmSetClipboard === undefined ? true : (typeof gmSetClipboard === 'function' ? gmSetClipboard : false),
+    },
+  });
   if (title) w.document.title = title;
-
-  // Keep jsdom fast while preserving timer IDs and cleanup.
-  const nativeSetTimeout = w.setTimeout.bind(w);
-  const nativeSetInterval = w.setInterval.bind(w);
-  const nativeClearInterval = w.clearInterval.bind(w);
-  const intervals = new Set();
-  const activeIntervals = new Set();
-  w.setTimeout = (fn, ms, ...args) => nativeSetTimeout(fn, Math.min(Number(ms) || 0, 10), ...args);
-  w.setInterval = (fn, ms, ...args) => {
-    const id = nativeSetInterval(fn, Math.min(Number(ms) || 0, 40), ...args);
-    intervals.add(id);
-    activeIntervals.add(id);
-    return id;
-  };
-  w.clearInterval = (id) => {
-    activeIntervals.delete(id);
-    return nativeClearInterval(id);
-  };
-
-  const store = new Map();
-  let clipboardText = '';
   const logs = [];
   const errors = [];
   const downloads = [];
@@ -98,13 +74,6 @@ async function createFixture({ url, html, scriptSrc, title, gmSetClipboard, clip
   w.console.warn = (...args) => logs.push(args.join(' '));
   w.console.error = (...args) => errors.push(args.join(' '));
 
-  w.GM_getValue = (k) => store.has(k) ? store.get(k) : undefined;
-  w.GM_setValue = (k, v) => { store.set(k, v); };
-  if (gmSetClipboard === undefined) {
-    w.GM_setClipboard = (text) => { clipboardText = text; };
-  } else if (typeof gmSetClipboard === 'function') {
-    w.GM_setClipboard = gmSetClipboard;
-  }
   if (clipboardWriteText !== undefined) {
     Object.defineProperty(w.navigator, 'clipboard', {
       configurable: true,
@@ -183,12 +152,11 @@ async function createFixture({ url, html, scriptSrc, title, gmSetClipboard, clip
     errors,
     activeIntervals,
     downloads,
-    getClipboard: () => clipboardText,
-    clearClipboard: () => { clipboardText = ''; },
+    getClipboard,
+    clearClipboard,
     cleanup() {
-      for (const id of intervals) w.clearInterval(id);
       restoreTT();
-      w.close();
+      close();
     },
   };
 }
@@ -1117,11 +1085,11 @@ test('Gemini Chat Copier extracts luminous aria-hidden query-text-line prompts a
   // Verify turndownPluginGfm.gfm is passed to td.use when available (and plain {} is ignored)
   const usedPlugins = [];
   const gfmFn = function gfmPlugin() {};
-  const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'https://gemini.google.com/app/gfm', runScripts: 'outside-only' });
-  const w = dom.window;
-  w.GM_getValue = () => undefined;
-  w.GM_setValue = () => {};
-  w.GM_setClipboard = () => {};
+  const { w, close } = createUserscriptDom({
+    url: 'https://gemini.google.com/app/gfm',
+    timers: { maxTimeoutMs: 10, maxIntervalMs: 40 },
+    gm: { registerMenuCommand: false, xmlhttpRequest: false, setClipboard: true },
+  });
   w.TurndownService = class {
     use(plugin) {
       assert.equal(typeof plugin, 'function', 'td.use must only receive a plugin function');
@@ -1134,22 +1102,12 @@ test('Gemini Chat Copier extracts luminous aria-hidden query-text-line prompts a
   w.turndownPluginGfm = { gfm: gfmFn };
   w.TurndownPluginGfm = {};
   w.html2canvas = async () => ({ toDataURL: () => '' });
-  const nativeSetTimeout = w.setTimeout.bind(w);
-  const nativeSetInterval = w.setInterval.bind(w);
-  const intervals = new Set();
-  w.setTimeout = (fn, ms, ...args) => nativeSetTimeout(fn, Math.min(Number(ms) || 0, 10), ...args);
-  w.setInterval = (fn, ms, ...args) => {
-    const id = nativeSetInterval(fn, Math.min(Number(ms) || 0, 40), ...args);
-    intervals.add(id);
-    return id;
-  };
   try {
     w.eval(geminiSrc);
     await tick(40);
     assert.deepEqual(usedPlugins, [gfmFn], 'turndownPluginGfm.gfm should be registered with TurndownService');
   } finally {
-    for (const id of intervals) w.clearInterval(id);
-    w.close();
+    close();
   }
 });
 

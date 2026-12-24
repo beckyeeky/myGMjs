@@ -6,25 +6,21 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const {execFileSync} = require('node:child_process');
-const {JSDOM} = require('jsdom');
+const {createUserscriptDom, tick} = require('./helpers/userscript-harness.cjs');
 const root = path.resolve(__dirname, '..');
 const baseline = process.argv.find(arg => arg.startsWith('--baseline='))?.split('=')[1];
 const files = ['X Image Waterfall.user.js'];
-const tick = () => new Promise(resolve => setTimeout(resolve, 10));
 const media = name => `<img src="https://pbs.twimg.com/media/${name}?format=jpg&name=small">`;
 const permalink = (user, id) => `<a href="/${user}/status/${id}"><time datetime="2026-01-01T00:00:00Z">Jan 1</time></a>`;
 const photo = (user, id, name = 'QUOTE') => `<a href="/${user}/status/${id}/photo/1"><div data-testid="tweetPhoto">${media(name)}</div></a>`;
 const article = (user, id, content = '') => `<article id="${user}">${permalink(user, id)}${content}<button data-testid="like">Like ${user}</button></article>`;
 const quote = content => `<div role="link" tabindex="0">${content}</div>`;
 async function setup(file, html, adapter) {
-  const dom = new JSDOM(`<!doctype html><html><head></head><body>${html}</body></html>`, {
-    url: 'https://x.com/home', runScripts: 'outside-only', pretendToBeVisual: true
-  });
-  const w = dom.window;
   const clicks = [], calls = [], links = [];
-  w.GM_getValue = (key, fallback) => fallback;
-  w.GM_setValue = w.GM_registerMenuCommand = () => {};
-  w.GM_openInTab = href => links.push(href);
+  const {w, close} = createUserscriptDom({
+    html, url: 'https://x.com/home', pretendToBeVisual: true,
+    gm: {xmlhttpRequest: false, openInTab: href => links.push(href)},
+  });
   if (adapter) w.__X_IMAGE_WATERFALL_ACTION__ = {like: async id => { calls.push(id); return adapter(id); }};
   for (const button of w.document.querySelectorAll('[data-testid="like"]')) {
     button.onclick = () => clicks.push(button.closest('article').id);
@@ -33,7 +29,7 @@ async function setup(file, html, adapter) {
   w.eval(source);
   await tick();
   w.document.querySelector('#minis-x-waterfall-host').shadowRoot.querySelector('#minis-x-waterfall-button').click();
-  return {w, clicks, calls, links, close: () => w.close()};
+  return {w, clicks, calls, links, close};
 }
 const tests = [];
 function test(name, html, check, adapter) { tests.push({name, html, check, adapter}); }
@@ -101,14 +97,8 @@ test('missing main time permalink is not guessed from arbitrary status', `<artic
 });
 
 async function setupCrossCompartmentAdapter({withCloneInto}) {
-  const pageDom = new JSDOM('<!doctype html><html><head></head><body></body></html>', {
-    url: 'https://x.com/home', runScripts: 'outside-only'
-  });
-  const sandboxDom = new JSDOM('<!doctype html><html><head></head><body></body></html>', {
-    url: 'https://x.com/home', runScripts: 'outside-only'
-  });
-  const pageWindow = pageDom.window;
-  const sandboxWindow = sandboxDom.window;
+  const {w: pageWindow, close: closePage} = createUserscriptDom({url: 'https://x.com/home'});
+  const {w: sandboxWindow, close: closeSandbox} = createUserscriptDom({url: 'https://x.com/home'});
   sandboxWindow.document.cookie = 'ct0=test-csrf-token';
   sandboxWindow.unsafeWindow = pageWindow;
 
@@ -168,7 +158,7 @@ async function setupCrossCompartmentAdapter({withCloneInto}) {
   return {
     action: pageWindow.__X_IMAGE_WATERFALL_ACTION__,
     getCapturedInit: () => capturedInit,
-    close: () => { pageWindow.close(); sandboxWindow.close(); }
+    close: () => { closePage(); closeSandbox(); }
   };
 }
 
@@ -198,22 +188,13 @@ const adapterTests = [
 ];
 
 async function setupWaterfallTg(html, {gmStore = {}, xhrHandler = null, innerWidth = null, adapter = null, open = true, beforeEval = null} = {}) {
-  const dom = new JSDOM(`<!doctype html><html><head></head><body>${html}</body></html>`, {
-    url: 'https://x.com/home', runScripts: 'outside-only', pretendToBeVisual: true
-  });
-  const w = dom.window;
-  if (innerWidth) Object.defineProperty(w, 'innerWidth', {configurable: true, value: innerWidth});
-  const store = new Map(Object.entries(gmStore));
-  const xhrCalls = [], calls = [], links = [], downloads = [];
+  const calls = [], links = [], downloads = [];
   let blobSeq = 0;
-  w.GM_getValue = (key, fallback) => (store.has(key) ? store.get(key) : fallback);
-  w.GM_setValue = (key, value) => store.set(key, value);
-  w.GM_registerMenuCommand = () => {};
-  w.GM_openInTab = href => links.push(href);
-  w.GM_xmlhttpRequest = opts => {
-    xhrCalls.push(opts);
-    if (xhrHandler) xhrHandler(opts);
-  };
+  const {w, store, xhrCalls, close} = createUserscriptDom({
+    html, url: 'https://x.com/home', pretendToBeVisual: true,
+    gm: {store: gmStore, openInTab: href => links.push(href), xmlhttpRequest: xhrHandler || true},
+  });
+  if (innerWidth) Object.defineProperty(w, 'innerWidth', {configurable: true, value: innerWidth});
   w.URL.createObjectURL = blob => `blob:test-${++blobSeq}-${blob?.type || ''}`;
   w.URL.revokeObjectURL = () => {};
   const origAnchorClick = w.HTMLAnchorElement.prototype.click;
@@ -232,7 +213,7 @@ async function setupWaterfallTg(html, {gmStore = {}, xhrHandler = null, innerWid
   if (open) {
     (w.document.querySelector('#minis-x-waterfall-host')?.shadowRoot || w.document).querySelector('#minis-x-waterfall-button').click();
   }
-  return {w, store, xhrCalls, calls, links, downloads, close: () => w.close()};
+  return {w, store, xhrCalls, calls, links, downloads, close};
 }
 
 const tgTests = [
@@ -1178,10 +1159,7 @@ async function runAdapterEdgeTests() {
   const adapterSource = fs.readFileSync(path.join(root, 'dist/x-like-adapter.js'), 'utf8');
 
   async function runCase(name, fn) {
-    const dom = new JSDOM('<!doctype html><html><head></head><body></body></html>', {
-      url: 'https://x.com/home', runScripts: 'outside-only'
-    });
-    const w = dom.window;
+    const {w, close} = createUserscriptDom({url: 'https://x.com/home'});
     w.document.cookie = 'ct0=test-csrf-token';
     try {
       await fn(w, adapterSource);
@@ -1189,7 +1167,7 @@ async function runAdapterEdgeTests() {
     } catch (error) {
       results.push({name, ok: false, error});
     } finally {
-      w.close();
+      close();
     }
   }
 

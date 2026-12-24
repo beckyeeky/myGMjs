@@ -4,14 +4,12 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { JSDOM } = require('jsdom');
+const { createUserscriptDom, tick } = require('./helpers/userscript-harness.cjs');
 
 const scriptSource = fs.readFileSync(
   path.join(__dirname, '..', 'Threads Jingyu Telegram Bot.user.js'),
   'utf8',
 );
-
-const tick = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function buildSampleCarouselPostHtml() {
   return `
@@ -75,34 +73,21 @@ function bootThreads(html, options = {}) {
     docCookie = '',
   } = options;
 
-  const dom = new JSDOM(`<!doctype html><html><head></head><body>${html}</body></html>`, {
+  const { dom, w, store, menus, xhrCalls } = createUserscriptDom({
+    html,
     url,
-    runScripts: 'outside-only',
+    gm: {
+      store: configOverride ? { threads_jy_tg_config_v1: configOverride } : undefined,
+      cookie: gmCookieList ? { list: gmCookieList } : undefined,
+    },
   });
-  const w = dom.window;
-  const store = new Map();
-  const menus = new Map();
-  const xhrCalls = [];
 
-  if (configOverride) {
-    store.set('threads_jy_tg_config_v1', configOverride);
-  }
   if (docCookie) {
     for (const part of docCookie.split(';')) {
       const trimmed = part.trim();
       if (trimmed) w.document.cookie = trimmed;
     }
   }
-
-  w.GM_getValue = (k, fallback) => (store.has(k) ? store.get(k) : fallback);
-  w.GM_setValue = (k, v) => store.set(k, v);
-  w.GM_registerMenuCommand = (title, fn) => menus.set(title, fn);
-  if (gmCookieList) {
-    w.GM_cookie = { list: gmCookieList };
-  }
-  w.GM_xmlhttpRequest = (opts) => {
-    xhrCalls.push(opts);
-  };
 
   w.eval(scriptSource);
   return { dom, w, store, menus, xhrCalls };
