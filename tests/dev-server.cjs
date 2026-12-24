@@ -285,3 +285,30 @@ test('sandboxed bundle (Xray exportFunction/cloneInto) and @grant none script sh
     dom.window.close();
   }
 });
+
+test('dev-server serves /raw/dist/ai-chat-export-core.js and inlines it for Gemini and Grok wrappers', async () => {
+  const rawCore = await request('/raw/dist/ai-chat-export-core.js');
+  assert.equal(rawCore.status, 200);
+  assert.equal(rawCore.headers['cache-control'], 'no-cache');
+  assert.ok(rawCore.headers.etag, 'Expected ETag header on /raw/dist/ai-chat-export-core.js');
+  assert.match(rawCore.body, /__AI_CHAT_EXPORT_CORE__/);
+
+  for (const relPath of [
+    'AI-Chat-Export/gemini-chat-copier.user.js',
+    'AI-Chat-Export/grok-chat-copier.user.js',
+  ]) {
+    const encoded = relPath.split('/').map(encodeURIComponent).join('/');
+    const devWrapper = await request(`/dev/${encoded}.dev.user.js`);
+    assert.equal(devWrapper.status, 200);
+    assert.doesNotMatch(
+      devWrapper.body,
+      /raw\.githubusercontent\.com\/beckyeeky\/myGMjs\/main\/dist\/ai-chat-export-core\.js/,
+      `Expected dev wrapper for ${relPath} to rewrite local dist @require`,
+    );
+
+    const payload = await request(`/bundle.js?s=${encodeURIComponent(relPath)}&mode=single`);
+    assert.equal(payload.status, 200);
+    assert.match(payload.body, /dependency: dist\/ai-chat-export-core\.js/);
+    assert.doesNotThrow(() => new vm.Script(payload.body));
+  }
+});

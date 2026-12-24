@@ -5,6 +5,7 @@ const path = require('node:path');
 const { createUserscriptDom, tick, waitFor } = require('./helpers/userscript-harness.cjs');
 
 const root = path.resolve(__dirname, '..');
+const coreSrc = fs.readFileSync(path.join(root, 'dist', 'ai-chat-export-core.js'), 'utf8');
 const geminiSrc = fs.readFileSync(path.join(root, 'AI-Chat-Export', 'gemini-chat-copier.user.js'), 'utf8');
 const grokSrc = fs.readFileSync(path.join(root, 'AI-Chat-Export', 'grok-chat-copier.user.js'), 'utf8');
 
@@ -141,6 +142,7 @@ async function createFixture({ url, html, scriptSrc, title, gmSetClipboard, clip
 
   const restoreTT = installStrictTrustedTypes(w);
   if (beforeEval) beforeEval(w);
+  w.eval(coreSrc);
   w.eval(scriptSrc);
   await tick(40);
 
@@ -1103,6 +1105,7 @@ test('Gemini Chat Copier extracts luminous aria-hidden query-text-line prompts a
   w.TurndownPluginGfm = {};
   w.html2canvas = async () => ({ toDataURL: () => '' });
   try {
+    w.eval(coreSrc);
     w.eval(geminiSrc);
     await tick(40);
     assert.deepEqual(usedPlugins, [gfmFn], 'turndownPluginGfm.gfm should be registered with TurndownService');
@@ -1189,6 +1192,7 @@ test('Gemini Chat Copier v3.3.0 supports /u/*/app, /gem/*, /share/*, query-text-
 test('Gemini and Grok fall back to navigator.clipboard.writeText and return false on failure without execCommand', async () => {
   assert.doesNotMatch(geminiSrc, /execCommand/, 'gemini-chat-copier.user.js must not reference execCommand');
   assert.doesNotMatch(grokSrc, /execCommand/, 'grok-chat-copier.user.js must not reference execCommand');
+  assert.doesNotMatch(coreSrc, /execCommand/, 'dist/ai-chat-export-core.js must not reference execCommand');
 
   const configs = [
     {
@@ -1604,16 +1608,17 @@ test('Grok Chat Copier uses single-clone extraction and single-pass fallback tit
 });
 
 test('Gemini and Grok avoid whole-document MutationObserver and fire 0 streaming route callbacks', async () => {
-  // Gemini injectStyles() must guard disabled route / existing stylesheet before defining CSS literal
-  const injectStylesMatch = geminiSrc.match(/const injectStyles = \(\) => \{\s*([^\n]+)/);
-  assert.ok(injectStylesMatch, 'gemini injectStyles definition should be present');
+  // Shared core injectStyles() must guard disabled route / existing stylesheet before defining CSS literal
+  const injectStylesMatch = coreSrc.match(/const injectStyles = \(\) => \{\s*([^\n]+)/);
+  assert.ok(injectStylesMatch, 'core injectStyles definition should be present');
   assert.equal(
     injectStylesMatch[1].trim(),
-    "if (isDisabledRoute() || document.getElementById('gcc-styles')) return;",
-    'gemini injectStyles must return on the first line before defining the CSS string',
+    'if (isDisabledRoute() || document.getElementById(styleId)) return;',
+    'core injectStyles must return on the first line before defining the CSS string',
   );
 
-  // Neither script should attach a whole-document subtree MutationObserver
+  // Neither core nor adapters should attach a whole-document subtree MutationObserver
+  assert.doesNotMatch(coreSrc, /\.observe\(document\.documentElement,\s*\{[^}]*childList\s*:\s*true[^}]*subtree\s*:\s*true/);
   assert.doesNotMatch(geminiSrc, /\.observe\(document\.documentElement,\s*\{[^}]*childList\s*:\s*true[^}]*subtree\s*:\s*true/);
   assert.doesNotMatch(grokSrc, /\.observe\(document\.documentElement,\s*\{[^}]*childList\s*:\s*true[^}]*subtree\s*:\s*true/);
 
@@ -3061,5 +3066,25 @@ test('Grok Chat Copier removes all UI artifacts and ignores shortcuts on non-Gro
     } finally {
       fBlocked.cleanup();
     }
+  }
+});
+
+test('Shared core @require header and idempotency guard', async () => {
+  const coreUrlRe = /\/\/\s*@require\s+https:\/\/raw\.githubusercontent\.com\/beckyeeky\/myGMjs\/main\/dist\/ai-chat-export-core\.js\b/;
+  assert.match(geminiSrc, coreUrlRe, 'Gemini userscript must @require dist/ai-chat-export-core.js');
+  assert.match(grokSrc, coreUrlRe, 'Grok userscript must @require dist/ai-chat-export-core.js');
+
+  const dom = new JSDOM('<!doctype html><html><body></body></html>', {
+    url: 'https://gemini.google.com/app/idempotency',
+    runScripts: 'outside-only',
+  });
+  try {
+    dom.window.eval(coreSrc);
+    const firstRef = dom.window.__AI_CHAT_EXPORT_CORE__;
+    assert.ok(firstRef && typeof firstRef.mount === 'function', 'Core factory should mount on globalThis');
+    dom.window.eval(coreSrc);
+    assert.strictEqual(dom.window.__AI_CHAT_EXPORT_CORE__, firstRef, 'Core factory must be idempotent');
+  } finally {
+    dom.window.close();
   }
 });
