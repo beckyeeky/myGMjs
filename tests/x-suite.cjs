@@ -4,38 +4,20 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { JSDOM } = require('jsdom');
+const { createUserscriptDom, tick } = require('./helpers/userscript-harness.cjs');
 
 const suiteSource = fs.readFileSync(
   path.join(__dirname, '..', 'X Enhancement Suite.user.js'),
   'utf8',
 );
 
-const tick = () => new Promise((resolve) => setTimeout(resolve, 15));
-
 function bootSuite(html, configOverride = null) {
-  const dom = new JSDOM(`<!doctype html><html><head></head><body>${html}</body></html>`, {
+  const { dom, w, store, menus } = createUserscriptDom({
+    html,
     url: 'https://x.com/home',
-    runScripts: 'outside-only',
+    gm: configOverride ? { store: { x_suite_config_v1: configOverride } } : true,
+    mockImage: true,
   });
-  const w = dom.window;
-  const store = new Map();
-  const menus = new Map();
-  if (configOverride) store.set('x_suite_config_v1', configOverride);
-
-  w.GM_getValue = (k, fallback) => (store.has(k) ? store.get(k) : fallback);
-  w.GM_setValue = (k, v) => store.set(k, v);
-  w.GM_registerMenuCommand = (title, fn) => menus.set(title, fn);
-  w.GM_xmlhttpRequest = () => {};
-  w.Image = class MockImage {
-    set src(value) {
-      this._src = value;
-      if (typeof this.onload === 'function') this.onload();
-    }
-    get src() {
-      return this._src;
-    }
-  };
 
   w.eval(suiteSource);
   return { dom, w, store, menus };
@@ -205,9 +187,54 @@ function createMockCanvasContext(tracker = {}) {
   };
 }
 
+function bootScreenshotCase({
+  html, configOverride = null, xhrHandler = null, devicePixelRatio,
+  fileReaderResult = null, getImageData = null, onAlert = null,
+  onDownload = null, onToBlob = null, prepare = null,
+}) {
+  const { dom, w, close } = createUserscriptDom({
+    html,
+    url: 'https://x.com/home',
+    mockImage: true,
+    gm: {
+      getValue: configOverride ? (_k, fb) => ({ ...fb, ...configOverride }) : (_k, fb) => fb,
+      setValue: () => {},
+      registerMenuCommand: () => {},
+      xmlhttpRequest: xhrHandler || (() => {}),
+    },
+  });
+  if (devicePixelRatio !== undefined) Object.defineProperty(w, 'devicePixelRatio', { value: devicePixelRatio, configurable: true });
+  const tracker = { gradStops: [], radialGrads: [], texts: [], stats: { patterns: 0, arcs: 0, strokeRects: 0 }, svgDataUrl: null, getImageData };
+
+  w.alert = onAlert || ((msg) => { throw new Error(`Unexpected alert: ${msg}`); });
+  w.console.warn = w.console.error = () => {};
+  if (fileReaderResult) {
+    w.FileReader = class MockFileReader {
+      readAsDataURL() { this.result = fileReaderResult; if (typeof this.onloadend === 'function') this.onloadend(); }
+    };
+  }
+  w.URL.createObjectURL = () => 'blob:mock-screenshot';
+  w.URL.revokeObjectURL = () => {};
+  w.HTMLCanvasElement.prototype.getContext = () => createMockCanvasContext(tracker);
+  w.HTMLCanvasElement.prototype.toBlob = (cb, mime, quality) => { onToBlob?.(mime, quality); cb(new w.Blob(['ok'], { type: mime })); };
+  w.HTMLAnchorElement.prototype.click = function () { onDownload?.(this.download); };
+  Object.defineProperty(w.HTMLImageElement.prototype, 'complete', { value: true, configurable: true });
+  w.html2canvas = async () => { throw new w.DOMException('The operation is insecure.', 'SecurityError'); };
+  prepare?.(w);
+
+  const capture = async () => {
+    w.eval(suiteSource);
+    w.document.querySelector('.tm-screenshot-btn').click();
+    await tick(40);
+  };
+  return { dom, w, tracker, close, capture };
+}
+
 test('X Enhancement Suite falls back to iframe-free SVG foreignObject when html2canvas throws SecurityError', async () => {
-  const dom = new JSDOM(
-    `<!doctype html><html><head></head><body style="background-color: rgb(21, 32, 43)">
+  let alerted = null, downloadedName = null, blobMime = null, blobQuality = null;
+  const fetchedUrls = [];
+  const { tracker, close, capture } = bootScreenshotCase({
+    html: `<!doctype html><html><head></head><body style="background-color: rgb(21, 32, 43)">
       <article style="background-color: transparent">
         <div data-testid="User-Name"><span>Alice</span><span>@alice</span></div>
         <a href="/alice/status/1"><time datetime="2026-12-01T10:00:00.000Z">Dec 1</time></a>
@@ -221,63 +248,15 @@ test('X Enhancement Suite falls back to iframe-free SVG foreignObject when html2
         </div>
       </article>
     </body></html>`,
-    { url: 'https://x.com/home', runScripts: 'outside-only' },
-  );
-  const w = dom.window;
-  let alerted = null;
-  let downloadedName = null;
-  let blobMime = null;
-  let blobQuality = null;
-  const fetchedUrls = [];
-  const tracker = { gradStops: [], radialGrads: [], texts: [], stats: { patterns: 0, arcs: 0, strokeRects: 0 }, svgDataUrl: null };
-
-  w.alert = (msg) => {
-    alerted = msg;
-  };
-  w.console.warn = () => {};
-  w.console.error = () => {};
-  w.GM_getValue = (_k, fallback) => fallback;
-  w.GM_setValue = () => {};
-  w.GM_registerMenuCommand = () => {};
-  w.GM_xmlhttpRequest = (opts) => {
-    fetchedUrls.push(opts.url);
-    opts.onload({ status: 200, response: new w.Blob(['PNGDATA'], { type: 'image/png' }) });
-  };
-  w.FileReader = class MockFileReader {
-    readAsDataURL() {
-      this.result = 'data:image/png;base64,UE5HREFUQQ==';
-      if (typeof this.onloadend === 'function') this.onloadend();
-    }
-  };
-  w.Image = class MockImage {
-    set src(value) {
-      this._src = value;
-      if (typeof this.onload === 'function') this.onload();
-    }
-    get src() {
-      return this._src;
-    }
-  };
-  w.URL.createObjectURL = () => 'blob:mock-screenshot';
-  w.URL.revokeObjectURL = () => {};
-  w.HTMLCanvasElement.prototype.getContext = () => createMockCanvasContext(tracker);
-  w.HTMLCanvasElement.prototype.toBlob = (cb, mime, quality) => {
-    blobMime = mime;
-    blobQuality = quality;
-    cb(new w.Blob(['ok'], { type: mime }));
-  };
-  w.HTMLAnchorElement.prototype.click = function () {
-    downloadedName = this.download;
-  };
-  Object.defineProperty(w.HTMLImageElement.prototype, 'complete', { value: true });
-  w.html2canvas = async () => {
-    throw new w.DOMException('The operation is insecure.', 'SecurityError');
-  };
+    onAlert: (msg) => { alerted = msg; },
+    xhrHandler: (opts, win) => { fetchedUrls.push(opts.url); opts.onload({ status: 200, response: new win.Blob(['PNGDATA'], { type: 'image/png' }) }); },
+    fileReaderResult: 'data:image/png;base64,UE5HREFUQQ==',
+    onToBlob: (mime, quality) => { blobMime = mime; blobQuality = quality; },
+    onDownload: (download) => { downloadedName = download; },
+  });
 
   try {
-    w.eval(suiteSource);
-    w.document.querySelector('.tm-screenshot-btn').click();
-    await new Promise((resolve) => setTimeout(resolve, 40));
+    await capture();
 
     assert.equal(alerted, null);
     assert.deepEqual(fetchedUrls, ['https://pbs.twimg.com/media/SAMPLE?format=jpg&name=4096x4096']);
@@ -306,13 +285,13 @@ test('X Enhancement Suite falls back to iframe-free SVG foreignObject when html2
     assert.match(decodedSvg, />89K</);
     assert.doesNotMatch(decodedSvg, /tm-screenshot-btn|jy-tg-btn/);
   } finally {
-    dom.window.close();
+    close();
   }
 });
 
 async function runHoverTintScreenshotCase(bodyBg, articleHoverBg, expectedCardBg, expectedFirstStop) {
-  const dom = new JSDOM(
-    `<!doctype html><html><head></head><body style="background-color: ${bodyBg}">
+  const { tracker, close, capture } = bootScreenshotCase({
+    html: `<!doctype html><html><head></head><body style="background-color: ${bodyBg}">
       <article style="background-color: ${articleHoverBg}">
         <div data-testid="tweetText">Hover tint check</div>
         <div role="group">
@@ -323,43 +302,10 @@ async function runHoverTintScreenshotCase(bodyBg, articleHoverBg, expectedCardBg
         </div>
       </article>
     </body></html>`,
-    { url: 'https://x.com/home', runScripts: 'outside-only' },
-  );
-  const w = dom.window;
-  const tracker = { gradStops: [], radialGrads: [], texts: [], stats: { patterns: 0, arcs: 0, strokeRects: 0 }, svgDataUrl: null };
-
-  w.alert = (msg) => {
-    throw new Error(`Unexpected alert: ${msg}`);
-  };
-  w.console.warn = () => {};
-  w.console.error = () => {};
-  w.GM_getValue = (_k, fallback) => fallback;
-  w.GM_setValue = () => {};
-  w.GM_registerMenuCommand = () => {};
-  w.GM_xmlhttpRequest = () => {};
-  w.Image = class MockImage {
-    set src(value) {
-      this._src = value;
-      if (typeof this.onload === 'function') this.onload();
-    }
-    get src() {
-      return this._src;
-    }
-  };
-  w.URL.createObjectURL = () => 'blob:mock';
-  w.URL.revokeObjectURL = () => {};
-  w.HTMLCanvasElement.prototype.getContext = () => createMockCanvasContext(tracker);
-  w.HTMLCanvasElement.prototype.toBlob = (cb, mime) => cb(new w.Blob(['ok'], { type: mime }));
-  w.HTMLAnchorElement.prototype.click = () => {};
-  Object.defineProperty(w.HTMLImageElement.prototype, 'complete', { value: true, configurable: true });
-  w.html2canvas = async () => {
-    throw new w.DOMException('The operation is insecure.', 'SecurityError');
-  };
+  });
 
   try {
-    w.eval(suiteSource);
-    w.document.querySelector('.tm-screenshot-btn').click();
-    await new Promise((resolve) => setTimeout(resolve, 40));
+    await capture();
 
     assert.ok(tracker.svgDataUrl);
     const svgData = decodeURIComponent(tracker.svgDataUrl.split(',')[1]);
@@ -367,7 +313,7 @@ async function runHoverTintScreenshotCase(bodyBg, articleHoverBg, expectedCardBg
     assert.doesNotMatch(svgData, /0\.03/);
     assert.equal(tracker.gradStops[0]?.[0]?.[1], expectedFirstStop);
   } finally {
-    dom.window.close();
+    close();
   }
 }
 
@@ -390,8 +336,8 @@ test('X Enhancement Suite ignores dark-mode hover tint rgba(255, 255, 255, 0.03)
 });
 
 async function runPresetRenderCase(configOverride, getImageDataOverride = null) {
-  const dom = new JSDOM(
-    `<!doctype html><html><head></head><body style="background-color: rgb(21, 32, 43)">
+  const { tracker, close, capture } = bootScreenshotCase({
+    html: `<!doctype html><html><head></head><body style="background-color: rgb(21, 32, 43)">
       <article style="background-color: transparent">
         <div data-testid="User-Name"><span>Bob</span><span>@bob_dev</span></div>
         <a href="/bob_dev/status/99"><time datetime="2026-12-01T08:00:00.000Z">Dec 1</time></a>
@@ -399,53 +345,15 @@ async function runPresetRenderCase(configOverride, getImageDataOverride = null) 
         <div role="group"></div>
       </article>
     </body></html>`,
-    { url: 'https://x.com/home', runScripts: 'outside-only' },
-  );
-  const w = dom.window;
-  const tracker = {
-    gradStops: [],
-    radialGrads: [],
-    texts: [],
-    stats: { patterns: 0, arcs: 0, strokeRects: 0 },
-    svgDataUrl: null,
+    configOverride,
     getImageData: getImageDataOverride,
-  };
-
-  w.alert = (msg) => {
-    throw new Error(`Unexpected alert: ${msg}`);
-  };
-  w.console.warn = () => {};
-  w.console.error = () => {};
-  w.GM_getValue = (_k, fallback) => ({ ...fallback, ...configOverride });
-  w.GM_setValue = () => {};
-  w.GM_registerMenuCommand = () => {};
-  w.GM_xmlhttpRequest = () => {};
-  w.Image = class MockImage {
-    set src(value) {
-      this._src = value;
-      if (typeof this.onload === 'function') this.onload();
-    }
-    get src() {
-      return this._src;
-    }
-  };
-  w.URL.createObjectURL = () => 'blob:mock';
-  w.URL.revokeObjectURL = () => {};
-  w.HTMLCanvasElement.prototype.getContext = () => createMockCanvasContext(tracker);
-  w.HTMLCanvasElement.prototype.toBlob = (cb, mime) => cb(new w.Blob(['ok'], { type: mime }));
-  w.HTMLAnchorElement.prototype.click = () => {};
-  Object.defineProperty(w.HTMLImageElement.prototype, 'complete', { value: true, configurable: true });
-  w.html2canvas = async () => {
-    throw new w.DOMException('The operation is insecure.', 'SecurityError');
-  };
+  });
 
   try {
-    w.eval(suiteSource);
-    w.document.querySelector('.tm-screenshot-btn').click();
-    await new Promise((resolve) => setTimeout(resolve, 40));
+    await capture();
     return tracker;
   } finally {
-    dom.window.close();
+    close();
   }
 }
 
@@ -506,8 +414,9 @@ test('X Enhancement Suite adaptive preset extracts vibrant hues and falls back o
 });
 
 test('X Enhancement Suite upgrades screenshot media/avatar URLs with 404 fallback and renders high-DPI SVG at DPR=1', async () => {
-  const dom = new JSDOM(
-    `<!doctype html><html><head></head><body style="background-color: rgb(0, 0, 0)">
+  const requestedUrls = [];
+  const { tracker, close, capture } = bootScreenshotCase({
+    html: `<!doctype html><html><head></head><body style="background-color: rgb(0, 0, 0)">
       <article style="background-color: transparent">
         <img id="avatar" src="https://pbs.twimg.com/profile_images/12345/avatar_normal.jpg" />
         <a href="/alice/status/1/photo/1" data-x-orig-image-url="https://pbs.twimg.com/media/LINKED?format=png&name=4096x4096">
@@ -517,58 +426,21 @@ test('X Enhancement Suite upgrades screenshot media/avatar URLs with 404 fallbac
         <div role="group"></div>
       </article>
     </body></html>`,
-    { url: 'https://x.com/home', runScripts: 'outside-only' },
-  );
-  const w = dom.window;
-  Object.defineProperty(w, 'devicePixelRatio', { value: 1, configurable: true });
-  const requestedUrls = [];
-  const tracker = { gradStops: [], radialGrads: [], texts: [], stats: { patterns: 0, arcs: 0, strokeRects: 0 }, svgDataUrl: null };
-
-  w.alert = (msg) => {
-    throw new Error(`Unexpected alert: ${msg}`);
-  };
-  w.console.warn = () => {};
-  w.console.error = () => {};
-  w.GM_getValue = (_k, fallback) => ({ ...fallback, screenshotScale: 3 });
-  w.GM_setValue = () => {};
-  w.GM_registerMenuCommand = () => {};
-  w.GM_xmlhttpRequest = (opts) => {
-    requestedUrls.push(opts.url);
-    if (opts.url.includes('FALLBACK') && opts.url.includes('4096x4096')) {
-      opts.onload({ status: 404, response: null });
-      return;
-    }
-    opts.onload({ status: 200, response: new w.Blob(['IMG'], { type: 'image/png' }) });
-  };
-  w.FileReader = class MockFileReader {
-    readAsDataURL() {
-      this.result = 'data:image/png;base64,SU1H';
-      if (typeof this.onloadend === 'function') this.onloadend();
-    }
-  };
-  w.Image = class MockImage {
-    set src(value) {
-      this._src = value;
-      if (typeof this.onload === 'function') this.onload();
-    }
-    get src() {
-      return this._src;
-    }
-  };
-  w.URL.createObjectURL = () => 'blob:mock';
-  w.URL.revokeObjectURL = () => {};
-  w.HTMLCanvasElement.prototype.getContext = () => createMockCanvasContext(tracker);
-  w.HTMLCanvasElement.prototype.toBlob = (cb, mime) => cb(new w.Blob(['ok'], { type: mime }));
-  w.HTMLAnchorElement.prototype.click = () => {};
-  Object.defineProperty(w.HTMLImageElement.prototype, 'complete', { value: true });
-  w.html2canvas = async () => {
-    throw new w.DOMException('The operation is insecure.', 'SecurityError');
-  };
+    devicePixelRatio: 1,
+    configOverride: { screenshotScale: 3 },
+    xhrHandler: (opts, win) => {
+      requestedUrls.push(opts.url);
+      if (opts.url.includes('FALLBACK') && opts.url.includes('4096x4096')) {
+        opts.onload({ status: 404, response: null });
+        return;
+      }
+      opts.onload({ status: 200, response: new win.Blob(['IMG'], { type: 'image/png' }) });
+    },
+    fileReaderResult: 'data:image/png;base64,SU1H',
+  });
 
   try {
-    w.eval(suiteSource);
-    w.document.querySelector('.tm-screenshot-btn').click();
-    await new Promise((resolve) => setTimeout(resolve, 40));
+    await capture();
 
     assert.ok(requestedUrls.includes('https://pbs.twimg.com/profile_images/12345/avatar_400x400.jpg'));
     assert.ok(requestedUrls.includes('https://pbs.twimg.com/media/LINKED?format=png&name=4096x4096'));
@@ -579,7 +451,7 @@ test('X Enhancement Suite upgrades screenshot media/avatar URLs with 404 fallbac
     const decodedSvg = decodeURIComponent(tracker.svgDataUrl.split(',')[1]);
     assert.match(decodedSvg, /<svg[^>]+width="1800"[^>]+height="1200"[^>]+viewBox="0 0 600 400"/);
   } finally {
-    dom.window.close();
+    close();
   }
 });
 
@@ -641,8 +513,8 @@ async function runBalancedLayoutCase({
          </div>
        </div>`
     : '';
-  const dom = new JSDOM(
-    `<!doctype html><html><head></head><body style="background-color: rgb(255, 255, 255)">
+  const { tracker, close, capture } = bootScreenshotCase({
+    html: `<!doctype html><html><head></head><body style="background-color: rgb(255, 255, 255)">
       <article style="background-color: transparent">
         <div data-testid="User-Name"><span>TK</span><span>@tksnim_art</span></div>
         <div data-testid="tweetText">${tweetText}</div>
@@ -650,77 +522,36 @@ async function runBalancedLayoutCase({
         <div role="group"></div>
       </article>
     </body></html>`,
-    { url: 'https://x.com/home', runScripts: 'outside-only' },
-  );
-  const w = dom.window;
-  Object.defineProperty(w, 'devicePixelRatio', { value: 2, configurable: true });
-  const tracker = { gradStops: [], radialGrads: [], texts: [], stats: { patterns: 0, arcs: 0, strokeRects: 0 }, svgDataUrl: null };
-
-  w.alert = (msg) => {
-    throw new Error(`Unexpected alert: ${msg}`);
-  };
-  w.console.warn = () => {};
-  w.console.error = () => {};
-  w.GM_getValue = (_k, fallback) => fallback;
-  w.GM_setValue = () => {};
-  w.GM_registerMenuCommand = () => {};
-  w.GM_xmlhttpRequest = () => {};
-  w.Image = class MockImage {
-    set src(value) {
-      this._src = value;
-      if (typeof this.onload === 'function') this.onload();
-    }
-    get src() {
-      return this._src;
-    }
-  };
-  w.URL.createObjectURL = () => 'blob:mock';
-  w.URL.revokeObjectURL = () => {};
-  w.HTMLCanvasElement.prototype.getContext = () => createMockCanvasContext(tracker);
-  w.HTMLCanvasElement.prototype.toBlob = (cb, mime) => cb(new w.Blob(['ok'], { type: mime }));
-  w.HTMLAnchorElement.prototype.click = () => {};
-  Object.defineProperty(w.HTMLImageElement.prototype, 'complete', { value: true, configurable: true });
-  w.html2canvas = async () => {
-    throw new w.DOMException('The operation is insecure.', 'SecurityError');
-  };
-
-  const origGetRect = w.HTMLElement.prototype.getBoundingClientRect;
-  w.HTMLElement.prototype.getBoundingClientRect = function () {
-    if (this.tagName === 'ARTICLE') {
-      const explicitW = Number.parseInt(this.style.width || '', 10);
-      if (explicitW > 0) {
-        return { left: 0, top: 0, width: explicitW, height: 760, right: explicitW, bottom: 760 };
-      }
-      return { left: 0, top: 0, width: liveWidth, height: liveHeight, right: liveWidth, bottom: liveHeight };
-    }
-    if (this.getAttribute('data-testid') === 'tweetPhoto' && mediaRect) {
-      return {
-        left: mediaRect.left,
-        top: 80,
-        width: mediaRect.width,
-        height: mediaRect.height,
-        right: mediaRect.left + mediaRect.width,
-        bottom: 80 + mediaRect.height,
+    devicePixelRatio: 2,
+    prepare: (win) => {
+      const origGetRect = win.HTMLElement.prototype.getBoundingClientRect;
+      win.HTMLElement.prototype.getBoundingClientRect = function () {
+        if (this.tagName === 'ARTICLE') {
+          const explicitW = Number.parseInt(this.style.width || '', 10);
+          if (explicitW > 0) return { left: 0, top: 0, width: explicitW, height: 760, right: explicitW, bottom: 760 };
+          return { left: 0, top: 0, width: liveWidth, height: liveHeight, right: liveWidth, bottom: liveHeight };
+        }
+        if (this.getAttribute('data-testid') === 'tweetPhoto' && mediaRect) {
+          return { left: mediaRect.left, top: 80, width: mediaRect.width, height: mediaRect.height, right: mediaRect.left + mediaRect.width, bottom: 80 + mediaRect.height };
+        }
+        return origGetRect.call(this);
       };
-    }
-    return origGetRect.call(this);
-  };
 
-  if (hasPhoto && naturalWidth > 0 && naturalHeight > 0) {
-    const imgEl = w.document.querySelector('[data-testid="tweetPhoto"] img');
-    Object.defineProperty(w.HTMLImageElement.prototype, 'naturalWidth', { value: naturalWidth, configurable: true });
-    Object.defineProperty(w.HTMLImageElement.prototype, 'naturalHeight', { value: naturalHeight, configurable: true });
-    assert.equal(imgEl.naturalWidth, naturalWidth);
-  }
+      if (hasPhoto && naturalWidth > 0 && naturalHeight > 0) {
+        const imgEl = win.document.querySelector('[data-testid="tweetPhoto"] img');
+        Object.defineProperty(win.HTMLImageElement.prototype, 'naturalWidth', { value: naturalWidth, configurable: true });
+        Object.defineProperty(win.HTMLImageElement.prototype, 'naturalHeight', { value: naturalHeight, configurable: true });
+        assert.equal(imgEl.naturalWidth, naturalWidth);
+      }
+    },
+  });
 
   try {
-    w.eval(suiteSource);
-    w.document.querySelector('.tm-screenshot-btn').click();
-    await new Promise((resolve) => setTimeout(resolve, 40));
+    await capture();
     assert.ok(tracker.svgDataUrl);
     return decodeURIComponent(tracker.svgDataUrl.split(',')[1]);
   } finally {
-    dom.window.close();
+    close();
   }
 }
 

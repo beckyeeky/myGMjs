@@ -2,22 +2,10 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { JSDOM } = require('jsdom');
+const { createUserscriptDom, tick, waitFor } = require('./helpers/userscript-harness.cjs');
 
 const root = path.resolve(__dirname, '..');
 const scriptSrc = fs.readFileSync(path.join(root, 'bilibili-comment-export-markdown-ios.user.js'), 'utf8');
-
-const tick = (ms = 30) => new Promise(resolve => setTimeout(resolve, ms));
-
-async function waitFor(predicate, timeoutMs = 1500) {
-  const start = Date.now();
-  while (Date.now() - start < timeoutMs) {
-    const val = predicate();
-    if (val) return val;
-    await tick(15);
-  }
-  return predicate();
-}
 
 function buildToolbarHtml({ withRight = true } = {}) {
   return `
@@ -46,15 +34,11 @@ function buildToolbarHtml({ withRight = true } = {}) {
 }
 
 function createFixture({ html, url = 'https://www.bilibili.com/video/BV1xx411c7mD/', fetchImpl, initialState, hydrated = true } = {}) {
-  const dom = new JSDOM(`<!DOCTYPE html><html><head></head><body>${html || ''}</body></html>`, {
+  const { dom, w } = createUserscriptDom({
+    html: html || '',
     url,
-    runScripts: 'outside-only',
+    timers: { maxTimeoutMs: 25 },
   });
-  const w = dom.window;
-
-  // Keep timers fast in jsdom while preserving debounce/fallback ordering.
-  const nativeSetTimeout = w.setTimeout.bind(w);
-  w.setTimeout = (fn, ms, ...args) => nativeSetTimeout(fn, Math.min(Number(ms) || 0, 25), ...args);
 
   if (initialState) {
     w.__INITIAL_STATE__ = initialState;

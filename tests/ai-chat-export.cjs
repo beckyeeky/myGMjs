@@ -2,23 +2,11 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { JSDOM } = require('jsdom');
+const { createUserscriptDom, tick, waitFor } = require('./helpers/userscript-harness.cjs');
 
 const root = path.resolve(__dirname, '..');
 const geminiSrc = fs.readFileSync(path.join(root, 'AI-Chat-Export', 'gemini-chat-copier.user.js'), 'utf8');
 const grokSrc = fs.readFileSync(path.join(root, 'AI-Chat-Export', 'grok-chat-copier.user.js'), 'utf8');
-
-const tick = (ms = 30) => new Promise(resolve => setTimeout(resolve, ms));
-
-async function waitFor(predicate, timeoutMs = 1500) {
-  const start = Date.now();
-  while (Date.now() - start < timeoutMs) {
-    const val = predicate();
-    if (val) return val;
-    await tick(20);
-  }
-  return predicate();
-}
 
 function installStrictTrustedTypes(w) {
   const throwTT = (sink) => {
@@ -64,33 +52,20 @@ function installStrictTrustedTypes(w) {
 }
 
 async function createFixture({ url, html, scriptSrc, title }) {
-  const dom = new JSDOM(html, { url, runScripts: 'outside-only' });
-  const w = dom.window;
+  const { dom, w, store, getClipboard, close } = createUserscriptDom({
+    html,
+    url,
+    timers: { maxTimeoutMs: 10, maxIntervalMs: 40 },
+    gm: { registerMenuCommand: false, xmlhttpRequest: false, setClipboard: true },
+  });
   if (title) w.document.title = title;
 
-  // Keep jsdom fast while preserving timer IDs and cleanup.
-  const nativeSetTimeout = w.setTimeout.bind(w);
-  const nativeSetInterval = w.setInterval.bind(w);
-  const intervals = new Set();
-  w.setTimeout = (fn, ms, ...args) => nativeSetTimeout(fn, Math.min(Number(ms) || 0, 10), ...args);
-  w.setInterval = (fn, ms, ...args) => {
-    const id = nativeSetInterval(fn, Math.min(Number(ms) || 0, 40), ...args);
-    intervals.add(id);
-    return id;
-  };
-
-  const store = new Map();
-  let clipboardText = '';
   const logs = [];
   const errors = [];
 
   w.console.log = (...args) => logs.push(args.join(' '));
   w.console.warn = (...args) => logs.push(args.join(' '));
   w.console.error = (...args) => errors.push(args.join(' '));
-
-  w.GM_getValue = (k) => store.has(k) ? store.get(k) : undefined;
-  w.GM_setValue = (k, v) => { store.set(k, v); };
-  w.GM_setClipboard = (text) => { clipboardText = text; };
 
   w.TurndownService = class {
     use() { return this; }
@@ -121,11 +96,10 @@ async function createFixture({ url, html, scriptSrc, title }) {
     store,
     logs,
     errors,
-    getClipboard: () => clipboardText,
+    getClipboard,
     cleanup() {
-      for (const id of intervals) w.clearInterval(id);
       restoreTT();
-      w.close();
+      close();
     },
   };
 }

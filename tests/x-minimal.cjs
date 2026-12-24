@@ -4,32 +4,24 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { JSDOM, VirtualConsole } = require('jsdom');
+const { VirtualConsole } = require('jsdom');
+const { createUserscriptDom, tick, waitFor } = require('./helpers/userscript-harness.cjs');
 
 const root = path.resolve(__dirname, '..');
 const minimalSource = fs.readFileSync(path.join(root, 'X Minimal Reading Mode.user.js'), 'utf8');
 const suiteSource = fs.readFileSync(path.join(root, 'X Enhancement Suite.user.js'), 'utf8');
 const waterfallSource = fs.readFileSync(path.join(root, 'X Image Waterfall.user.js'), 'utf8');
 
-const tick = (ms = 25) => new Promise((resolve) => setTimeout(resolve, ms));
-
-async function waitFor(read, attempts = 30) {
-  for (let i = 0; i < attempts; i += 1) {
-    const value = read();
-    if (value) return value;
-    await tick(50);
-  }
-  throw new Error('timed out waiting for the userscript UI');
-}
-
 function bootMinimal(html = '<main><div data-testid="primaryColumn"></div></main>', options = {}) {
-  const dom = new JSDOM(`<!doctype html><html><head></head><body>${html}</body></html>`, {
+  const { dom, w, menus, store, close } = createUserscriptDom({
+    html,
     url: options.url || 'https://x.com/home',
-    runScripts: 'outside-only',
     pretendToBeVisual: true,
     virtualConsole: options.virtualConsole,
+    trackObservers: true,
+    timers: true,
+    gm: options.withSuiteAndWaterfall ? { openInTab: true } : false,
   });
-  const w = dom.window;
   if (options.cookie !== null) {
     w.document.cookie = options.cookie ?? 'twid=u%3D12345';
   }
@@ -63,45 +55,7 @@ function bootMinimal(html = '<main><div data-testid="primaryColumn"></div></main
     disconnect() {}
   };
 
-  const observers = [];
-  const OrigMO = w.MutationObserver;
-  w.MutationObserver = class TrackedMO extends OrigMO {
-    constructor(cb) {
-      super(cb);
-      observers.push(this);
-    }
-  };
-  const timers = [];
-  const origSetTimeout = w.setTimeout.bind(w);
-  const origSetInterval = w.setInterval.bind(w);
-  w.setTimeout = (fn, ms, ...args) => {
-    const id = origSetTimeout(fn, ms, ...args);
-    timers.push({ kind: 't', id });
-    return id;
-  };
-  w.setInterval = (fn, ms, ...args) => {
-    const id = origSetInterval(fn, ms, ...args);
-    timers.push({ kind: 'i', id });
-    return id;
-  };
-
-  const close = () => {
-    for (const o of observers) o.disconnect();
-    for (const t of timers) {
-      if (t.kind === 't') w.clearTimeout(t.id);
-      else w.clearInterval(t.id);
-    }
-    dom.window.close();
-  };
-
   if (options.withSuiteAndWaterfall) {
-    const store = new Map();
-    const menus = new Map();
-    w.GM_getValue = (k, fallback) => (store.has(k) ? store.get(k) : fallback);
-    w.GM_setValue = (k, v) => store.set(k, v);
-    w.GM_registerMenuCommand = (title, fn) => menus.set(title, fn);
-    w.GM_openInTab = () => {};
-    w.GM_xmlhttpRequest = () => {};
     w.eval(minimalSource);
     w.eval(suiteSource);
     w.eval(waterfallSource);
@@ -246,7 +200,7 @@ test('X Minimal Reading Mode lists signed-in accounts and switches with X’s ow
   });
   try {
     w.document.body.appendChild(w.document.createElement('article'));
-    const uiHost = await waitFor(() => w.document.querySelector('x-minimal-ui'));
+    const uiHost = await waitFor(() => w.document.querySelector('x-minimal-ui'), { attempts: 30, intervalMs: 50, timeoutMessage: 'timed out waiting for the userscript UI' });
     const uiRoot = shadowRoots.get(uiHost);
 
     w.dispatchEvent(
@@ -363,7 +317,7 @@ test('Ctrl+K palette shortcut does not open while X Image Waterfall gallery is o
   const { w, shadowRoots, close } = bootMinimal();
   try {
     w.document.body.appendChild(w.document.createElement('article'));
-    const uiHost = await waitFor(() => w.document.querySelector('x-minimal-ui'));
+    const uiHost = await waitFor(() => w.document.querySelector('x-minimal-ui'), { attempts: 30, intervalMs: 50, timeoutMessage: 'timed out waiting for the userscript UI' });
     const uiRoot = shadowRoots.get(uiHost);
     assert.ok(uiRoot);
     const scrim = uiRoot.querySelector('.scrim');

@@ -7,10 +7,9 @@ const http = require('node:http');
 const path = require('node:path');
 const vm = require('node:vm');
 const { pathToFileURL } = require('node:url');
-const { JSDOM } = require('jsdom');
+const { createUserscriptDom, tick } = require('./helpers/userscript-harness.cjs');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
-const tick = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
 
 let server;
 let baseUrl;
@@ -39,26 +38,12 @@ function readVersionFromDisk(relPath) {
 }
 
 function setupXDom(url) {
-  const dom = new JSDOM('<!doctype html><html><head></head><body><main></main></body></html>', {
+  const { dom, w } = createUserscriptDom({
+    html: '<main></main>',
     url,
-    runScripts: 'outside-only',
+    gm: { openInTab: true },
+    mockImage: true,
   });
-  const w = dom.window;
-  const store = new Map();
-  w.GM_getValue = (k, fallback) => (store.has(k) ? store.get(k) : fallback);
-  w.GM_setValue = (k, v) => store.set(k, v);
-  w.GM_registerMenuCommand = () => {};
-  w.GM_openInTab = () => {};
-  w.GM_xmlhttpRequest = () => {};
-  w.Image = class MockImage {
-    set src(val) {
-      this._src = val;
-      if (typeof this.onload === 'function') this.onload();
-    }
-    get src() {
-      return this._src;
-    }
-  };
   w.matchMedia = () => ({ matches: false, addEventListener: () => {} });
   w.fetch = () => Promise.resolve({ ok: true, json: async () => ({}) });
   return { dom, w };

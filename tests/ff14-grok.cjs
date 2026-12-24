@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { execFileSync } = require('node:child_process');
-const { JSDOM } = require('jsdom');
+const { createUserscriptDom, tick } = require('./helpers/userscript-harness.cjs');
 const root = path.resolve(__dirname, '..');
 const baseline = process.argv.includes('--baseline');
 function source(name) {
@@ -15,10 +15,8 @@ function source(name) {
 }
 const ff = source('FF14 Equipment Term Translator.user.js');
 const grok = source(baseline ? 'grok-auto-translate-lang.user.js' : 'X Grok Visible Translator Patch.user.js');
-const tick = () => new Promise(resolve => setTimeout(resolve, 15));
 async function fixture(html, late = false, terms) {
-    const dom = new JSDOM(html, { url: 'https://ff14-fc.com/', runScripts: 'outside-only' });
-    const w = dom.window;
+    const { dom, w } = createUserscriptDom({ html, url: 'https://ff14-fc.com/' });
     await new Promise(resolve => w.addEventListener('load', resolve, { once: true }));
     // jsdom has no layout-backed innerText. Plain visible fixture text is sufficient
     // for the old script's matching; this does NOT emulate browser layout.
