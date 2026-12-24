@@ -45,7 +45,6 @@ function getSearchParam(key) {
 function openInTwitterX() {
   try {
     const currentPath = window.location.pathname;
-    const currentSearch = window.location.search;
 
     // 基础路径映射
     const timelinePaths = [
